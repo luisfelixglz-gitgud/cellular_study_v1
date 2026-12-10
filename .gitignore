@@ -1,4 +1,52 @@
-.venv/
-data/
+# --- Python: bytecode y builds
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# --- entornos virtuales y secretos
+.venv/
+venv/
+env/
+.env
+!.env.example
+
+# --- caches de herramientas
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+.cache/
+
+# --- datos pesados y salidas de simulacion
+# data/ recibe los datasets particionados (BIOLAB_DATASET_DIR, smoke_v2, ...).
+data/
+# player_datasets.parquet lo REESCRIBE /commit_discovery (y los tests): es una
+# salida, no una fuente. server.py lo crea si no existe.
+shared_data/player_datasets.parquet
+*.parquet
+!shared_data/*.schema.parquet
+*.h5
+*.h5ad
+*.npy
+*.npz
+*.safetensors
+*.ckpt
+*.pt
+
+# --- parches ya aplicados (su contenido esta en el historial)
+*.patch
+
+# --- editores y SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
