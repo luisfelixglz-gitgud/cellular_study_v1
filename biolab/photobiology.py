@@ -9,6 +9,7 @@ reexporta. El codigo real vive solo en 05_photobiology_engine/photon_physics.py.
 Si algun dia se renombra el directorio a `photobiology_engine`, este archivo se
 reduce a un `from photobiology_engine.photon_physics import *`.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -27,7 +28,7 @@ else:
     if _spec is None or _spec.loader is None:
         raise ImportError(f"no puedo cargar {_PATH}")
     photon_physics = importlib.util.module_from_spec(_spec)
-    sys.modules[_MODNAME] = photon_physics       # antes de exec: permite recursion
+    sys.modules[_MODNAME] = photon_physics  # antes de exec: permite recursion
     _spec.loader.exec_module(photon_physics)
 
 BioluminescentEmission = photon_physics.BioluminescentEmission
@@ -49,8 +50,21 @@ DT = photon_physics.DT
 V_REST = photon_physics.V_REST
 
 __all__ = [
-    "BioluminescentEmission", "DEFAULT_OPSIN", "DT", "OPSINS", "OPTICS_COLUMNS",
-    "Opsin", "OpsinResponse", "PhotobiologyReadout", "TISSUE_OPTICS", "V_REST",
-    "action_spectrum", "bioluminescent_emission", "effective_irradiance",
-    "mu_effective", "photon_flux", "simulate_chr2", "solve_photobiology",
+    "BioluminescentEmission",
+    "DEFAULT_OPSIN",
+    "DT",
+    "OPSINS",
+    "OPTICS_COLUMNS",
+    "Opsin",
+    "OpsinResponse",
+    "PhotobiologyReadout",
+    "TISSUE_OPTICS",
+    "V_REST",
+    "action_spectrum",
+    "bioluminescent_emission",
+    "effective_irradiance",
+    "mu_effective",
+    "photon_flux",
+    "simulate_chr2",
+    "solve_photobiology",
 ]

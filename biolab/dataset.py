@@ -13,12 +13,13 @@ Decisiones de diseno:
 - outcome_label + reward separan "el jugador gano" de "el hallazgo es real":
   solo verified=True entra al conjunto de entrenamiento.
 """
+
 from __future__ import annotations
 
 import hashlib
-from datetime import date, datetime, timezone
+from collections.abc import Iterable, Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Iterable, Sequence
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -40,194 +41,238 @@ SPLITS = (("train", 0.80), ("val", 0.10), ("test", 0.10))
 
 # ------------------------------------------------------------------ schema
 # parametros que el jugador fijo; el resultado fisico va en las columnas opt_*/bl_*
-_OPTICS_PARAMS = pa.struct([
-    ("opsin", pa.string()),
-    ("wavelength_nm", pa.float32()),
-    ("power_mw", pa.float32()),
-    ("pulse_hz", pa.float32()),
-    ("duty_cycle", pa.float32()),
-    ("tissue_depth_mm", pa.float32()),
-    ("mechano_shear_stress", pa.float32()),
-    ("luciferin_conc", pa.float32()),
-    ("duration_s", pa.float32()),
-])
+_OPTICS_PARAMS = pa.struct(
+    [
+        ("opsin", pa.string()),
+        ("wavelength_nm", pa.float32()),
+        ("power_mw", pa.float32()),
+        ("pulse_hz", pa.float32()),
+        ("duty_cycle", pa.float32()),
+        ("tissue_depth_mm", pa.float32()),
+        ("mechano_shear_stress", pa.float32()),
+        ("luciferin_conc", pa.float32()),
+        ("duration_s", pa.float32()),
+    ]
+)
 
-_PERTURBATION = pa.struct([
-    ("gene_symbol", pa.string()),
-    ("ensembl_id", pa.string()),
-    ("mode", pa.dictionary(pa.int8(), pa.string())),
-    ("intensity", pa.float32()),
-    ("chembl_id", pa.string()),
-    ("optics", _OPTICS_PARAMS),
-])
+_PERTURBATION = pa.struct(
+    [
+        ("gene_symbol", pa.string()),
+        ("ensembl_id", pa.string()),
+        ("mode", pa.dictionary(pa.int8(), pa.string())),
+        ("intensity", pa.float32()),
+        ("chembl_id", pa.string()),
+        ("optics", _OPTICS_PARAMS),
+    ]
+)
 
-_RESIDUAL = pa.struct([
-    ("gene_symbol", pa.string()),
-    ("delta_combo", pa.float32()),
-    ("delta_additive", pa.float32()),
-    ("residual", pa.float32()),
-    ("robust_z", pa.float32()),
-    ("snr", pa.float32()),
-    ("network_degree", pa.float32()),
-    ("embed_cluster", pa.int16()),
-])
+_RESIDUAL = pa.struct(
+    [
+        ("gene_symbol", pa.string()),
+        ("delta_combo", pa.float32()),
+        ("delta_additive", pa.float32()),
+        ("residual", pa.float32()),
+        ("robust_z", pa.float32()),
+        ("snr", pa.float32()),
+        ("network_degree", pa.float32()),
+        ("embed_cluster", pa.int16()),
+    ]
+)
 
-_FORECAST = pa.struct([
-    ("series_id", pa.string()),
-    ("history", pa.list_(pa.float32())),
-    ("quantile_levels", pa.list_(pa.float32())),
-    ("quantiles", pa.list_(pa.list_(pa.float32()))),
-    ("critical_threshold", pa.float32()),
-    ("threshold_direction", pa.string()),
-])
+_FORECAST = pa.struct(
+    [
+        ("series_id", pa.string()),
+        ("history", pa.list_(pa.float32())),
+        ("quantile_levels", pa.list_(pa.float32())),
+        ("quantiles", pa.list_(pa.list_(pa.float32()))),
+        ("critical_threshold", pa.float32()),
+        ("threshold_direction", pa.string()),
+    ]
+)
 
-_BOSS = pa.struct([
-    ("name", pa.string()),
-    ("hp", pa.int32()),
-    ("attack", pa.int32()),
-    ("defense", pa.int32()),
-    ("speed", pa.int32()),
-    ("phases", pa.int8()),
-    ("element", pa.string()),
-    ("core_gene", pa.string()),
-    ("weak_point", pa.string()),
-])
+_BOSS = pa.struct(
+    [
+        ("name", pa.string()),
+        ("hp", pa.int32()),
+        ("attack", pa.int32()),
+        ("defense", pa.int32()),
+        ("speed", pa.int32()),
+        ("phases", pa.int8()),
+        ("element", pa.string()),
+        ("core_gene", pa.string()),
+        ("weak_point", pa.string()),
+    ]
+)
 
-SOLUTION_SCHEMA = pa.schema([
-    # --- identidad y version
-    pa.field("dataset_version", pa.string(), nullable=False),
-    pa.field("schema_version", pa.string(), nullable=False),
-    pa.field("action_id", pa.string(), nullable=False),
-    pa.field("session_id", pa.string(), nullable=False),
-    pa.field("player_hash", pa.string(), nullable=False),   # sha256(player_id+salt), no el id
-    pa.field("created_at", pa.timestamp("us", tz="UTC"), nullable=False),
-    # --- entrada (X)
-    pa.field("cell_type", pa.dictionary(pa.int16(), pa.string()), nullable=False),
-    pa.field("tissue", pa.dictionary(pa.int16(), pa.string())),
-    pa.field("disease", pa.dictionary(pa.int16(), pa.string())),
-    pa.field("organism", pa.dictionary(pa.int8(), pa.string()), nullable=False),
-    pa.field("baseline_id", pa.string(), nullable=False),
-    pa.field("perturbations", pa.list_(_PERTURBATION), nullable=False),
-    pa.field("combo_key", pa.string(), nullable=False),
-    pa.field("combo_order", pa.int8(), nullable=False),
-    pa.field("horizon_steps", pa.int16(), nullable=False),
-    pa.field("n_samples", pa.int16(), nullable=False),
-    pa.field("rng_seed", pa.uint32(), nullable=False),
-    # --- salida (Y)
-    pa.field("residual_top", pa.list_(_RESIDUAL), nullable=False),
-    pa.field("forecasts", pa.list_(_FORECAST)),
-    pa.field("epistasis_index", pa.float32(), nullable=False),
-    pa.field("instability_index", pa.float32(), nullable=False),
-    # --- etiqueta de juego / hallazgo
-    pa.field("boss_triggered", pa.bool_(), nullable=False),
-    pa.field("boss_reason", pa.dictionary(pa.int8(), pa.string()), nullable=False),
-    pa.field("severity", pa.float32(), nullable=False),
-    pa.field("boss", _BOSS),
-    pa.field("outcome_label", pa.dictionary(pa.int8(), pa.string()), nullable=False),  # solved|partial|failed
-    pa.field("reward", pa.float32(), nullable=False),
-    pa.field("turns_used", pa.int16()),
-    # --- fisica optica (nulas cuando el turno no fue optico; v1.1.0)
-    pa.field("opt_modality", pa.dictionary(pa.int8(), pa.string())),
-    pa.field("opt_opsin", pa.dictionary(pa.int8(), pa.string())),
-    pa.field("opt_wavelength_nm", pa.float32()),
-    pa.field("opt_irradiance_eff_mw_mm2", pa.float32()),
-    pa.field("opt_irradiance_total_mw_mm2", pa.float32()),
-    pa.field("opt_spectral_efficiency", pa.float32()),
-    pa.field("opt_peak_current_pa", pa.float32()),
-    pa.field("opt_charge_transfer_pc", pa.float32()),
-    pa.field("opt_delta_vm_mv", pa.float32()),
-    pa.field("opt_hyperpolarizing", pa.bool_()),
-    pa.field("opt_spike_crossed", pa.bool_()),
-    pa.field("opt_peak_open_fraction", pa.float32()),
-    pa.field("opt_desens_fraction", pa.float32()),
-    pa.field("opt_phototoxicity", pa.float32()),
-    pa.field("opt_thermal_delta_k", pa.float32()),
-    pa.field("opt_activation_drive", pa.float32()),
-    pa.field("bl_irradiance_mw_mm2", pa.float32()),
-    pa.field("bl_activates_opsin", pa.bool_()),
-    pa.field("bl_deficit_log10", pa.float32()),
-    # --- fisiologia de organismo vivo (nulas si el motor de homeostasis no corrio; v1.2.0)
-    pa.field("atp_initial", pa.float32()),
-    pa.field("atp_final", pa.float32()),
-    pa.field("atp_synthesized", pa.float32()),
-    pa.field("atp_cost_ionic", pa.float32()),
-    pa.field("atp_cost_synthesis", pa.float32()),
-    pa.field("atp_cost_detox", pa.float32()),
-    pa.field("energetic_strain", pa.float32()),
-    pa.field("synthesis_capacity", pa.float32()),
-    pa.field("toxic_load_initial", pa.float32()),
-    pa.field("toxic_load_final", pa.float32()),
-    pa.field("detox_rate", pa.float32()),
-    pa.field("mito_capacity", pa.float32()),
-    pa.field("antiox_capacity", pa.float32()),
-    pa.field("hormone_modifier", pa.float32()),   # CON PERDIDA: se cancela para cortisol
-    # Ejes endocrinos DESACOPLADOS. hormone_modifier colapsa tres ejes en un
-    # escalar y para el cortisol se cancela (1.25*0.80 -> 1.0): medido, la columna
-    # marcaba 1.005 mientras el eje movia el ATP de 0.351 a 0.645. Un modelo
-    # entrenado sobre ese escalar no veria el cortisol. Estas tres llevan la
-    # ocupacion de cada eje por separado, mas los dos gains mecanisticos.
-    pa.field("cortisol_axis_mod", pa.float32()),
-    pa.field("insulin_axis_mod", pa.float32()),
-    pa.field("thyroid_axis_mod", pa.float32()),
-    pa.field("receptor_sensitivity", pa.float32()),
-    pa.field("hormone_cost_gain", pa.float32()),
-    pa.field("hormones_active", pa.list_(pa.dictionary(pa.int8(), pa.string()))),
-    pa.field("hormones_pending", pa.list_(pa.dictionary(pa.int8(), pa.string()))),
-    pa.field("cell_danger_response", pa.bool_()),
-    pa.field("homeostatic_collapse", pa.bool_()),
-    pa.field("transcriptional_attenuation", pa.float32()),
-    pa.field("survival_penalty", pa.float32()),
-    # --- tiempo y cultivo (v2.2.0). turn_kind/turn_duration_s/cell_density salen
-    # de la accion y nunca son nulas; idle_turns/elapsed_s salen del estado.
-    pa.field("turn_kind", pa.dictionary(pa.int8(), pa.string()), nullable=False),
-    pa.field("turn_duration_s", pa.float32(), nullable=False),
-    pa.field("cell_density", pa.float32(), nullable=False),   # metadato, sin efecto
-    pa.field("idle_turns", pa.int16()),
-    pa.field("elapsed_s", pa.float64()),
-    # --- procedencia del muestreo (v2.0.0): de donde salio el SNR
-    pa.field("inference_backend", pa.dictionary(pa.int8(), pa.string()), nullable=False),
-    pa.field("snr_provenance", pa.dictionary(pa.int8(), pa.string()), nullable=False),
-    pa.field("admits_clean", pa.bool_(), nullable=False),
-    pa.field("n_replicates", pa.int16(), nullable=False),
-    # --- veredicto de la puerta, grabado en la propia fila
-    pa.field("is_clean", pa.bool_(), nullable=False),
-    pa.field("reject_reason", pa.dictionary(pa.int8(), pa.string())),
-    # --- calidad y trazabilidad
-    pa.field("snr_median", pa.float32(), nullable=False),
-    pa.field("n_significant_genes", pa.int16(), nullable=False),
-    pa.field("deterministic", pa.bool_(), nullable=False),
-    pa.field("verified", pa.bool_(), nullable=False),      # replicado con otra semilla
-    pa.field("verifier", pa.string()),
-    pa.field("model_cell", pa.string(), nullable=False),
-    pa.field("model_embed", pa.string(), nullable=False),
-    pa.field("model_forecast", pa.string(), nullable=False),
-    pa.field("network_release", pa.string(), nullable=False),
-    pa.field("compute_ms", pa.int32()),
-    # --- particion
-    pa.field("dataset_split", pa.dictionary(pa.int8(), pa.string()), nullable=False),
-    pa.field("partition_date", pa.date32(), nullable=False),
-])
+SOLUTION_SCHEMA = pa.schema(
+    [
+        # --- identidad y version
+        pa.field("dataset_version", pa.string(), nullable=False),
+        pa.field("schema_version", pa.string(), nullable=False),
+        pa.field("action_id", pa.string(), nullable=False),
+        pa.field("session_id", pa.string(), nullable=False),
+        pa.field("player_hash", pa.string(), nullable=False),  # sha256(player_id+salt), no el id
+        pa.field("created_at", pa.timestamp("us", tz="UTC"), nullable=False),
+        # --- entrada (X)
+        pa.field("cell_type", pa.dictionary(pa.int16(), pa.string()), nullable=False),
+        pa.field("tissue", pa.dictionary(pa.int16(), pa.string())),
+        pa.field("disease", pa.dictionary(pa.int16(), pa.string())),
+        pa.field("organism", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        pa.field("baseline_id", pa.string(), nullable=False),
+        pa.field("perturbations", pa.list_(_PERTURBATION), nullable=False),
+        pa.field("combo_key", pa.string(), nullable=False),
+        pa.field("combo_order", pa.int8(), nullable=False),
+        pa.field("horizon_steps", pa.int16(), nullable=False),
+        pa.field("n_samples", pa.int16(), nullable=False),
+        pa.field("rng_seed", pa.uint32(), nullable=False),
+        # --- salida (Y)
+        pa.field("residual_top", pa.list_(_RESIDUAL), nullable=False),
+        pa.field("forecasts", pa.list_(_FORECAST)),
+        pa.field("epistasis_index", pa.float32(), nullable=False),
+        pa.field("instability_index", pa.float32(), nullable=False),
+        # --- etiqueta de juego / hallazgo
+        pa.field("boss_triggered", pa.bool_(), nullable=False),
+        pa.field("boss_reason", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        pa.field("severity", pa.float32(), nullable=False),
+        pa.field("boss", _BOSS),
+        pa.field("outcome_label", pa.dictionary(pa.int8(), pa.string()), nullable=False),  # solved|partial|failed
+        pa.field("reward", pa.float32(), nullable=False),
+        pa.field("turns_used", pa.int16()),
+        # --- fisica optica (nulas cuando el turno no fue optico; v1.1.0)
+        pa.field("opt_modality", pa.dictionary(pa.int8(), pa.string())),
+        pa.field("opt_opsin", pa.dictionary(pa.int8(), pa.string())),
+        pa.field("opt_wavelength_nm", pa.float32()),
+        pa.field("opt_irradiance_eff_mw_mm2", pa.float32()),
+        pa.field("opt_irradiance_total_mw_mm2", pa.float32()),
+        pa.field("opt_spectral_efficiency", pa.float32()),
+        pa.field("opt_peak_current_pa", pa.float32()),
+        pa.field("opt_charge_transfer_pc", pa.float32()),
+        pa.field("opt_delta_vm_mv", pa.float32()),
+        pa.field("opt_hyperpolarizing", pa.bool_()),
+        pa.field("opt_spike_crossed", pa.bool_()),
+        pa.field("opt_peak_open_fraction", pa.float32()),
+        pa.field("opt_desens_fraction", pa.float32()),
+        pa.field("opt_phototoxicity", pa.float32()),
+        pa.field("opt_thermal_delta_k", pa.float32()),
+        pa.field("opt_activation_drive", pa.float32()),
+        pa.field("bl_irradiance_mw_mm2", pa.float32()),
+        pa.field("bl_activates_opsin", pa.bool_()),
+        pa.field("bl_deficit_log10", pa.float32()),
+        # --- fisiologia de organismo vivo (nulas si el motor de homeostasis no corrio; v1.2.0)
+        pa.field("atp_initial", pa.float32()),
+        pa.field("atp_final", pa.float32()),
+        pa.field("atp_synthesized", pa.float32()),
+        pa.field("atp_cost_ionic", pa.float32()),
+        pa.field("atp_cost_synthesis", pa.float32()),
+        pa.field("atp_cost_detox", pa.float32()),
+        pa.field("energetic_strain", pa.float32()),
+        pa.field("synthesis_capacity", pa.float32()),
+        pa.field("toxic_load_initial", pa.float32()),
+        pa.field("toxic_load_final", pa.float32()),
+        pa.field("detox_rate", pa.float32()),
+        pa.field("mito_capacity", pa.float32()),
+        pa.field("antiox_capacity", pa.float32()),
+        pa.field("hormone_modifier", pa.float32()),  # CON PERDIDA: se cancela para cortisol
+        # Ejes endocrinos DESACOPLADOS. hormone_modifier colapsa tres ejes en un
+        # escalar y para el cortisol se cancela (1.25*0.80 -> 1.0): medido, la columna
+        # marcaba 1.005 mientras el eje movia el ATP de 0.351 a 0.645. Un modelo
+        # entrenado sobre ese escalar no veria el cortisol. Estas tres llevan la
+        # ocupacion de cada eje por separado, mas los dos gains mecanisticos.
+        pa.field("cortisol_axis_mod", pa.float32()),
+        pa.field("insulin_axis_mod", pa.float32()),
+        pa.field("thyroid_axis_mod", pa.float32()),
+        pa.field("receptor_sensitivity", pa.float32()),
+        pa.field("hormone_cost_gain", pa.float32()),
+        pa.field("hormones_active", pa.list_(pa.dictionary(pa.int8(), pa.string()))),
+        pa.field("hormones_pending", pa.list_(pa.dictionary(pa.int8(), pa.string()))),
+        pa.field("cell_danger_response", pa.bool_()),
+        pa.field("homeostatic_collapse", pa.bool_()),
+        pa.field("transcriptional_attenuation", pa.float32()),
+        pa.field("survival_penalty", pa.float32()),
+        # --- tiempo y cultivo (v2.2.0). turn_kind/turn_duration_s/cell_density salen
+        # de la accion y nunca son nulas; idle_turns/elapsed_s salen del estado.
+        pa.field("turn_kind", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        pa.field("turn_duration_s", pa.float32(), nullable=False),
+        pa.field("cell_density", pa.float32(), nullable=False),  # metadato, sin efecto
+        pa.field("idle_turns", pa.int16()),
+        pa.field("elapsed_s", pa.float64()),
+        # --- procedencia del muestreo (v2.0.0): de donde salio el SNR
+        pa.field("inference_backend", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        pa.field("snr_provenance", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        pa.field("admits_clean", pa.bool_(), nullable=False),
+        pa.field("n_replicates", pa.int16(), nullable=False),
+        # --- veredicto de la puerta, grabado en la propia fila
+        pa.field("is_clean", pa.bool_(), nullable=False),
+        pa.field("reject_reason", pa.dictionary(pa.int8(), pa.string())),
+        # --- calidad y trazabilidad
+        pa.field("snr_median", pa.float32(), nullable=False),
+        pa.field("n_significant_genes", pa.int16(), nullable=False),
+        pa.field("deterministic", pa.bool_(), nullable=False),
+        pa.field("verified", pa.bool_(), nullable=False),  # replicado con otra semilla
+        pa.field("verifier", pa.string()),
+        pa.field("model_cell", pa.string(), nullable=False),
+        pa.field("model_embed", pa.string(), nullable=False),
+        pa.field("model_forecast", pa.string(), nullable=False),
+        pa.field("network_release", pa.string(), nullable=False),
+        pa.field("compute_ms", pa.int32()),
+        # --- particion
+        pa.field("dataset_split", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        pa.field("partition_date", pa.date32(), nullable=False),
+    ]
+)
 
 
 OPTICS_FIELDS: tuple[str, ...] = (
-    "opt_modality", "opt_opsin", "opt_wavelength_nm", "opt_irradiance_eff_mw_mm2",
-    "opt_irradiance_total_mw_mm2", "opt_spectral_efficiency", "opt_peak_current_pa",
-    "opt_charge_transfer_pc", "opt_delta_vm_mv", "opt_hyperpolarizing",
-    "opt_spike_crossed", "opt_peak_open_fraction", "opt_desens_fraction",
-    "opt_phototoxicity", "opt_thermal_delta_k", "opt_activation_drive",
-    "bl_irradiance_mw_mm2", "bl_activates_opsin", "bl_deficit_log10",
+    "opt_modality",
+    "opt_opsin",
+    "opt_wavelength_nm",
+    "opt_irradiance_eff_mw_mm2",
+    "opt_irradiance_total_mw_mm2",
+    "opt_spectral_efficiency",
+    "opt_peak_current_pa",
+    "opt_charge_transfer_pc",
+    "opt_delta_vm_mv",
+    "opt_hyperpolarizing",
+    "opt_spike_crossed",
+    "opt_peak_open_fraction",
+    "opt_desens_fraction",
+    "opt_phototoxicity",
+    "opt_thermal_delta_k",
+    "opt_activation_drive",
+    "bl_irradiance_mw_mm2",
+    "bl_activates_opsin",
+    "bl_deficit_log10",
 )
 
 
 PHYSIOLOGY_FIELDS: tuple[str, ...] = (
-    "atp_initial", "atp_final", "atp_synthesized", "atp_cost_ionic",
-    "atp_cost_synthesis", "atp_cost_detox", "energetic_strain", "synthesis_capacity",
-    "toxic_load_initial", "toxic_load_final", "detox_rate", "mito_capacity",
-    "antiox_capacity", "hormone_modifier", "cortisol_axis_mod", "insulin_axis_mod",
-    "thyroid_axis_mod", "receptor_sensitivity", "hormone_cost_gain",
-    "hormones_active", "hormones_pending",
-    "cell_danger_response", "homeostatic_collapse", "transcriptional_attenuation",
-    "survival_penalty", "idle_turns", "elapsed_s",
+    "atp_initial",
+    "atp_final",
+    "atp_synthesized",
+    "atp_cost_ionic",
+    "atp_cost_synthesis",
+    "atp_cost_detox",
+    "energetic_strain",
+    "synthesis_capacity",
+    "toxic_load_initial",
+    "toxic_load_final",
+    "detox_rate",
+    "mito_capacity",
+    "antiox_capacity",
+    "hormone_modifier",
+    "cortisol_axis_mod",
+    "insulin_axis_mod",
+    "thyroid_axis_mod",
+    "receptor_sensitivity",
+    "hormone_cost_gain",
+    "hormones_active",
+    "hormones_pending",
+    "cell_danger_response",
+    "homeostatic_collapse",
+    "transcriptional_attenuation",
+    "survival_penalty",
+    "idle_turns",
+    "elapsed_s",
 )
 
 
@@ -269,7 +314,10 @@ def _physiology_columns(state: SimulationState) -> dict:
 
 
 SAMPLING_FIELDS: tuple[str, ...] = (
-    "inference_backend", "snr_provenance", "admits_clean", "n_replicates",
+    "inference_backend",
+    "snr_provenance",
+    "admits_clean",
+    "n_replicates",
 )
 
 
@@ -279,10 +327,18 @@ def _sampling_columns(state: SimulationState) -> dict:
     'unknown' con admits_clean=False, nunca como NULL."""
     s = state.sampling
     if s is None:
-        return {"inference_backend": "unknown", "snr_provenance": "approximated",
-                "admits_clean": False, "n_replicates": 1}
-    return {"inference_backend": s.backend, "snr_provenance": s.snr_provenance,
-            "admits_clean": s.admits_clean, "n_replicates": s.n_replicates}
+        return {
+            "inference_backend": "unknown",
+            "snr_provenance": "approximated",
+            "admits_clean": False,
+            "n_replicates": 1,
+        }
+    return {
+        "inference_backend": s.backend,
+        "snr_provenance": s.snr_provenance,
+        "admits_clean": s.admits_clean,
+        "n_replicates": s.n_replicates,
+    }
 
 
 def _optics_columns(state: SimulationState) -> dict:
@@ -363,7 +419,7 @@ def build_row(
         "action_id": str(action.action_id),
         "session_id": str(action.session_id),
         "player_hash": pseudonymize(action.player_id, player_salt),
-        "created_at": datetime.now(timezone.utc),
+        "created_at": datetime.now(UTC),
         "cell_type": action.context.cell_type,
         "tissue": action.context.tissue,
         "disease": action.context.disease,
@@ -376,7 +432,9 @@ def build_row(
                 "mode": p.mode.value,
                 "intensity": p.intensity,
                 "chembl_id": p.chembl_id,
-                "optics": None if p.optics is None else {
+                "optics": None
+                if p.optics is None
+                else {
                     "opsin": p.optics.opsin,
                     "wavelength_nm": p.optics.wavelength_nm,
                     "power_mw": p.optics.power_mw,
@@ -405,7 +463,9 @@ def build_row(
         "boss_triggered": encounter.triggered,
         "boss_reason": encounter.reason,
         "severity": encounter.severity,
-        "boss": None if encounter.boss is None else {
+        "boss": None
+        if encounter.boss is None
+        else {
             "name": encounter.boss.name,
             "hp": encounter.boss.hp,
             "attack": encounter.boss.attack,
@@ -458,8 +518,7 @@ def is_clean(row: dict) -> tuple[bool, str]:
     # Va ANTES que la regla de muestreo: un turno sin perturbacion transcripcional
     # no muestrea nada, y etiquetarlo "muestreo_no_cientifico" ocultaria por que
     # se rechaza. Sigue siendo un rechazo duro: nunca entra al dataset.
-    if row.get("turn_kind") == "rest" or (not row["residual_top"]
-                                          and row.get("atp_final") is not None):
+    if row.get("turn_kind") == "rest" or (not row["residual_top"] and row.get("atp_final") is not None):
         return False, "turno_solo_fisiologia"
     if not row.get("admits_clean", False):
         prov = row.get("snr_provenance")
@@ -537,5 +596,4 @@ def write_solutions(
             use_dictionary=True,
             existing_data_behavior="overwrite_or_ignore",
         )
-    return {"in": len(rows), "written": len(kept), "rejected": rejected,
-            "filtered": filter_clean}
+    return {"in": len(rows), "written": len(kept), "rejected": rejected, "filtered": filter_clean}

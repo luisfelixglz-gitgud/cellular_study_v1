@@ -1,8 +1,8 @@
 from pathlib import Path
+
 import pyarrow.parquet as pq
 from fastapi.testclient import TestClient
-
-from server import app, PLAYER_DATASETS_PATH
+from server import PLAYER_DATASETS_PATH, app
 
 client = TestClient(app)
 

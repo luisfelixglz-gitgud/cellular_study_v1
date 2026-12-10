@@ -5,6 +5,7 @@ El test de regresion compara bit a bit (float.hex) contra este fichero con
 turn_duration_s = 1.0. No se regenera salvo cambio deliberado del motor, y ese
 cambio exige subir DATASET_VERSION.
 """
+
 from __future__ import annotations
 
 import json
@@ -17,7 +18,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from biolab.homeostasis import (  # noqa: E402
-    HORMONES, CellularHomeostasisEngine, HomeostasisState, HormoneDose, ensure_physiology_genes,
+    HORMONES,
+    CellularHomeostasisEngine,
+    HomeostasisState,
+    HormoneDose,
+    ensure_physiology_genes,
 )
 
 OUT = REPO_ROOT / "tests" / "golden" / "homeostasis_step_main.json"
@@ -32,17 +37,32 @@ def serialize(res) -> dict:
     so = res.state_out
     return {
         "state_out": {
-            "turn": so.turn, "atp_stock": h(so.atp_stock), "toxic_load": h(so.toxic_load),
-            "cdr": so.cell_danger_response, "collapse": so.homeostatic_collapse,
+            "turn": so.turn,
+            "atp_stock": h(so.atp_stock),
+            "toxic_load": h(so.toxic_load),
+            "cdr": so.cell_danger_response,
+            "collapse": so.homeostatic_collapse,
             "doses": [[d.hormone, h(d.level), d.applied_turn, d.delay_turns] for d in so.doses],
         },
         "cost": [h(res.cost.ionic), h(res.cost.synthesis), h(res.cost.detox)],
-        "cost_demanded": [h(res.cost_demanded.ionic), h(res.cost_demanded.synthesis),
-                          h(res.cost_demanded.detox)],
-        "scalars": {k: h(getattr(res, k)) for k in (
-            "atp_synthesized", "synthesis_gain", "detox_rate", "toxic_influx", "toxic_drained",
-            "transcriptional_attenuation", "energetic_strain", "synthesis_capacity",
-            "cytokine_gain", "survival_penalty", "atp_deficit", "toxic_overflow")},
+        "cost_demanded": [h(res.cost_demanded.ionic), h(res.cost_demanded.synthesis), h(res.cost_demanded.detox)],
+        "scalars": {
+            k: h(getattr(res, k))
+            for k in (
+                "atp_synthesized",
+                "synthesis_gain",
+                "detox_rate",
+                "toxic_influx",
+                "toxic_drained",
+                "transcriptional_attenuation",
+                "energetic_strain",
+                "synthesis_capacity",
+                "cytokine_gain",
+                "survival_penalty",
+                "atp_deficit",
+                "toxic_overflow",
+            )
+        },
         "occupancy": {k: h(v) for k, v in res.hormone.occupancy.items()},
         "warnings": list(res.warnings),
     }
@@ -66,8 +86,12 @@ def cases():
         scale = [0.0, 1.0, 5.0][i % 3]
         yield {
             "profile": ["HEK293T", "K562", "none"][i % 3 if i % 7 else 2],
-            "state": {"turn": turn0, "atp_stock": float(rng.uniform(0, 1)),
-                      "toxic_load": float(rng.uniform(0, 1)), "doses": doses},
+            "state": {
+                "turn": turn0,
+                "atp_stock": float(rng.uniform(0, 1)),
+                "toxic_load": float(rng.uniform(0, 1)),
+                "doses": doses,
+            },
             "inputs": {
                 "residual_magnitude": float(rng.uniform(0, 40) * scale),
                 "charge_transfer_pc": float(rng.uniform(0, 300) * scale),
@@ -85,8 +109,12 @@ def build_engine(name: str, profiles: dict) -> CellularHomeostasisEngine:
 
 def state_from(c: dict) -> HomeostasisState:
     s = c["state"]
-    return HomeostasisState(turn=s["turn"], atp_stock=s["atp_stock"], toxic_load=s["toxic_load"],
-                            doses=tuple(HormoneDose(*d) for d in s["doses"]))
+    return HomeostasisState(
+        turn=s["turn"],
+        atp_stock=s["atp_stock"],
+        toxic_load=s["toxic_load"],
+        doses=tuple(HormoneDose(*d) for d in s["doses"]),
+    )
 
 
 def main() -> None:
@@ -96,8 +124,7 @@ def main() -> None:
     out = []
     for c in cases():
         eng = build_engine(c["profile"], profiles)
-        res = eng.step(state_from(c), **c["inputs"],
-                       new_doses=[HormoneDose(*d) for d in c["new_doses"]])
+        res = eng.step(state_from(c), **c["inputs"], new_doses=[HormoneDose(*d) for d in c["new_doses"]])
         out.append({"case": c, "expected": serialize(res)})
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(out, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")

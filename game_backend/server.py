@@ -21,9 +21,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 import httpx
 import numpy as np
@@ -61,10 +61,26 @@ DEFAULT_DEG_THRESHOLD = 0.5
 DEFAULT_ANOMALY_THRESHOLD = 2.5
 
 DEFAULT_GENES = [
-    "TP53", "MDM2", "CDKN1A", "BAX", "BCL2",
-    "EGFR", "KRAS", "MYC", "STAT3", "AKT1",
-    "MAPK1", "MTOR", "PTEN", "BRCA1", "CDK2",
-    "IL6", "TNF", "NFKB1", "VEGFA", "HIF1A",
+    "TP53",
+    "MDM2",
+    "CDKN1A",
+    "BAX",
+    "BCL2",
+    "EGFR",
+    "KRAS",
+    "MYC",
+    "STAT3",
+    "AKT1",
+    "MAPK1",
+    "MTOR",
+    "PTEN",
+    "BRCA1",
+    "CDK2",
+    "IL6",
+    "TNF",
+    "NFKB1",
+    "VEGFA",
+    "HIF1A",
 ]
 
 # ---------------------------------------------------------------------------
@@ -84,7 +100,7 @@ class PlayerAction(BaseModel):
     dosage: float = Field(default=1.0, ge=0.0, le=100.0, description="Intervention intensity / concentration")
     horizon: int = Field(default=6, ge=1, le=24, description="TimesFM forecast horizon in turns")
     deg_threshold: float = Field(default=DEFAULT_DEG_THRESHOLD, ge=0.0, description="Threshold for +DEG / -DEG")
-    history: List[float] = Field(
+    history: list[float] = Field(
         default_factory=list,
         description="Optional history of prior anomaly scores for TimesFM context",
     )
@@ -100,11 +116,11 @@ class GeneDelta(BaseModel):
 class TimesFMProjection(BaseModel):
     model: str = "timesfm-2.0-quantized"
     horizon: int
-    point_forecast: List[float]
-    p10: List[float]
-    p50: List[float]
-    p90: List[float]
-    predicted_stabilization_turn: Optional[int] = None
+    point_forecast: list[float]
+    p10: list[float]
+    p50: list[float]
+    p90: list[float]
+    predicted_stabilization_turn: int | None = None
 
 
 class SimulateTurnResponse(BaseModel):
@@ -112,15 +128,15 @@ class SimulateTurnResponse(BaseModel):
     turn: int
     cell_line: str
     anomaly_score: float
-    residual_vector: Dict[str, float]
-    upregulated_deg: List[GeneDelta] = Field(..., description="+DEG genes (residual >= threshold)")
-    downregulated_deg: List[GeneDelta] = Field(..., description="-DEG genes (residual <= -threshold)")
+    residual_vector: dict[str, float]
+    upregulated_deg: list[GeneDelta] = Field(..., description="+DEG genes (residual >= threshold)")
+    downregulated_deg: list[GeneDelta] = Field(..., description="-DEG genes (residual <= -threshold)")
     timesfm_projection: TimesFMProjection
 
 
 class EvaluateBossRequest(BaseModel):
     session_id: str
-    residual_vector: Dict[str, float] = Field(..., min_length=1)
+    residual_vector: dict[str, float] = Field(..., min_length=1)
     anomaly_threshold: float = Field(default=DEFAULT_ANOMALY_THRESHOLD, gt=0.0)
     species: int = Field(default=9606, description="NCBI taxonomy ID (9606 = Homo sapiens)")
 
@@ -134,7 +150,7 @@ class StringInteraction(BaseModel):
 class ProteinNodeGeometry(BaseModel):
     gene: str
     residual: float
-    position: List[float] = Field(..., min_length=3, max_length=3, description="[x, y, z] 3D coordinates")
+    position: list[float] = Field(..., min_length=3, max_length=3, description="[x, y, z] 3D coordinates")
     radius: float
     color_hex: str
 
@@ -143,8 +159,8 @@ class ProteinGeometry(BaseModel):
     hub_protein: str
     bounding_radius: float
     topology: str
-    nodes: List[ProteinNodeGeometry]
-    edges: List[Dict[str, Any]]
+    nodes: list[ProteinNodeGeometry]
+    edges: list[dict[str, Any]]
     alphafold_ref: str
 
 
@@ -153,8 +169,8 @@ class BossEntity(BaseModel):
     name: str
     threat_level: Literal["MODERATE", "HIGH", "CRITICAL"]
     anomaly_score: float
-    top_genes: List[Dict[str, Any]]
-    string_interactions: List[StringInteraction]
+    top_genes: list[dict[str, Any]]
+    string_interactions: list[StringInteraction]
     protein_geometry: ProteinGeometry
     source: Literal["string-db", "local-fallback"]
 
@@ -164,7 +180,7 @@ class EvaluateBossResponse(BaseModel):
     boss_triggered: bool
     anomaly_score: float
     threshold: float
-    boss: Optional[BossEntity] = None
+    boss: BossEntity | None = None
 
 
 class TrajectoryStep(BaseModel):
@@ -173,7 +189,7 @@ class TrajectoryStep(BaseModel):
     target: str
     dosage: float
     anomaly_score: float
-    top_deg: Dict[str, float] = Field(default_factory=dict)
+    top_deg: dict[str, float] = Field(default_factory=dict)
 
 
 class CommitDiscoveryRequest(BaseModel):
@@ -182,8 +198,8 @@ class CommitDiscoveryRequest(BaseModel):
     cell_line: str = "HEK293T"
     stabilized: bool = Field(..., description="Whether the player achieved system stabilization")
     final_anomaly_score: float = Field(..., ge=0.0)
-    trajectory: List[TrajectoryStep] = Field(..., min_length=1)
-    metadata: Dict[str, Any] = Field(default_factory=dict)
+    trajectory: list[TrajectoryStep] = Field(..., min_length=1)
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class CommitDiscoveryResponse(BaseModel):
@@ -204,14 +220,14 @@ def ensure_shared_data() -> None:
     SHARED_DATA_DIR.mkdir(parents=True, exist_ok=True)
     if not BASAL_PROFILES_PATH.exists():
         rng = np.random.default_rng(42)
-        profiles: Dict[str, Dict[str, float]] = {}
+        profiles: dict[str, dict[str, float]] = {}
         for cell_line, base_shift in [("HEK293T", 5.0), ("HeLa", 5.4), ("K562", 4.7), ("A549", 5.1)]:
             values = np.round(rng.uniform(2.0, 8.0, size=len(DEFAULT_GENES)) + (base_shift - 5.0), 4)
-            profiles[cell_line] = {g: float(v) for g, v in zip(DEFAULT_GENES, values)}
+            profiles[cell_line] = {g: float(v) for g, v in zip(DEFAULT_GENES, values, strict=True)}
         BASAL_PROFILES_PATH.write_text(json.dumps(profiles, indent=2), encoding="utf-8")
 
 
-def load_basal_profile(cell_line: str) -> Dict[str, float]:
+def load_basal_profile(cell_line: str) -> dict[str, float]:
     """Load the basal expression profile for a cell line from shared_data/."""
     ensure_shared_data()
     profiles = json.loads(BASAL_PROFILES_PATH.read_text(encoding="utf-8"))
@@ -236,8 +252,8 @@ class CommitSolutionV2Request(BaseModel):
     outcome_label: Literal["solved", "partial", "failed"]
     reward: float = Field(0.0, ge=-1.0, le=1.0)
     verified: bool = False
-    turns_used: Optional[int] = Field(None, ge=1)
-    verifier: Optional[str] = None
+    turns_used: int | None = Field(None, ge=1)
+    verifier: str | None = None
     filter_clean: bool = Field(
         True,
         description=(
@@ -253,9 +269,9 @@ class CommitSolutionV2Response(BaseModel):
     juego necesita saber si su hallazgo entro al dataset y por que no."""
 
     is_clean: bool
-    reject_reason: Optional[str]
+    reject_reason: str | None
     rows_written: int
-    rejected: Dict[str, int]
+    rejected: dict[str, int]
     dataset_root: str
     schema_columns: int
     # procedencia del muestreo: lo que decide si la fila es valida
@@ -268,12 +284,12 @@ class CommitSolutionV2Response(BaseModel):
     boss_triggered: bool
     boss_severity: float
     boss_reason: str
-    homeostatic_collapse: Optional[bool] = None
-    cell_danger_response: Optional[bool] = None
+    homeostatic_collapse: bool | None = None
+    cell_danger_response: bool | None = None
     # memoria fisiologica entre turnos: True si el turno partio del estado que
     # dejo el turno anterior de la misma sesion
     homeostasis_carried: bool = False
-    homeostasis_warning: Optional[str] = None
+    homeostasis_warning: str | None = None
 
 
 class QuantizedCellGemmaEngine:
@@ -302,9 +318,9 @@ class QuantizedCellGemmaEngine:
 
     def infer(
         self,
-        basal_profile: Dict[str, float],
+        basal_profile: dict[str, float],
         action: PlayerAction,
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """Run quantized CellGemma latent transform + ExpressionDecoder."""
         genes = list(basal_profile.keys())
         basal_vec = np.array([basal_profile[g] for g in genes], dtype=np.float32)
@@ -333,7 +349,7 @@ class QuantizedCellGemmaEngine:
             delta *= 0.35
 
         predicted = np.clip(basal_vec + delta, 0.0, None)
-        return {g: round(float(p), 4) for g, p in zip(genes, predicted)}
+        return {g: round(float(p), 4) for g, p in zip(genes, predicted, strict=True)}
 
 
 # ---------------------------------------------------------------------------
@@ -345,23 +361,23 @@ class TimesFMProjector:
     """Projects future anomaly trajectory over a horizon using damped AR dynamics."""
 
     @staticmethod
-    def project(current_anomaly: float, history: List[float], horizon: int) -> TimesFMProjection:
+    def project(current_anomaly: float, history: list[float], horizon: int) -> TimesFMProjection:
         series = list(history) + [current_anomaly]
         if len(series) >= 2:
             trend = float(series[-1] - series[-2]) * 0.45
         else:
             trend = -0.08 * current_anomaly
 
-        point_forecast: List[float] = []
-        p10: List[float] = []
-        p50: List[float] = []
-        p90: List[float] = []
-        stab_turn: Optional[int] = None
+        point_forecast: list[float] = []
+        p10: list[float] = []
+        p50: list[float] = []
+        p90: list[float] = []
+        stab_turn: int | None = None
 
         val = float(current_anomaly)
         for step in range(1, horizon + 1):
             # Mean-reverting biological damping
-            val = max(0.0, val * 0.92 + trend * (0.75 ** step))
+            val = max(0.0, val * 0.92 + trend * (0.75**step))
             spread = 0.12 * math.sqrt(step) * max(val, 0.5)
             pf = round(val, 4)
             point_forecast.append(pf)
@@ -386,7 +402,9 @@ class TimesFMProjector:
 # ---------------------------------------------------------------------------
 
 
-async def query_string_db(genes: List[str], species: int = 9606) -> tuple[List[StringInteraction], Literal["string-db", "local-fallback"]]:
+async def query_string_db(
+    genes: list[str], species: int = 9606
+) -> tuple[list[StringInteraction], Literal["string-db", "local-fallback"]]:
     """Query STRING-db REST API for protein-protein interactions among top genes."""
     params = {
         "identifiers": "\r".join(genes),
@@ -409,22 +427,20 @@ async def query_string_db(genes: List[str], species: int = 9606) -> tuple[List[S
             return interactions, "string-db"
     except Exception:
         # Deterministic local fallback if offline or STRING-db is unreachable
-        fallback: List[StringInteraction] = []
+        fallback: list[StringInteraction] = []
         for i in range(len(genes)):
             for j in range(i + 1, len(genes)):
                 score = round(0.55 + 0.35 * ((i + j) % 3) / 2.0, 4)
-                fallback.append(
-                    StringInteraction(protein_a=genes[i], protein_b=genes[j], score=score)
-                )
+                fallback.append(StringInteraction(protein_a=genes[i], protein_b=genes[j], score=score))
         return fallback, "local-fallback"
 
 
 def build_protein_geometry(
-    top_genes: List[tuple[str, float]],
-    interactions: List[StringInteraction],
+    top_genes: list[tuple[str, float]],
+    interactions: list[StringInteraction],
 ) -> ProteinGeometry:
     """Generate 3D protein complex geometry metadata for the game client."""
-    degree: Dict[str, int] = {g: 0 for g, _ in top_genes}
+    degree: dict[str, int] = {g: 0 for g, _ in top_genes}
     for edge in interactions:
         if edge.protein_a in degree:
             degree[edge.protein_a] += 1
@@ -433,7 +449,7 @@ def build_protein_geometry(
 
     hub_protein = max(degree.items(), key=lambda kv: (kv[1], abs(dict(top_genes).get(kv[0], 0.0))))[0]
 
-    nodes: List[ProteinNodeGeometry] = []
+    nodes: list[ProteinNodeGeometry] = []
     n = len(top_genes)
     for idx, (gene, residual) in enumerate(top_genes):
         angle = (2.0 * math.pi * idx) / max(n, 1)
@@ -452,10 +468,7 @@ def build_protein_geometry(
             )
         )
 
-    edges = [
-        {"source": e.protein_a, "target": e.protein_b, "weight": e.score}
-        for e in interactions
-    ]
+    edges = [{"source": e.protein_a, "target": e.protein_b, "weight": e.score} for e in interactions]
     max_dist = max((math.sqrt(sum(c * c for c in node.position)) + node.radius for node in nodes), default=1.0)
     topology = "dense-complex" if len(edges) >= n else "star-hub"
 
@@ -484,7 +497,7 @@ timesfm_projector = TimesFMProjector()
 
 
 @app.get("/health")
-async def health() -> Dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
@@ -493,9 +506,9 @@ async def simulate_turn(action: PlayerAction) -> SimulateTurnResponse:
     basal_profile = load_basal_profile(action.cell_line)
     predicted_profile = cellgemma_engine.infer(basal_profile, action)
 
-    residual_vector: Dict[str, float] = {}
-    upregulated: List[GeneDelta] = []
-    downregulated: List[GeneDelta] = []
+    residual_vector: dict[str, float] = {}
+    upregulated: list[GeneDelta] = []
+    downregulated: list[GeneDelta] = []
 
     for gene, basal_val in basal_profile.items():
         pred_val = predicted_profile[gene]
@@ -589,7 +602,7 @@ async def commit_discovery(request: CommitDiscoveryRequest) -> CommitDiscoveryRe
         )
 
     SHARED_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    committed_at = datetime.now(timezone.utc).isoformat()
+    committed_at = datetime.now(UTC).isoformat()
 
     rows = [
         {
@@ -655,15 +668,11 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
     turn = request.action.turn
     start, carry_warning = HOMEOSTASIS_STORE.start_state(session_key, turn)
     try:
-        state, encounter, state_out = resolve_turn_v2_with_state(
-            request.action, state=start
-        )
+        state, encounter, state_out = resolve_turn_v2_with_state(request.action, state=start)
     except InferenceUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except InferenceConfigError as exc:            # modos excluyentes, backend desconocido
-        raise HTTPException(
-            status_code=503, detail=f"configuracion de inferencia invalida: {exc}"
-        ) from exc
+    except InferenceConfigError as exc:  # modos excluyentes, backend desconocido
+        raise HTTPException(status_code=503, detail=f"configuracion de inferencia invalida: {exc}") from exc
     except ValueError as exc:
         # Peticion valida en el contrato pero incoherente para el motor. Antes
         # cualquier ValueError salia como 503 "configuracion invalida", incluido un
@@ -679,7 +688,9 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         state = state.model_copy(update={"warnings": [*state.warnings, carry_warning]})
 
     row = build_row(
-        request.action, state, encounter,
+        request.action,
+        state,
+        encounter,
         outcome_label=request.outcome_label,
         reward=request.reward,
         verified=request.verified,
@@ -687,9 +698,7 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         verifier=request.verifier,
         player_salt=settings.player_salt or "rotate-me",
     )
-    result = write_solutions(
-        [row], settings.dataset_dir, filter_clean=request.filter_clean
-    )
+    result = write_solutions([row], settings.dataset_dir, filter_clean=request.filter_clean)
 
     physiology = state.physiology
     sampling = state.sampling

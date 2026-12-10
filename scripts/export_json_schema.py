@@ -1,4 +1,5 @@
 """Genera los JSON Schema que consume el cliente del juego (Unity/Godot/TS)."""
+
 from __future__ import annotations
 
 import json

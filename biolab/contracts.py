@@ -8,6 +8,7 @@ Convenciones numericas:
 - El cliente nunca recibe el vector completo de genes: recibe top-K esparso.
 - Genes identificados por simbolo HGNC y, opcionalmente, Ensembl ID.
 """
+
 from __future__ import annotations
 
 from enum import Enum
@@ -24,13 +25,13 @@ SUPPORTED_SCHEMA_VERSIONS = ("1.0.0", "1.1.0")
 class PerturbMode(str, Enum):
     """Modos de perturbacion in silico expuestos como "cartas" al jugador."""
 
-    SILENCE_FULL = "silence_full"      # perdida total de funcion simulada
+    SILENCE_FULL = "silence_full"  # perdida total de funcion simulada
     SILENCE_PARTIAL = "silence_partial"  # perdida parcial, usa intensity
-    AMPLIFY = "amplify"                # ganancia de funcion simulada
-    LIGAND = "ligand"                  # modulador externo; target via ChEMBL
-    OPTOGENETIC = "optogenetic"        # opsina + luz externa (fibra/LED)
+    AMPLIFY = "amplify"  # ganancia de funcion simulada
+    LIGAND = "ligand"  # modulador externo; target via ChEMBL
+    OPTOGENETIC = "optogenetic"  # opsina + luz externa (fibra/LED)
     MECHANO_BIOLUMINESCENT = "mechano_bioluminescent"  # luz interna por estres mecanico
-    ENDOCRINE = "endocrine"            # modulador sistemico con retardo de k turnos
+    ENDOCRINE = "endocrine"  # modulador sistemico con retardo de k turnos
 
 
 OPTICAL_MODES = frozenset({PerturbMode.OPTOGENETIC, PerturbMode.MECHANO_BIOLUMINESCENT})
@@ -45,7 +46,9 @@ class EndocrineParams(BaseModel):
     hormone: Literal["cortisol", "insulin", "t3"]
     level: float = Field(1.0, gt=0.0, le=1.0)
     delay_turns: int | None = Field(
-        default=None, ge=0, le=12,
+        default=None,
+        ge=0,
+        le=12,
         description="None = retardo por defecto de la hormona (cortisol 2, insulina 1, T3 4)",
     )
 
@@ -59,8 +62,7 @@ class OpticalParams(BaseModel):
     """
 
     opsin: Literal["chr2_h134r", "chrimson", "nphr_580"] = "chr2_h134r"
-    wavelength_nm: float = Field(470.0, ge=350.0, le=750.0,
-                                 description="470 ChR2, 580 inhibicion, 625 Chrimson")
+    wavelength_nm: float = Field(470.0, ge=350.0, le=750.0, description="470 ChR2, 580 inhibicion, 625 Chrimson")
     power_mw: float = Field(0.0, ge=0.0, le=500.0, description="potencia en la punta de fibra")
     pulse_hz: float = Field(0.0, ge=0.0, le=1000.0, description="0 = continuo")
     duty_cycle: float = Field(1.0, ge=0.0, le=1.0)
@@ -73,8 +75,13 @@ class OpticalParams(BaseModel):
     # serlo. Los pasos son mas finos que la resolucion que el jugador percibe,
     # asi que no se nota, y el hit rate pasa de ~0% a util.
     _QUANT = {
-        "wavelength_nm": 5.0, "power_mw": 0.1, "pulse_hz": 0.5, "duty_cycle": 0.01,
-        "tissue_depth_mm": 0.05, "mechano_shear_stress": 0.5, "luciferin_conc": 5.0,
+        "wavelength_nm": 5.0,
+        "power_mw": 0.1,
+        "pulse_hz": 0.5,
+        "duty_cycle": 0.01,
+        "tissue_depth_mm": 0.05,
+        "mechano_shear_stress": 0.5,
+        "luciferin_conc": 5.0,
         "duration_s": 0.05,
     }
 
@@ -118,8 +125,7 @@ class Perturbation(BaseModel):
                 # sin laser por definicion: la luz la genera el propio tejido
                 if o.luciferin_conc <= 0.0 or o.mechano_shear_stress <= 0.0:
                     raise ValueError(
-                        "mode=mechano_bioluminescent requiere luciferin_conc > 0 "
-                        "y mechano_shear_stress > 0"
+                        "mode=mechano_bioluminescent requiere luciferin_conc > 0 y mechano_shear_stress > 0"
                     )
             if o.pulse_hz > 0.0 and o.duty_cycle <= 0.0:
                 raise ValueError("duty_cycle = 0 con pulse_hz > 0 no entrega luz")
@@ -178,8 +184,7 @@ class PlayerAction(BaseModel):
         if self.turn_kind == "rest" and self.perturbations:
             raise ValueError("turn_kind=rest no admite perturbaciones")
         if self.turn_kind == "action" and not self.perturbations:
-            raise ValueError("un turno de accion necesita al menos una perturbacion; "
-                             "para descansar usa turn_kind=rest")
+            raise ValueError("un turno de accion necesita al menos una perturbacion; para descansar usa turn_kind=rest")
         genes = [p.gene_symbol for p in self.perturbations]
         if len(genes) != len(set(genes)):
             raise ValueError("gen repetido en perturbations")
@@ -208,9 +213,11 @@ class PlayerAction(BaseModel):
                 # la fisica entra en la clave: dos protocolos opticos distintos sobre
                 # el mismo gen son experimentos distintos, no replicas
                 o = p.optics
-                tag += (f"|{o.opsin}:{o.wavelength_nm:.0f}:{o.power_mw:.2f}"
-                        f":{o.pulse_hz:.1f}:{o.duty_cycle:.2f}:{o.tissue_depth_mm:.2f}"
-                        f":{o.mechano_shear_stress:.1f}:{o.luciferin_conc:.0f}")
+                tag += (
+                    f"|{o.opsin}:{o.wavelength_nm:.0f}:{o.power_mw:.2f}"
+                    f":{o.pulse_hz:.1f}:{o.duty_cycle:.2f}:{o.tissue_depth_mm:.2f}"
+                    f":{o.mechano_shear_stress:.1f}:{o.luciferin_conc:.0f}"
+                )
             parts.append(tag)
         key = "+".join(sorted(parts))
         return key if self.turn_duration_s == 1.0 else f"{key}@dt{self.turn_duration_s:g}"
@@ -222,10 +229,10 @@ class GeneResidual(BaseModel):
     lo que el modelo combinatorio hace y la suma de efectos simples no explica."""
 
     gene_symbol: str
-    delta_combo: float      # delta observado del combo (log-fold)
-    delta_additive: float   # suma de deltas de los efectos simples = hipotesis nula
-    residual: float         # delta_combo - delta_additive
-    robust_z: float         # (r - median) / (1.4826 * MAD) sobre el vector completo
+    delta_combo: float  # delta observado del combo (log-fold)
+    delta_additive: float  # suma de deltas de los efectos simples = hipotesis nula
+    residual: float  # delta_combo - delta_additive
+    robust_z: float  # (r - median) / (1.4826 * MAD) sobre el vector completo
     snr: float = Field(ge=0, description="|mean(r)| / sd(r) sobre n_samples")
     network_degree: float = Field(ge=0, le=1, description="grado normalizado en la subred PPI")
     embed_cluster: int = Field(ge=0, description="cluster del embedding de secuencia -> 'elemento' del boss")
@@ -370,14 +377,10 @@ class SimulationState(BaseModel):
     # escalares para HUD
     epistasis_index: float = Field(0.0, ge=0, description="norma del residual / norma aditiva")
     instability_index: float = Field(0.0, ge=0, le=1, description="prob. de cruzar el umbral critico")
-    optics: OpticsReadout | None = Field(
-        default=None, description="presente solo si el turno incluyo modalidad optica"
-    )
+    optics: OpticsReadout | None = Field(default=None, description="presente solo si el turno incluyo modalidad optica")
     physiology: PhysiologyReadout | None = Field(
         default=None, description="presente cuando el motor de homeostasis esta activo"
     )
-    sampling: SamplingReadout | None = Field(
-        default=None, description="procedencia de las replicas y del SNR"
-    )
+    sampling: SamplingReadout | None = Field(default=None, description="procedencia de las replicas y del SNR")
     provenance: Provenance
     warnings: list[str] = Field(default_factory=list)

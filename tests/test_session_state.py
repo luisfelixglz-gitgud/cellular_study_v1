@@ -3,6 +3,7 @@
 Antes de esto cada turno partia de una celula fresca: la toxina no acumulaba
 entre turnos y una hormona con retardo >= 1 no llegaba nunca a actuar.
 """
+
 from __future__ import annotations
 
 from uuid import uuid4
@@ -16,8 +17,12 @@ from game_backend.server import HOMEOSTASIS_STORE, app
 from game_backend.session_state import SessionStateStore
 
 ENV_KEYS = (
-    "INFERENCE_BACKEND", "SYNTHETIC_SMOKE_TEST", "BIOLAB_DATASET_DIR",
-    "BIOLAB_PLAYER_SALT", "CELLGEMMA_MODEL_ID", "CELLGEMMA_DEVICE",
+    "INFERENCE_BACKEND",
+    "SYNTHETIC_SMOKE_TEST",
+    "BIOLAB_DATASET_DIR",
+    "BIOLAB_PLAYER_SALT",
+    "CELLGEMMA_MODEL_ID",
+    "CELLGEMMA_DEVICE",
 )
 
 
@@ -63,10 +68,10 @@ def test_memoria_acotada():
     for sid in ("a", "b", "c"):
         store.save(sid, 1, HomeostasisState(turn=1))
     assert len(store) == 2
-    assert store.start_state("a", 2)[0] is None          # expulsada por LRU
+    assert store.start_state("a", 2)[0] is None  # expulsada por LRU
     for t in (1, 2, 3):
         store.save("c", t, HomeostasisState(turn=t))
-    assert store.start_state("c", 2)[0] is None          # turno 1 recortado
+    assert store.start_state("c", 2)[0] is None  # turno 1 recortado
     assert store.start_state("c", 4)[0] is not None
 
 
@@ -110,21 +115,25 @@ def _payload(session_id: str, turn: int, perturbations: list) -> dict:
 
 
 _OPTO = {
-    "gene_symbol": "NFKB1", "mode": "optogenetic", "intensity": 1.0,
-    "optics": {"wavelength_nm": 470.0, "power_mw": 80.0, "pulse_hz": 20.0,
-               "duty_cycle": 0.6, "tissue_depth_mm": 0.5},
+    "gene_symbol": "NFKB1",
+    "mode": "optogenetic",
+    "intensity": 1.0,
+    "optics": {"wavelength_nm": 470.0, "power_mw": 80.0, "pulse_hz": 20.0, "duty_cycle": 0.6, "tissue_depth_mm": 0.5},
 }
 _DRUG = {"gene_symbol": "MTOR", "mode": "ligand", "chembl_id": "CHEMBL1431", "intensity": 0.9}
 
 
 def _t3(delay: int) -> dict:
-    return {"gene_symbol": "THRB", "mode": "endocrine", "intensity": 1.0,
-            "endocrine": {"hormone": "t3", "level": 1.0, "delay_turns": delay}}
+    return {
+        "gene_symbol": "THRB",
+        "mode": "endocrine",
+        "intensity": 1.0,
+        "endocrine": {"hormone": "t3", "level": 1.0, "delay_turns": delay},
+    }
 
 
 def _rows(tmp_path):
-    return pads.dataset(tmp_path / "solutions", format="parquet",
-                        partitioning="hive").to_table().to_pylist()
+    return pads.dataset(tmp_path / "solutions", format="parquet", partitioning="hive").to_table().to_pylist()
 
 
 def test_dos_turnos_de_la_misma_sesion_comparten_estado(client, tmp_path):
@@ -146,8 +155,7 @@ def test_dos_turnos_de_la_misma_sesion_comparten_estado(client, tmp_path):
 def test_la_hormona_con_retardo_llega_a_actuar(client, tmp_path):
     """El sintoma visible del bug: T3 con retardo 1 se quedaba en pending."""
     sid = str(uuid4())
-    uno = client.post("/commit_solution_v2",
-                      json=_payload(sid, 1, [_DRUG, _t3(delay=1)])).json()
+    uno = client.post("/commit_solution_v2", json=_payload(sid, 1, [_DRUG, _t3(delay=1)])).json()
     dos = client.post("/commit_solution_v2", json=_payload(sid, 2, [_DRUG])).json()
     assert uno["homeostasis_carried"] is False and dos["homeostasis_carried"] is True
     by_turn = {r["turns_used"]: r for r in _rows(tmp_path)}
@@ -193,8 +201,7 @@ def test_dos_sesiones_no_se_interfieren(client, tmp_path):
     sid_solo = str(uuid4())
     solo = []
     for t in (1, 2, 3):
-        assert client.post("/commit_solution_v2",
-                           json=_payload(sid_solo, t, leve)).status_code == 200
+        assert client.post("/commit_solution_v2", json=_payload(sid_solo, t, leve)).status_code == 200
         solo.append(estado(sid_solo, t))
 
     # A intercalada con B, que gasta mucho mas
@@ -208,7 +215,7 @@ def test_dos_sesiones_no_se_interfieren(client, tmp_path):
         mix_b.append(estado(sid_b, t))
 
     # A no nota a B: mismo estado celular turno a turno
-    for s, m in zip(solo, mix_a):
+    for s, m in zip(solo, mix_a, strict=True):
         assert (m.atp_stock, m.toxic_load, m.turn) == (s.atp_stock, s.toxic_load, s.turn)
     # y B de verdad era distinta: si no, el test no probaria nada
     assert mix_b[-1].toxic_load > mix_a[-1].toxic_load

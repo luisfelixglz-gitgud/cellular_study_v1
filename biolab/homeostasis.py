@@ -46,13 +46,14 @@ sin tocar ninguna constante:
   - El eje endocrino sigue en TURNOS de juego (retardo y decaimiento): pasarlo a
     segundos exige semividas con fuente por hormona, que el motor aun no tiene.
 """
+
 from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -65,11 +66,11 @@ HORMONE_RECEPTORS: Mapping[str, str] = {"cortisol": "NR3C1", "insulin": "INSR", 
 PHYSIOLOGY_GENES: tuple[str, ...] = MITO_GENES + ANTIOX_GENES + tuple(HORMONE_RECEPTORS.values())
 
 # ------------------------------------------------------------- constantes
-ATP_POOL_MOLECULES = 1.0e9      # moleculas de ATP en una celula de mamifero
-ELEMENTARY_CHARGE = 1.602176634e-19   # C
-NA_K_STOICHIOMETRY = 3.0        # 3 Na+ extruidos por ATP hidrolizado
-C_SYNTH = 0.004                 # coste de sintesis proteica por unidad de sum|delta|
-C_DETOX = 0.60                  # coste de ATP por unidad de toxina bombeada
+ATP_POOL_MOLECULES = 1.0e9  # moleculas de ATP en una celula de mamifero
+ELEMENTARY_CHARGE = 1.602176634e-19  # C
+NA_K_STOICHIOMETRY = 3.0  # 3 Na+ extruidos por ATP hidrolizado
+C_SYNTH = 0.004  # coste de sintesis proteica por unidad de sum|delta|
+C_DETOX = 0.60  # coste de ATP por unidad de toxina bombeada
 # Recarga maxima por turno, en EQUIVALENTES DE POOL. Es >1 a proposito: una celula
 # de mamifero recambia su pool de ATP en segundos, asi que con un turno del orden
 # de 1 s la capacidad de sintesis es varios pools, no una fraccion. Con 0.35 (el
@@ -77,22 +78,22 @@ C_DETOX = 0.60                  # coste de ATP por unidad de toxina bombeada
 # optico serio y no volvia: un acantilado absorbente, no una espiral. El limite
 # real al acumulado lo pone el factor (1 - atp_stock), no esta constante.
 ATP_SYNTH_MAX = 1.20
-ATP_K_DETOX = 0.20             # Michaelis: ATP al que la detoxificacion va a media velocidad
-DETOX_RATE_MAX = 0.45           # fraccion de la carga toxica drenable por turno
-TOXIC_FROM_CHEM = 0.18          # por perturbacion quimica a intensidad 1
-TOXIC_FROM_ROS = 0.55           # por unidad de indice de fototoxicidad
-TOXIC_FROM_BOSS = 0.30          # por unidad de dano normalizado de boss
-TOXIC_SYNTH_PENALTY = 0.35      # cuanto frena la carga toxica la sintesis de ATP
+ATP_K_DETOX = 0.20  # Michaelis: ATP al que la detoxificacion va a media velocidad
+DETOX_RATE_MAX = 0.45  # fraccion de la carga toxica drenable por turno
+TOXIC_FROM_CHEM = 0.18  # por perturbacion quimica a intensidad 1
+TOXIC_FROM_ROS = 0.55  # por unidad de indice de fototoxicidad
+TOXIC_FROM_BOSS = 0.30  # por unidad de dano normalizado de boss
+TOXIC_SYNTH_PENALTY = 0.35  # cuanto frena la carga toxica la sintesis de ATP
 
-CDR_THRESHOLD = 0.75            # carga toxica que activa la respuesta de peligro celular
-CDR_CYTOKINE_GAIN = 1.8         # amplificacion de citocinas en modo de peligro
-CDR_SURVIVAL_PENALTY = 0.35     # recorte del margen de supervivencia en el forecast
+CDR_THRESHOLD = 0.75  # carga toxica que activa la respuesta de peligro celular
+CDR_CYTOKINE_GAIN = 1.8  # amplificacion de citocinas en modo de peligro
+CDR_SURVIVAL_PENALTY = 0.35  # recorte del margen de supervivencia en el forecast
 COLLAPSE_SURVIVAL_PENALTY = 0.25  # suelo de recorte cuando hay colapso homeostatico
 # Tension energetica: fraccion de la capacidad de sintesis que el turno consume.
 # Por debajo de STRAIN_FREE la celula absorbe el gasto sin penalizar la
 # transcripcion; por encima, la respuesta se recorta de forma gradual.
 STRAIN_FREE = 0.50
-ATTENUATION_FLOOR = 0.02   # suelo del producto de factores limitantes
+ATTENUATION_FLOOR = 0.02  # suelo del producto de factores limitantes
 # Ganancia del control de sintesis: la celula repone una FRACCION del deficit por
 # turno, no todo. Con ganancia 1 el pool se rellena entero cada turno, queda
 # clavado en 1.0 y desaparece toda la dinamica del stock -- sin dinamica no hay
@@ -113,7 +114,6 @@ REFERENCE_TURN_S = 1.0
 MAX_TURN_DURATION_S = 3600.0
 
 
-
 # --------------------------------------------------------------- hormonas
 @dataclass(frozen=True)
 class HormoneSpec:
@@ -126,11 +126,11 @@ class HormoneSpec:
 
     name: str
     default_delay_turns: int
-    atp_synth_gain: float       # multiplicador de la sintesis de ATP
-    cost_gain: float            # multiplicador de TODOS los costes de ATP
+    atp_synth_gain: float  # multiplicador de la sintesis de ATP
+    cost_gain: float  # multiplicador de TODOS los costes de ATP
     receptor_sensitivity: float  # multiplicador de la respuesta transcripcional
-    antiinflammatory: float     # 0 = nada, 1 = suprime del todo la respuesta de peligro
-    decay_turns: float          # constante de tiempo de la caida del efecto
+    antiinflammatory: float  # 0 = nada, 1 = suprime del todo la respuesta de peligro
+    decay_turns: float  # constante de tiempo de la caida del efecto
 
 
 HORMONES: Mapping[str, HormoneSpec] = {
@@ -146,7 +146,7 @@ HORMONES: Mapping[str, HormoneSpec] = {
 @dataclass(frozen=True)
 class HormoneDose:
     hormone: str
-    level: float                 # (0,1]
+    level: float  # (0,1]
     applied_turn: int
     delay_turns: int
 
@@ -231,7 +231,7 @@ class HomeostasisState:
     # Tiempo fisiologico acumulado de la sesion, en segundos.
     elapsed_s: float = 0.0
 
-    def with_dose(self, dose: HormoneDose) -> "HomeostasisState":
+    def with_dose(self, dose: HormoneDose) -> HomeostasisState:
         return replace(self, doses=self.doses + (dose,))
 
 
@@ -277,8 +277,8 @@ class HomeostasisResult:
     #   atp_out   = atp_in   + atp_synthesized - cost.total
     #   toxic_out = toxic_in + toxic_influx    - toxic_drained - toxic_overflow
     cost_demanded: TurnCost = TurnCost()
-    atp_deficit: float = 0.0       # demanda que no se pudo pagar
-    toxic_overflow: float = 0.0    # carga por encima de la capacidad (1.0), expulsada
+    atp_deficit: float = 0.0  # demanda que no se pudo pagar
+    toxic_overflow: float = 0.0  # carga por encima de la capacidad (1.0), expulsada
 
 
 # ------------------------------------------------------------------ motor
@@ -345,9 +345,7 @@ class CellularHomeostasisEngine:
             )
             return 1.0
         if len(present) < len(genes):
-            self._warnings.append(
-                f"panel {label} incompleto, faltan {sorted(set(genes) - set(present))}"
-            )
+            self._warnings.append(f"panel {label} incompleto, faltan {sorted(set(genes) - set(present))}")
         ref = float(np.median(list(self.basal.values())))
         if ref <= 0.0:
             return 1.0
@@ -411,9 +409,15 @@ class CellularHomeostasisEngine:
             gain_cost *= 1.0 + occ * (spec.cost_gain - 1.0)
             sens *= 1.0 + occ * (spec.receptor_sensitivity - 1.0)
             anti = max(anti, occ * spec.antiinflammatory)
-        return HormoneModifier(gain_atp, gain_cost, sens, float(np.clip(anti, 0.0, 1.0)),
-                               tuple(dict.fromkeys(active)), tuple(dict.fromkeys(pending)),
-                               occupancy)
+        return HormoneModifier(
+            gain_atp,
+            gain_cost,
+            sens,
+            float(np.clip(anti, 0.0, 1.0)),
+            tuple(dict.fromkeys(active)),
+            tuple(dict.fromkeys(pending)),
+            occupancy,
+        )
 
     @staticmethod
     def prune_doses(doses: Sequence[HormoneDose], turn: int) -> tuple[HormoneDose, ...]:
@@ -435,8 +439,7 @@ class CellularHomeostasisEngine:
 
     # -- atenuacion transcripcional
     @staticmethod
-    def attenuation(atp: float, toxic: float, receptor_sensitivity: float = 1.0,
-                    strain: float = 0.0) -> float:
+    def attenuation(atp: float, toxic: float, receptor_sensitivity: float = 1.0, strain: float = 0.0) -> float:
         """Factor [0,1+] que multiplica la respuesta transcripcional.
 
         TRES limitaciones independientes y una ganancia. La tercera, `strain`, es
@@ -459,8 +462,7 @@ class CellularHomeostasisEngine:
         toxic_factor = float(np.clip(1.0 - max(0.0, toxic - 0.5) / (TOXIC_COLLAPSE - 0.5 + 1e-9), 0.0, 1.0))
         strain_factor = 1.0
         if strain > STRAIN_FREE:
-            strain_factor = float(np.clip(
-                1.0 - (strain - STRAIN_FREE) / (1.0 - STRAIN_FREE), 0.05, 1.0))
+            strain_factor = float(np.clip(1.0 - (strain - STRAIN_FREE) / (1.0 - STRAIN_FREE), 0.05, 1.0))
         toxic_factor = max(toxic_factor, 0.05)
         # El suelo va en el PRODUCTO, no por factor: con tres factores a 0.05 el
         # producto caia a 1e-4 y el vector quedaba practicamente borrado -> residual
@@ -468,13 +470,20 @@ class CellularHomeostasisEngine:
         # celula colapsada sigue transcribiendo algo.
         # El suelo va DESPUES de la sensibilidad del receptor: aplicado antes, el
         # cortisol (0.80) bajaba el factor a 0.017 y, con dosis apiladas, a 0.0002.
-        return float(max(atp_factor * toxic_factor * strain_factor * receptor_sensitivity,
-                         ATTENUATION_FLOOR))
+        return float(max(atp_factor * toxic_factor * strain_factor * receptor_sensitivity, ATTENUATION_FLOOR))
 
     # -- un subpaso de duracion dt <= 1 s
-    def _substep(self, atp_stock: float, toxic_load: float, horm: HormoneModifier, *,
-                 influx: float, ionic_cost: float, synthesis_cost: float,
-                 dt: float) -> dict:
+    def _substep(
+        self,
+        atp_stock: float,
+        toxic_load: float,
+        horm: HormoneModifier,
+        *,
+        influx: float,
+        ionic_cost: float,
+        synthesis_cost: float,
+        dt: float,
+    ) -> dict:
         """Mapa de main para dt == 1.0, operacion por operacion. Para dt < 1 solo
         cambian tres cosas: la fraccion drenada, la ganancia del control (ambas
         con 1-(1-f)^dt) y el techo de sintesis (capacidad*dt)."""
@@ -513,7 +522,7 @@ class CellularHomeostasisEngine:
             * max(0.0, 1.0 - TOXIC_SYNTH_PENALTY * min(1.0, toxic_pre - drained_wanted))
         )
         if dt != 1.0:
-            capacity = capacity * dt          # techo de orden cero: escala con el tiempo
+            capacity = capacity * dt  # techo de orden cero: escala con el tiempo
         # La celula sintetiza A DEMANDA, hasta su capacidad: repone una fraccion
         # `gain` del deficit que dejaria la demanda. Una celula llena no deja de
         # fosforilar; mantiene el pool porque la sintesis iguala al consumo.
@@ -549,10 +558,19 @@ class CellularHomeostasisEngine:
         overflow = float(max(0.0, toxic_raw - 1.0))
         toxic_out = float(toxic_raw - overflow)
         return {
-            "atp_out": atp_out, "toxic_out": toxic_out, "synth": synth, "gain": gain,
-            "detox_rate": detox_rate, "drained": drained, "capacity": capacity,
-            "demanded": demanded, "cost": cost, "deficit": deficit, "overflow": overflow,
-            "ratio": ratio, "detox_short": desired > budget + 1e-12,
+            "atp_out": atp_out,
+            "toxic_out": toxic_out,
+            "synth": synth,
+            "gain": gain,
+            "detox_rate": detox_rate,
+            "drained": drained,
+            "capacity": capacity,
+            "demanded": demanded,
+            "cost": cost,
+            "deficit": deficit,
+            "overflow": overflow,
+            "ratio": ratio,
+            "detox_short": desired > budget + 1e-12,
         }
 
     # -- un turno
@@ -583,19 +601,22 @@ class CellularHomeostasisEngine:
         """
         new_doses = tuple(new_doses)
         _require_finite(
-            atp_stock=state.atp_stock, toxic_load=state.toxic_load,
-            residual_magnitude=residual_magnitude, charge_transfer_pc=charge_transfer_pc,
-            phototoxicity=phototoxicity, chemical_burden=chemical_burden,
-            boss_damage=boss_damage, turn_duration_s=turn_duration_s,
+            atp_stock=state.atp_stock,
+            toxic_load=state.toxic_load,
+            residual_magnitude=residual_magnitude,
+            charge_transfer_pc=charge_transfer_pc,
+            phototoxicity=phototoxicity,
+            chemical_burden=chemical_burden,
+            boss_damage=boss_damage,
+            turn_duration_s=turn_duration_s,
         )
         if not 0.0 < turn_duration_s <= MAX_TURN_DURATION_S:
-            raise ValueError(
-                f"turn_duration_s fuera de (0, {MAX_TURN_DURATION_S:g}]: {turn_duration_s}"
-            )
+            raise ValueError(f"turn_duration_s fuera de (0, {MAX_TURN_DURATION_S:g}]: {turn_duration_s}")
         if cell_density is not None and not (math.isfinite(cell_density) and 0.0 < cell_density <= 1.0):
             raise ValueError(f"cell_density fuera de (0, 1]: {cell_density}")
-        if rest and (new_doses or residual_magnitude or charge_transfer_pc or phototoxicity
-                     or chemical_burden or boss_damage):
+        if rest and (
+            new_doses or residual_magnitude or charge_transfer_pc or phototoxicity or chemical_burden or boss_damage
+        ):
             raise ValueError("un turno de descanso no admite estimulo ni dosis nueva")
 
         turn = state.turn + 1
@@ -619,7 +640,9 @@ class CellularHomeostasisEngine:
         for i, dt in enumerate(_substeps(turn_duration_s)):
             first = i == 0
             sub = self._substep(
-                atp_s, tox_s, horm,
+                atp_s,
+                tox_s,
+                horm,
                 influx=influx if first else 0.0,
                 ionic_cost=ionic_cost if first else 0.0,
                 synthesis_cost=synthesis_cost if first else 0.0,
@@ -635,10 +658,10 @@ class CellularHomeostasisEngine:
             synth, drained, capacity = s0["synth"], s0["drained"], s0["capacity"]
             deficit, overflow, ratio = s0["deficit"], s0["overflow"], s0["ratio"]
         else:
-            demanded = TurnCost(*(math.fsum(getattr(x["demanded"], k) for x in subs)
-                                  for k in ("ionic", "synthesis", "detox")))
-            cost = TurnCost(*(math.fsum(getattr(x["cost"], k) for x in subs)
-                              for k in ("ionic", "synthesis", "detox")))
+            demanded = TurnCost(
+                *(math.fsum(getattr(x["demanded"], k) for x in subs) for k in ("ionic", "synthesis", "detox"))
+            )
+            cost = TurnCost(*(math.fsum(getattr(x["cost"], k) for x in subs) for k in ("ionic", "synthesis", "detox")))
             synth = math.fsum(x["synth"] for x in subs)
             drained = math.fsum(x["drained"] for x in subs)
             capacity = math.fsum(x["capacity"] for x in subs)
@@ -680,9 +703,7 @@ class CellularHomeostasisEngine:
         if cdr:
             warns.append(f"respuesta de peligro celular activa (toxic={toxic_out:.3f})")
         if detox_short or ratio < 1.0:
-            warns.append(
-                "detoxificacion limitada por ATP: no hay energia para bombear toda la carga"
-            )
+            warns.append("detoxificacion limitada por ATP: no hay energia para bombear toda la carga")
         if deficit > 0.0:
             warns.append(
                 f"deficit de ATP: se pidieron {demanded.total:.3f} pools y solo se "
@@ -694,8 +715,11 @@ class CellularHomeostasisEngine:
         return HomeostasisResult(
             state_in=state,
             state_out=HomeostasisState(
-                turn=turn, atp_stock=atp_out, toxic_load=toxic_out,
-                cell_danger_response=cdr, homeostatic_collapse=collapse,
+                turn=turn,
+                atp_stock=atp_out,
+                toxic_load=toxic_out,
+                cell_danger_response=cdr,
+                homeostatic_collapse=collapse,
                 doses=self.prune_doses(st.doses, turn),
                 idle_turns=state.idle_turns + 1 if rest else 0,
                 cell_density=state.cell_density if cell_density is None else float(cell_density),
@@ -721,9 +745,9 @@ class CellularHomeostasisEngine:
             toxic_overflow=overflow,
         )
 
+
 # ------------------------------------------------- autorreparacion del Source
-def ensure_physiology_genes(path: str | Path | None = None, *,
-                            seed: int = 20261210) -> tuple[str, ...]:
+def ensure_physiology_genes(path: str | Path | None = None, *, seed: int = 20261210) -> tuple[str, ...]:
     """Anade al Source los genes que la fisiologia necesita, si faltan.
 
     El perfil basal del repo trae 20 genes y NINGUNO es MT-*, antioxidante ni
@@ -740,6 +764,7 @@ def ensure_physiology_genes(path: str | Path | None = None, *,
     """
     if path is None:
         from biolab.config import load_settings
+
         path = load_settings().basal_profiles
     p = Path(path)
     if not p.exists():

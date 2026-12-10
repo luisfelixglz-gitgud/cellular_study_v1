@@ -4,6 +4,7 @@ combo (A3), entradas no finitas y validacion de la API (decision 7).
 Incluye como regresion los hallazgos de las pruebas de estres s1-s3
 (/mnt/project-files/stress-tests/). Los de SQLite (s4, s5) van con el PR C.
 """
+
 from __future__ import annotations
 
 import itertools
@@ -16,15 +17,26 @@ from pydantic import ValidationError
 
 from biolab.contracts import PlayerAction
 from biolab.homeostasis import (
-    ATTENUATION_FLOOR, HORMONES, CellularHomeostasisEngine, HomeostasisState, HormoneDose,
+    ATTENUATION_FLOOR,
+    HORMONES,
+    CellularHomeostasisEngine,
+    HomeostasisState,
+    HormoneDose,
 )
 from game_backend.adapter_v2 import combine_phototoxicity
 from game_backend.server import HOMEOSTASIS_STORE, app
 
 PROFILE = {
-    "TP53": 5.0, "MYC": 6.0, "EGFR": 4.0, "GAPDH": 9.0,
-    "MT-ND1": 9.0, "MT-CO1": 9.5, "MT-ATP6": 8.5,
-    "GSTM1": 5.0, "NQO1": 5.5, "SOD2": 4.5,
+    "TP53": 5.0,
+    "MYC": 6.0,
+    "EGFR": 4.0,
+    "GAPDH": 9.0,
+    "MT-ND1": 9.0,
+    "MT-CO1": 9.5,
+    "MT-ATP6": 8.5,
+    "GSTM1": 5.0,
+    "NQO1": 5.5,
+    "SOD2": 4.5,
 }
 NAN, INF = float("nan"), float("inf")
 
@@ -44,7 +56,7 @@ def test_el_suelo_se_cumple_con_cualquier_combinacion_hormonal(engine):
     (hasta 20 dosis): antes el peor caso daba 0.00023."""
     sens = []
     for combo in itertools.product([0.0, 0.3, 1.0], repeat=3):
-        doses = _doses(*[(h, lvl) for h, lvl in zip(HORMONES, combo) if lvl > 0])
+        doses = _doses(*[(h, lvl) for h, lvl in zip(HORMONES, combo, strict=True) if lvl > 0])
         sens.append(engine.resolve_hormones(HomeostasisState(doses=doses), 0).receptor_sensitivity)
     for n in (2, 5, 20):
         doses = _doses(*[("cortisol", 1.0)] * n)
@@ -63,6 +75,7 @@ def test_el_suelo_se_cumple_en_step_con_cortisol(engine):
 def _attenuation_main(atp, toxic, sens, strain):
     """Copia literal de la formula de main (suelo ANTES de la sensibilidad)."""
     from biolab.homeostasis import ATP_COLLAPSE, STRAIN_FREE, TOXIC_COLLAPSE
+
     f_atp = float(np.clip(atp / (atp + ATP_COLLAPSE), 0.0, 1.0)) / (1.0 / (1.0 + ATP_COLLAPSE))
     f_atp = max(float(np.clip(f_atp, 0.0, 1.0)), 0.05)
     f_tox = float(np.clip(1.0 - max(0.0, toxic - 0.5) / (TOXIC_COLLAPSE - 0.5 + 1e-9), 0.0, 1.0))
@@ -75,10 +88,10 @@ def _attenuation_main(atp, toxic, sens, strain):
 
 def test_sin_hormonas_la_atenuacion_no_cambia(engine):
     """Regresion: con sensibilidad 1 mover el suelo no cambia ningun valor."""
-    for atp, tox, strain in itertools.product(np.linspace(0, 1, 11), np.linspace(0, 1, 11),
-                                              [0.0, 0.5, 0.8, 1.0, 5.0]):
+    for atp, tox, strain in itertools.product(np.linspace(0, 1, 11), np.linspace(0, 1, 11), [0.0, 0.5, 0.8, 1.0, 5.0]):
         assert engine.attenuation(atp, tox, 1.0, strain) == pytest.approx(
-            _attenuation_main(atp, tox, 1.0, strain), abs=1e-12)
+            _attenuation_main(atp, tox, 1.0, strain), abs=1e-12
+        )
 
 
 # ------------------------------------------------------------ A2: dosis
@@ -113,12 +126,10 @@ def test_dos_medias_dosis_igualan_una_plena(engine):
 def test_las_dosis_se_podan_y_las_pendientes_no(engine):
     st = HomeostasisState()
     for t in range(1, 501):
-        st = engine.step(st, residual_magnitude=5.0,
-                         new_doses=[HormoneDose("cortisol", 0.5, t, 2)]).state_out
-    assert len(st.doses) <= 25          # antes: 500
+        st = engine.step(st, residual_magnitude=5.0, new_doses=[HormoneDose("cortisol", 0.5, t, 2)]).state_out
+    assert len(st.doses) <= 25  # antes: 500
     # una dosis con retardo largo sigue guardada aunque su peso sea 0 hoy
-    st = engine.step(HomeostasisState(), residual_magnitude=0.0,
-                     new_doses=[HormoneDose("t3", 1.0, 1, 12)]).state_out
+    st = engine.step(HomeostasisState(), residual_magnitude=0.0, new_doses=[HormoneDose("t3", 1.0, 1, 12)]).state_out
     for _ in range(10):
         st = engine.step(st, residual_magnitude=0.0).state_out
     assert len(st.doses) == 1
@@ -152,7 +163,7 @@ def test_union_valores_de_referencia():
     assert combine_phototoxicity([0.1, 0.1]) == pytest.approx(0.19)
     assert combine_phototoxicity([0.618, 0.618]) == pytest.approx(0.854, abs=1e-3)
     assert combine_phototoxicity([1.0, 0.3]) == 1.0
-    assert combine_phototoxicity([1.2, -0.2]) == 1.0     # recorte a [0, 1]
+    assert combine_phototoxicity([1.2, -0.2]) == 1.0  # recorte a [0, 1]
 
 
 @pytest.mark.parametrize("bad", [[NAN, 0.3], [0.3, NAN], [INF, 0.1]])
@@ -162,8 +173,9 @@ def test_union_rechaza_no_finitos(bad):
 
 
 # ------------------------------------------------------------ valores finitos
-@pytest.mark.parametrize("field", ["residual_magnitude", "charge_transfer_pc", "phototoxicity",
-                                   "chemical_burden", "boss_damage"])
+@pytest.mark.parametrize(
+    "field", ["residual_magnitude", "charge_transfer_pc", "phototoxicity", "chemical_burden", "boss_damage"]
+)
 @pytest.mark.parametrize("bad", [NAN, INF, -INF])
 def test_step_rechaza_entradas_no_finitas(engine, field, bad):
     kw = {"residual_magnitude": 1.0, field: bad}
@@ -181,9 +193,15 @@ def test_step_rechaza_estado_no_finito(engine, bad):
 
 # ------------------------------------------------------------ decision 7: API
 def _action(**kw):
-    d = dict(session_id=str(uuid4()), player_id="p", turn=1, rng_seed=1, client_version="t",
-             context={"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
-             perturbations=[{"gene_symbol": "TP53", "mode": "silence_full"}])
+    d = dict(
+        session_id=str(uuid4()),
+        player_id="p",
+        turn=1,
+        rng_seed=1,
+        client_version="t",
+        context={"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
+        perturbations=[{"gene_symbol": "TP53", "mode": "silence_full"}],
+    )
     d.update(kw)
     return d
 
@@ -205,15 +223,20 @@ def test_api_acepta_los_limites(turn):
 
 def test_api_rechaza_dos_dosis_de_la_misma_hormona():
     with pytest.raises(ValidationError, match="hormona repetida"):
-        PlayerAction.model_validate(_action(perturbations=[_endo("AAA", "cortisol"),
-                                                           _endo("BBB", "cortisol")]))
-    PlayerAction.model_validate(_action(perturbations=[_endo("NR3C1", "cortisol"),
-                                                       _endo("INSR", "insulin")]))
+        PlayerAction.model_validate(_action(perturbations=[_endo("AAA", "cortisol"), _endo("BBB", "cortisol")]))
+    PlayerAction.model_validate(_action(perturbations=[_endo("NR3C1", "cortisol"), _endo("INSR", "insulin")]))
 
 
-@pytest.mark.parametrize("field,value", [("player_id", ""), ("player_id", "x" * 129),
-                                         ("player_id", "ñ" * 300_000),
-                                         ("client_version", ""), ("client_version", "x" * 65)])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("player_id", ""),
+        ("player_id", "x" * 129),
+        ("player_id", "ñ" * 300_000),
+        ("client_version", ""),
+        ("client_version", "x" * 65),
+    ],
+)
 def test_api_acota_cadenas(field, value):
     with pytest.raises(ValidationError):
         PlayerAction.model_validate(_action(**{field: value}))
@@ -225,8 +248,7 @@ def test_endpoint_devuelve_422_y_no_500(monkeypatch, tmp_path, turn):
     monkeypatch.setenv("SYNTHETIC_SMOKE_TEST", "1")
     monkeypatch.setenv("BIOLAB_DATASET_DIR", str(tmp_path))
     HOMEOSTASIS_STORE.clear()
-    body = {"action": _action(turn=turn), "outcome_label": "solved", "verified": True,
-            "filter_clean": False}
+    body = {"action": _action(turn=turn), "outcome_label": "solved", "verified": True, "filter_clean": False}
     r = TestClient(app).post("/commit_solution_v2", json=body)
     assert r.status_code == 422
     assert not any(tmp_path.iterdir())

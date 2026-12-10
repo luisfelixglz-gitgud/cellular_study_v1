@@ -7,6 +7,7 @@
 - Configuracion de inferencia invalida sigue siendo 503; un ValueError de la
   peticion es 422.
 """
+
 from __future__ import annotations
 
 from uuid import uuid4
@@ -20,18 +21,27 @@ from biolab.contracts import PlayerAction
 from game_backend.server import HOMEOSTASIS_STORE, app
 
 ENV_KEYS = (
-    "INFERENCE_BACKEND", "SYNTHETIC_SMOKE_TEST", "BIOLAB_DATASET_DIR",
-    "BIOLAB_PLAYER_SALT", "CELLGEMMA_MODEL_ID", "CELLGEMMA_DEVICE",
+    "INFERENCE_BACKEND",
+    "SYNTHETIC_SMOKE_TEST",
+    "BIOLAB_DATASET_DIR",
+    "BIOLAB_PLAYER_SALT",
+    "CELLGEMMA_MODEL_ID",
+    "CELLGEMMA_DEVICE",
 )
 
 OPTO = {
-    "gene_symbol": "NFKB1", "mode": "optogenetic", "intensity": 1.0,
-    "optics": {"wavelength_nm": 470.0, "power_mw": 15.0, "pulse_hz": 20.0,
-               "duty_cycle": 0.25, "tissue_depth_mm": 0.5},
+    "gene_symbol": "NFKB1",
+    "mode": "optogenetic",
+    "intensity": 1.0,
+    "optics": {"wavelength_nm": 470.0, "power_mw": 15.0, "pulse_hz": 20.0, "duty_cycle": 0.25, "tissue_depth_mm": 0.5},
 }
 LIGAND = {"gene_symbol": "TP53", "mode": "ligand", "intensity": 0.8, "chembl_id": "CHEMBL25"}
-CORTISOL = {"gene_symbol": "NR3C1", "mode": "endocrine", "intensity": 1.0,
-            "endocrine": {"hormone": "cortisol", "level": 1.0, "delay_turns": 2}}
+CORTISOL = {
+    "gene_symbol": "NR3C1",
+    "mode": "endocrine",
+    "intensity": 1.0,
+    "endocrine": {"hormone": "cortisol", "level": 1.0, "delay_turns": 2},
+}
 
 
 @pytest.fixture
@@ -51,20 +61,32 @@ def smoke_env(monkeypatch, tmp_path):
 
 def _action(session, turn, perturbations, **kw) -> dict:
     a = {
-        "schema_version": "1.1.0", "session_id": session, "player_id": "pytest-rest",
-        "turn": turn, "context": {"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
-        "perturbations": perturbations, "horizon_steps": 8, "n_samples": 6,
-        "rng_seed": 7, "client_version": "pytest",
+        "schema_version": "1.1.0",
+        "session_id": session,
+        "player_id": "pytest-rest",
+        "turn": turn,
+        "context": {"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
+        "perturbations": perturbations,
+        "horizon_steps": 8,
+        "n_samples": 6,
+        "rng_seed": 7,
+        "client_version": "pytest",
     }
     a.update(kw)
     return a
 
 
 def _post(client, action):
-    return client.post("/commit_solution_v2", json={
-        "action": action, "outcome_label": "solved", "reward": 1.0, "verified": True,
-        "filter_clean": False,
-    })
+    return client.post(
+        "/commit_solution_v2",
+        json={
+            "action": action,
+            "outcome_label": "solved",
+            "reward": 1.0,
+            "verified": True,
+            "filter_clean": False,
+        },
+    )
 
 
 def _state(session, last_turn):
@@ -80,7 +102,7 @@ def test_rest_exige_lista_vacia():
     with pytest.raises(ValidationError, match="rest no admite"):
         PlayerAction(**{**base, "turn_kind": "rest", "perturbations": [OPTO]})
     with pytest.raises(ValidationError, match="al menos una perturbacion"):
-        PlayerAction(**base)                       # action por defecto, vacia
+        PlayerAction(**base)  # action por defecto, vacia
     a = PlayerAction(**{**base, "turn_kind": "rest"})
     assert a.combo_key() == "rest"
 
