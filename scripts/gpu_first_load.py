@@ -235,6 +235,8 @@ def check_hub(rep: Report) -> int:
             model_type=cfg.get("model_type"),
             architectures=cfg.get("architectures"),
             saved_with_transformers=saved_with,
+            # transformers 5 guarda "dtype"; las versiones 4.x, "torch_dtype"
+            config_dtype=cfg.get("dtype", cfg.get("torch_dtype")),
         )
         if saved_with and _older(_ver("transformers"), saved_with):
             print(
@@ -272,18 +274,17 @@ def load_model(rep: Report):
         model_dtype=str(getattr(model, "dtype", None)),
         quantized_4bit=bool(getattr(model, "is_loaded_in_4bit", False)),
         device=str(getattr(model, "device", None)),
+        model_class=type(model).__name__,
+        has_chat_template=bool(getattr(sampler._tokenizer, "chat_template", None)),
     )
     return sampler
 
 
-# ---------------------------------------------------------------- paso 4
-def run_inference(rep: Report, sampler, cell_line: str, cell_type: str, samples: int, seed: int) -> None:
-    print(f"\n[4] Inferencia: {cell_line}, M={samples}, T={sampler.settings.temperature}")
+def make_action(cell_line: str, cell_type: str, samples: int, seed: int):
+    """La misma jugada para la sonda y para la inferencia: TP53 KO + MYC amplificado."""
     from biolab.contracts import CellContext, Perturbation, PerturbMode, PlayerAction
-    from biolab.dataset import build_row
-    from game_backend.adapter_v2 import resolve_turn_v2
 
-    action = PlayerAction(
+    return PlayerAction(
         session_id=uuid4(),
         player_id="gpu-first-load",
         turn=1,
@@ -297,6 +298,53 @@ def run_inference(rep: Report, sampler, cell_line: str, cell_type: str, samples:
         horizon_steps=8,
         n_samples=samples,
     )
+
+
+def probe_format(rep: Report, sampler, action) -> None:
+    """Una generacion cruda con el prompt del proyecto, para ver QUE devuelve el
+    modelo antes de que el parseo estricto lo rechace (R0). Solo diagnostico: no
+    entra en ninguna fila. Muestra tambien como quedaria el prompt dentro del chat
+    template del tokenizer, para contrastarlo con la model card."""
+    print("\n[3b] Sonda de formato (R0)")
+    import torch
+
+    from biolab.inference import load_string_context
+    from game_backend.adapter_v2 import _legacy_parts
+    from game_backend.server import load_basal_profile
+
+    cell_line = action.context.baseline_id
+    parts, _ = _legacy_parts(action)
+    genes = sampler.gene_panel(cell_line, load_basal_profile(cell_line))
+    prompt = sampler.build_prompt(cell_line, parts, genes, load_string_context(genes, sampler.settings))
+    rep.step("probe", prompt_head=prompt[:300])
+    tok = sampler._tokenizer
+    if getattr(tok, "chat_template", None):
+        templated = tok.apply_chat_template(
+            [{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True
+        )
+        rep.step("probe", chat_template_head=templated[:300])
+    ids = tok(prompt, return_tensors="pt").to(sampler._model.device)
+    torch.manual_seed(0)
+    with torch.no_grad():
+        out = sampler._model.generate(
+            **ids, do_sample=True, temperature=sampler.settings.temperature, max_new_tokens=8 * len(genes)
+        )
+    text = tok.decode(out[0][ids["input_ids"].shape[-1] :], skip_special_tokens=True)
+    try:
+        sampler._parse(text, genes)
+        parse_ok = True
+    except Exception as exc:
+        parse_ok = f"{type(exc).__name__}: {exc}"
+    rep.step("probe", panel_genes=len(genes), raw_output_head=text[:400], parse_ok=parse_ok)
+
+
+# ---------------------------------------------------------------- paso 4
+def run_inference(rep: Report, sampler, action) -> None:
+    samples = action.n_samples
+    print(f"\n[4] Inferencia: {action.context.baseline_id}, M={samples}, T={sampler.settings.temperature}")
+    from biolab.dataset import build_row
+    from game_backend.adapter_v2 import resolve_turn_v2
+
     t0 = time.perf_counter()
     state, enc = resolve_turn_v2(action, sampler=sampler)
     secs = time.perf_counter() - t0
@@ -356,7 +404,9 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:
             return rep.fail("load", exc, EXIT_LOAD)
         try:
-            run_inference(rep, sampler, args.cell_line, args.cell_type, args.samples, args.seed)
+            action = make_action(args.cell_line, args.cell_type, args.samples, args.seed)
+            probe_format(rep, sampler, action)
+            run_inference(rep, sampler, action)
         except Exception as exc:
             return rep.fail("inference", exc, EXIT_INFER)
         print("\nOK: carga e inferencia minima completas.")
