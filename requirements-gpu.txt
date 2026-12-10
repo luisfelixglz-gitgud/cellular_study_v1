@@ -11,6 +11,6 @@
 #   uv pip install -r requirements-gpu.txt
 torch>=2.4
 transformers>=4.44
-accelerate>=0.33
+accelerate>=1.16.0
 bitsandbytes>=0.43
 safetensors>=0.4
