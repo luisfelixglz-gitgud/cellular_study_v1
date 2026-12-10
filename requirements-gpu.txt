@@ -10,7 +10,7 @@
 #   uv sync --frozen
 #   uv pip install -r requirements-gpu.txt
 torch>=2.4
-transformers>=4.44
+transformers>=5.27.0
 accelerate>=0.33
 bitsandbytes>=0.43
 safetensors>=0.4
