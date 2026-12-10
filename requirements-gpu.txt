@@ -1,0 +1,14 @@
+# Modo Cientifico (INFERENCE_BACKEND=cellgemma). NO se instala en CI ni en
+# Codespaces sin GPU: son varios GB y no aportan nada sin CUDA.
+#
+# torch se instala aparte y con el indice de la rueda CUDA que toque, porque el
+# paquete de PyPI no siempre trae el CUDA correcto:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+#
+# bitsandbytes solo tiene ruedas con CUDA para Linux y Windows x86_64.
+-r requirements.txt
+torch>=2.4
+transformers>=4.44
+accelerate>=0.33
+bitsandbytes>=0.43
+safetensors>=0.4

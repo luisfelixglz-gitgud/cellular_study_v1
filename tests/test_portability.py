@@ -1,0 +1,454 @@
+"""Portabilidad y modos de muestreo. Es lo que decide si el dataset es valido.
+
+Lo que NO se prueba aqui, y conviene saberlo: no hay ninguna generacion real con
+el checkpoint cientifico. No hay GPU ni pesos en el entorno donde se escribio
+esto. Lo que si se prueba es que pedirlo sin dependencias FALLE RUIDOSO en vez de
+caer al surrogate, que es la unica propiedad que protege el dataset.
+"""
+import importlib
+import os
+import re
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+import biolab.config as config_mod
+from biolab.config import REPO_ROOT, Settings, load_settings
+from biolab.dataset import SAMPLING_FIELDS, SOLUTION_SCHEMA, build_row, is_clean, write_solutions
+from biolab.inference import (
+    CellGemmaSampler, InferenceUnavailable, SyntheticSmokeSampler, get_sampler, replicate_snr,
+)
+
+ENV_KEYS = (
+    "BIOLAB_DATA_DIR", "BIOLAB_BASAL_PROFILES", "BIOLAB_DATASET_DIR", "BIOLAB_CACHE_DIR",
+    "HF_HOME", "BIOLAB_PLAYER_SALT", "INFERENCE_BACKEND", "SYNTHETIC_SMOKE_TEST",
+    "CELLGEMMA_MODEL_ID", "CELLGEMMA_LOAD_4BIT", "CELLGEMMA_TEMPERATURE",
+    "CELLGEMMA_N_GENES", "CELLGEMMA_DEVICE", "STRING_API_URL", "STRING_CACHE_DIR",
+)
+
+
+@pytest.fixture
+def clean_env(monkeypatch):
+    for k in ENV_KEYS:
+        monkeypatch.delenv(k, raising=False)
+    return monkeypatch
+
+
+# ------------------------------------------------------------- rutas portables
+def test_sin_entorno_todo_cuelga_del_repositorio(clean_env):
+    s = Settings()
+    for p in (s.data_dir, s.cache_dir, s.dataset_dir, s.basal_profiles, s.hf_home):
+        assert REPO_ROOT in p.parents or p == REPO_ROOT
+
+
+def test_el_ancla_es_el_fichero_no_el_cwd(clean_env, tmp_path, monkeypatch):
+    """Usar os.getcwd() como ancla es el motivo clasico de que algo funcione en
+    local y no en la nube: pytest, uvicorn y docker lo lanzan desde sitios
+    distintos."""
+    monkeypatch.chdir(tmp_path)
+    assert Settings().data_dir == REPO_ROOT / "shared_data"
+
+
+def test_las_variables_de_entorno_mandan(clean_env, tmp_path):
+    clean_env.setenv("BIOLAB_DATA_DIR", str(tmp_path / "datos"))
+    clean_env.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "ds"))
+    clean_env.setenv("HF_HOME", str(tmp_path / "hf"))
+    s = Settings()
+    assert s.data_dir == (tmp_path / "datos").resolve()
+    assert s.dataset_dir == (tmp_path / "ds").resolve()
+    assert s.hf_home == (tmp_path / "hf").resolve()
+    assert s.basal_profiles == (tmp_path / "datos" / "basal_profiles.json").resolve()
+
+
+def test_basal_profiles_se_puede_apuntar_aparte(clean_env, tmp_path):
+    clean_env.setenv("BIOLAB_BASAL_PROFILES", str(tmp_path / "otro.json"))
+    assert Settings().basal_profiles == (tmp_path / "otro.json").resolve()
+
+
+def test_no_quedan_rutas_absolutas_de_windows_en_el_codigo():
+    """Un C:\\ o un /home/alguien/ en el codigo rompe el despliegue en la nube."""
+    # (?<![A-Za-z]) evita casar el "p:/" de "http://"
+    patron = re.compile(r"""['"](?<![A-Za-z])[A-Za-z]:[\\/]|['"]/(?:home|Users|mnt)/""")
+    ofensores = []
+    for f in sorted((REPO_ROOT / "biolab").rglob("*.py")):
+        for i, linea in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if patron.search(linea):
+                ofensores.append(f"{f.relative_to(REPO_ROOT)}:{i}")
+    assert ofensores == []
+
+
+def test_ensure_dirs_no_toca_hf_home(clean_env, tmp_path):
+    """Crear HF_HOME a ciegas enmascara un HF_HOME mal apuntado: la libreria de
+    modelos descargaria gigabytes al sitio equivocado sin avisar."""
+    clean_env.setenv("BIOLAB_CACHE_DIR", str(tmp_path / "c"))
+    clean_env.setenv("BIOLAB_DATA_DIR", str(tmp_path / "d"))
+    clean_env.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "ds"))
+    clean_env.setenv("HF_HOME", str(tmp_path / "hf"))
+    s = Settings()
+    s.ensure_dirs()
+    assert s.cache_dir.is_dir() and s.dataset_dir.is_dir()
+    assert not s.hf_home.exists()
+
+
+def test_load_settings_relee_el_entorno(clean_env):
+    """Un singleton congelado al importar hace mentir a los tests y a cualquier
+    proceso que cambie el entorno en caliente."""
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    assert load_settings().backend == "cellgemma"
+    clean_env.setenv("INFERENCE_BACKEND", "surrogate")
+    assert load_settings().backend == "surrogate"
+
+
+def test_as_dict_no_filtra_la_sal(clean_env):
+    clean_env.setenv("BIOLAB_PLAYER_SALT", "secreto-que-no-debe-salir")
+    d = load_settings().as_dict()
+    assert d["player_salt_set"] is True
+    assert "secreto-que-no-debe-salir" not in repr(d)
+
+
+def test_flags_mal_puestos_fallan_pronto(clean_env):
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "quizas")
+    with pytest.raises(ValueError, match="booleano"):
+        Settings()
+
+
+# ------------------------------------------------------- validacion de modos
+def test_los_dos_modos_son_excluyentes(clean_env):
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    assert any("excluyentes" in p for p in load_settings().validate())
+    with pytest.raises(ValueError, match="excluyentes"):
+        get_sampler(lambda *a: {})
+
+
+def test_backend_desconocido_se_rechaza(clean_env):
+    clean_env.setenv("INFERENCE_BACKEND", "gpt-casero")
+    with pytest.raises(ValueError, match="no reconocido"):
+        get_sampler(lambda *a: {})
+
+
+def test_la_sal_ausente_se_reporta_pero_no_bloquea(clean_env):
+    """Sin sal los seudonimos no son estables entre despliegues, pero bloquear el
+    arranque por eso dejaria el entorno de desarrollo inservible."""
+    problems = load_settings().validate()
+    assert any("PLAYER_SALT" in p for p in problems)
+    assert get_sampler(lambda *a: {}) is not None
+
+
+def test_temperatura_fuera_de_rango_se_reporta(clean_env):
+    clean_env.setenv("CELLGEMMA_TEMPERATURE", "3.5")
+    assert any("TEMPERATURE" in p for p in load_settings().validate())
+
+
+# ---------------------------------------------------- modo prueba de tuberia
+def _delta_fn(cell_line, parts):
+    """Motor determinista de juguete: depende de la dosis de forma suave."""
+    base = sum(d for _, _, d in parts)
+    return {f"G{i}": float(np.sin(base + i) * 2.0) for i in range(12)}
+
+
+def test_el_modo_smoke_nunca_admite_limpio(clean_env):
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    smp = get_sampler(_delta_fn)
+    assert isinstance(smp, SyntheticSmokeSampler)
+    assert smp.admits_clean is False
+    assert smp.snr_provenance == "synthetic_smoke"
+
+
+def test_solo_el_modo_cientifico_admite_limpio(clean_env):
+    """La propiedad que protege el dataset: no es un umbral, es estructural.
+    (cellgemma + smoke no se prueba aqui porque la exclusividad salta antes, y
+    eso tiene su propio test.)"""
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    clean_env.setenv("INFERENCE_BACKEND", "surrogate")
+    assert get_sampler(_delta_fn).admits_clean is False
+
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "0")
+    assert get_sampler(_delta_fn).admits_clean is False      # surrogate a secas
+
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    assert get_sampler(_delta_fn).admits_clean is True        # el unico
+
+
+def test_el_smoke_declara_admits_clean_en_la_clase(clean_env):
+    """Ninguna variable de entorno lo alcanza: es un atributo de clase."""
+    assert SyntheticSmokeSampler.admits_clean is False
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    for valor in ("1", "0", "true", "yes"):
+        clean_env.setenv("CELLGEMMA_LOAD_4BIT", valor)
+        assert get_sampler(_delta_fn).admits_clean is False
+
+
+def test_el_smoke_produce_replicas_reproducibles(clean_env):
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    smp = get_sampler(_delta_fn)
+    parts = [("perturbation", "TP53", 1.0)]
+    a = smp.sample_delta("HEK293T", parts, n_samples=6, rng_seed=7)
+    b = smp.sample_delta("HEK293T", parts, n_samples=6, rng_seed=7)
+    assert a.n == 6
+    assert [dict(d) for d in a.deltas] == [dict(d) for d in b.deltas]
+    c = smp.sample_delta("HEK293T", parts, n_samples=6, rng_seed=8)
+    assert [dict(d) for d in a.deltas] != [dict(d) for d in c.deltas]
+
+
+def test_el_snr_del_smoke_es_absurdo_y_por_eso_no_se_usa(clean_env):
+    """Perturbar la semilla de una funcion determinista da desviacion ~0 y por
+    tanto SNR enorme: medido, 100.0, el tope del estimador. Cualquier puerta
+    basada en umbral de SNR lo dejaria pasar. El criterio tiene que ser la
+    PROCEDENCIA, no el valor."""
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    smp = get_sampler(_delta_fn)
+    rs = smp.sample_delta("HEK293T", [("perturbation", "TP53", 1.0)],
+                          n_samples=8, rng_seed=1)
+    genes = list(rs.deltas[0])
+    matriz = np.array([[d[g] for g in genes] for d in rs.deltas])
+    snr = replicate_snr(matriz)
+    assert np.median(snr) > 50.0
+    assert smp.admits_clean is False      # y aun asi no entra
+
+
+# ------------------------------------------------------- modo cientifico
+def test_el_modo_cientifico_falla_ruidoso_sin_dependencias(clean_env, monkeypatch):
+    """LA propiedad critica. Un respaldo silencioso al surrogate meteria ruido de
+    nuestras propias formulas en el dataset con is_clean=True."""
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    smp = get_sampler(_delta_fn)
+    assert isinstance(smp, CellGemmaSampler)
+
+    real_import = importlib.__import__
+
+    def sin_torch(name, *args, **kwargs):
+        if name.split(".")[0] in {"torch", "transformers"}:
+            raise ImportError(f"simulado: {name} no instalado")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", sin_torch)
+    with pytest.raises(InferenceUnavailable, match="dependencia"):
+        smp._load()
+
+
+def test_el_mensaje_de_fallo_dice_que_no_cae_al_surrogate(clean_env, monkeypatch):
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    smp = get_sampler(_delta_fn)
+    real_import = importlib.__import__
+
+    def sin_torch(name, *args, **kwargs):
+        if name.split(".")[0] in {"torch", "transformers"}:
+            raise ImportError("simulado")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.__import__", sin_torch)
+    with pytest.raises(InferenceUnavailable) as exc:
+        smp._load()
+    assert "surrogate" in str(exc.value).lower()
+
+
+def test_el_modo_cientifico_exige_al_menos_dos_replicas(clean_env):
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    smp = get_sampler(_delta_fn)
+    with pytest.raises(ValueError, match="n_samples >= 2"):
+        smp.sample_delta("HEK293T", [("perturbation", "TP53", 1.0)],
+                         n_samples=1, rng_seed=1)
+
+
+def test_el_panel_de_genes_es_determinista_y_del_tamano_pedido(clean_env):
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    clean_env.setenv("CELLGEMMA_N_GENES", "7")
+    smp = CellGemmaSampler(load_settings())
+    basal = {f"G{i}": float(20 - i) for i in range(20)}
+    a = smp.gene_panel("X", basal)
+    assert len(a) == 7
+    assert a == smp.gene_panel("X", basal)            # determinista
+    assert a == smp.gene_panel("X", dict(reversed(list(basal.items()))))  # y del orden
+
+
+def test_el_prompt_es_identico_entre_replicas(clean_env):
+    """Si el prompt variara, la desviacion entre replicas mediria dos cosas a la
+    vez y el SNR dejaria de ser atribuible al muestreo."""
+    clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
+    smp = CellGemmaSampler(load_settings())
+    genes = ("TP53", "MYC")
+    parts = [("perturbation", "TP53", 1.0)]
+    ctx = {"edges": [{"a": "TP53", "b": "MDM2", "score": 0.99}], "source": "string-db"}
+    p1 = smp.build_prompt("HEK293T", parts, genes, ctx)
+    p2 = smp.build_prompt("HEK293T", parts, genes, ctx)
+    assert p1 == p2
+    assert "TP53-MDM2:0.99" in p1 and "string-db" in p1
+
+
+def test_una_replica_mal_formada_no_se_rellena_con_ceros():
+    """Rellenar sesgaria la varianza a la baja y subiria el SNR artificialmente."""
+    with pytest.raises(InferenceUnavailable, match="ceros"):
+        CellGemmaSampler._parse("1.0, 2.0", ("A", "B", "C"))
+    assert CellGemmaSampler._parse("1.0, 2.0, 3.0", ("A", "B", "C")) == {
+        "A": 1.0, "B": 2.0, "C": 3.0}
+
+
+def test_el_contexto_ppi_degrada_sin_red(clean_env, tmp_path, monkeypatch):
+    clean_env.setenv("STRING_CACHE_DIR", str(tmp_path / "ppi"))
+    clean_env.setenv("STRING_API_URL", "http://127.0.0.1:1/no-existe")
+    (tmp_path / "ppi").mkdir(parents=True)
+    from biolab.inference import load_string_context
+    ctx = load_string_context(["TP53", "MYC"], load_settings())
+    assert ctx["edges"] == [] and ctx["source"] == "unavailable"
+    assert "error" in ctx
+
+
+# --------------------------------------------------- SNR empirico
+def test_el_snr_empirico_usa_ddof_1():
+    """Con M pequeno, ddof=0 infla el SNR justo donde menos margen hay."""
+    r = np.array([[1.0, 5.0], [2.0, 5.0], [3.0, 5.0]])
+    esperado = abs(np.mean(r[:, 0])) / np.std(r[:, 0], ddof=1)
+    assert replicate_snr(r)[0] == pytest.approx(esperado)
+
+
+def test_el_snr_empirico_se_acota_sin_dispersion():
+    r = np.array([[2.0], [2.0], [2.0]])
+    assert replicate_snr(r)[0] == pytest.approx(100.0)
+
+
+def test_una_sola_replica_no_da_snr():
+    assert replicate_snr(np.array([[1.0, 2.0]])).tolist() == [0.0, 0.0]
+
+
+# ------------------------------------------------- puerta y reject_reason
+def _row(**kw):
+    base = dict(outcome_label="solved", verified=True, snr_median=5.0,
+                residual_top=[{"gene_symbol": "A"}], n_samples=8,
+                admits_clean=True, snr_provenance="empirical",
+                opt_modality=None, atp_final=None)
+    base.update(kw)
+    return base
+
+
+def test_la_primera_regla_es_el_muestreo():
+    assert is_clean(_row()) == (True, "ok")
+    assert is_clean(_row(admits_clean=False, snr_provenance="synthetic_smoke")) == (
+        False, "synthetic_smoke_test")
+    assert is_clean(_row(admits_clean=False, snr_provenance="approximated")) == (
+        False, "muestreo_no_cientifico")
+
+
+def test_el_muestreo_manda_sobre_todo_lo_demas():
+    """Una fila perfecta en todo lo demas sigue fuera si el muestreo no es real."""
+    perfecta = _row(admits_clean=False, snr_provenance="synthetic_smoke",
+                    snr_median=99.0, verified=True, outcome_label="solved")
+    assert is_clean(perfecta)[0] is False
+
+
+def test_una_fila_sin_declarar_procedencia_no_entra():
+    sin = dict(outcome_label="solved", verified=True, snr_median=5.0,
+               residual_top=[{"gene_symbol": "A"}], n_samples=8)
+    assert is_clean(sin)[0] is False
+
+
+def test_el_veredicto_se_graba_en_la_fila(clean_env, tmp_path):
+    """Un parquet que dice por que cada fila entro o no se audita sin volver a
+    ejecutar la puerta."""
+    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    clean_env.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "ds"))
+    from uuid import uuid4
+
+    from biolab.contracts import CellContext, PerturbMode, Perturbation, PlayerAction
+    from game_backend.adapter_v2 import build_sampler, resolve_turn_v2
+
+    a = PlayerAction(
+        session_id=uuid4(), player_id="p", turn=1, rng_seed=3, client_version="t",
+        context=CellContext(cell_type="CL:0000057", baseline_id="HEK293T"),
+        perturbations=[Perturbation(gene_symbol="TP53", mode=PerturbMode.SILENCE_FULL),
+                       Perturbation(gene_symbol="MYC", mode=PerturbMode.AMPLIFY,
+                                    intensity=0.8)],
+        horizon_steps=8, n_samples=6,
+    )
+    st, enc = resolve_turn_v2(a, sampler=build_sampler())
+    assert st.sampling.admits_clean is False
+    assert st.sampling.snr_provenance == "synthetic_smoke"
+
+    row = build_row(a, st, enc, outcome_label="solved", reward=1.0, verified=True)
+    assert row["is_clean"] is False
+    assert row["reject_reason"] == "synthetic_smoke_test"
+
+    # filtrado: no escribe nada
+    assert write_solutions([row], filter_clean=True)["written"] == 0
+    # sin filtrar: escribe, pero marcada
+    res = write_solutions([row], filter_clean=False)
+    assert res["written"] == 1 and res["rejected"] == {"synthetic_smoke_test": 1}
+    tabla = pq.ParquetDataset(str((tmp_path / "ds"))).read()
+    assert tabla.column("is_clean").to_pylist() == [False]
+    assert tabla.column("reject_reason").to_pylist() == ["synthetic_smoke_test"]
+    assert tabla.column("snr_provenance").to_pylist() == ["synthetic_smoke"]
+
+
+def test_write_solutions_usa_el_dataset_dir_configurado(clean_env, tmp_path):
+    clean_env.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "destino"))
+    assert write_solutions([], None)["written"] == 0
+    # ninguna ruta absoluta codificada: la raiz la decide el entorno
+    assert load_settings().dataset_dir == (tmp_path / "destino").resolve()
+
+
+def test_las_columnas_de_muestreo_no_son_anulables():
+    """Una fila sin saber de donde sale su SNR no se puede auditar."""
+    for name in SAMPLING_FIELDS:
+        if name in ("inference_backend", "snr_provenance", "admits_clean", "n_replicates"):
+            assert not SOLUTION_SCHEMA.field(name).nullable, name
+
+
+# ------------------------------------------------- ejes hormonales desacoplados
+def test_los_tres_ejes_viajan_por_separado():
+    for col in ("cortisol_axis_mod", "insulin_axis_mod", "thyroid_axis_mod",
+                "receptor_sensitivity", "hormone_cost_gain"):
+        assert col in SOLUTION_SCHEMA.names
+
+
+def test_el_eje_del_cortisol_lleva_senal_donde_el_escalar_se_cancela():
+    """hormone_modifier marcaba 1.005 mientras el eje movia el ATP de 0.351 a
+    0.645: un modelo entrenado sobre ese escalar no veria el cortisol."""
+    import json
+
+    from biolab.homeostasis import CellularHomeostasisEngine, HomeostasisState, HormoneDose
+    eng = CellularHomeostasisEngine(
+        json.loads(load_settings().basal_profiles.read_text(encoding="utf-8"))["HEK293T"])
+    st = HomeostasisState().with_dose(HormoneDose("cortisol", 1.0, applied_turn=1, delay_turns=2))
+    h = eng.resolve_hormones(st, 3)
+    assert h.scalar == pytest.approx(1.0, abs=0.01)         # se cancela
+    assert h.axis_modifiers()["cortisol_axis_mod"] == pytest.approx(1.0)  # no se cancela
+    assert h.receptor_sensitivity < 1.0 and h.atp_synth_gain > 1.0
+
+
+def test_los_ejes_decaen_de_forma_independiente():
+    import json
+
+    from biolab.homeostasis import CellularHomeostasisEngine, HomeostasisState, HormoneDose
+    eng = CellularHomeostasisEngine(
+        json.loads(load_settings().basal_profiles.read_text(encoding="utf-8"))["HEK293T"])
+    st = (HomeostasisState()
+          .with_dose(HormoneDose("cortisol", 1.0, 1, 2))
+          .with_dose(HormoneDose("t3", 0.6, 1, 4)))
+    ejes = [eng.resolve_hormones(st, t).axis_modifiers() for t in (3, 5, 9, 15)]
+    cort = [e["cortisol_axis_mod"] for e in ejes]
+    tir = [e["thyroid_axis_mod"] for e in ejes]
+    assert cort == sorted(cort, reverse=True)
+    assert tir[0] == 0.0 and tir[1] > 0.0          # el tiroideo entra mas tarde
+    assert all(e["insulin_axis_mod"] == 0.0 for e in ejes)
+
+
+# ------------------------------------------------------------ despliegue
+def test_los_ficheros_de_despliegue_existen_y_son_coherentes():
+    for f in ("requirements.txt", "requirements-gpu.txt", "Dockerfile",
+              ".dockerignore", ".env.example"):
+        assert (REPO_ROOT / f).is_file(), f
+    req = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    assert "torch" not in req          # la imagen ligera no lleva GPU
+    gpu = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
+    assert "bitsandbytes" in gpu and "-r requirements.txt" in gpu
+
+
+def test_el_dockerfile_no_fija_rutas_del_anfitrion():
+    txt = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert not re.search(r"(?<![A-Za-z:])[A-Za-z]:[\\](?!n)", txt)   # letra de unidad
+    assert "C:/" not in txt and "C:\\" not in txt
+    assert "BIOLAB_DATA_DIR=/app/shared_data" in txt
+    assert "USER biolab" in txt          # no corre como root

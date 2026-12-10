@@ -1,0 +1,298 @@
+{
+  "$defs": {
+    "CellContext": {
+      "properties": {
+        "cell_type": {
+          "description": "termino Cell Ontology, p.ej. CL:0000236",
+          "title": "Cell Type",
+          "type": "string"
+        },
+        "tissue": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "UBERON",
+          "title": "Tissue"
+        },
+        "disease": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "MONDO",
+          "title": "Disease"
+        },
+        "organism": {
+          "default": "homo_sapiens",
+          "enum": [
+            "homo_sapiens",
+            "mus_musculus"
+          ],
+          "title": "Organism",
+          "type": "string"
+        },
+        "baseline_id": {
+          "description": "id del perfil de referencia en el atlas del servidor",
+          "title": "Baseline Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cell_type",
+        "baseline_id"
+      ],
+      "title": "CellContext",
+      "type": "object"
+    },
+    "OpticalParams": {
+      "description": "Parametros fisicos de la modalidad optica/mecanica.\n\nLos rangos no son decorativos: acotan el espacio donde el motor de\nfotobiologia es valido. Fuera de 350-750 nm no hay tabla optica de tejido;\npor encima de 500 mW se entra en ablacion termica, que no esta modelada.",
+      "properties": {
+        "opsin": {
+          "default": "chr2_h134r",
+          "enum": [
+            "chr2_h134r",
+            "chrimson",
+            "nphr_580"
+          ],
+          "title": "Opsin",
+          "type": "string"
+        },
+        "wavelength_nm": {
+          "default": 470.0,
+          "description": "470 ChR2, 580 inhibicion, 625 Chrimson",
+          "maximum": 750.0,
+          "minimum": 350.0,
+          "title": "Wavelength Nm",
+          "type": "number"
+        },
+        "power_mw": {
+          "default": 0.0,
+          "description": "potencia en la punta de fibra",
+          "maximum": 500.0,
+          "minimum": 0.0,
+          "title": "Power Mw",
+          "type": "number"
+        },
+        "pulse_hz": {
+          "default": 0.0,
+          "description": "0 = continuo",
+          "maximum": 1000.0,
+          "minimum": 0.0,
+          "title": "Pulse Hz",
+          "type": "number"
+        },
+        "duty_cycle": {
+          "default": 1.0,
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Duty Cycle",
+          "type": "number"
+        },
+        "tissue_depth_mm": {
+          "default": 0.0,
+          "maximum": 20.0,
+          "minimum": 0.0,
+          "title": "Tissue Depth Mm",
+          "type": "number"
+        },
+        "mechano_shear_stress": {
+          "default": 0.0,
+          "description": "dyn/cm^2",
+          "maximum": 200.0,
+          "minimum": 0.0,
+          "title": "Mechano Shear Stress",
+          "type": "number"
+        },
+        "luciferin_conc": {
+          "default": 0.0,
+          "description": "uM",
+          "maximum": 1000.0,
+          "minimum": 0.0,
+          "title": "Luciferin Conc",
+          "type": "number"
+        },
+        "duration_s": {
+          "default": 1.0,
+          "description": "ventana de estimulo del turno",
+          "exclusiveMinimum": 0.0,
+          "maximum": 60.0,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "title": "OpticalParams",
+      "type": "object"
+    },
+    "PerturbMode": {
+      "description": "Modos de perturbacion in silico expuestos como \"cartas\" al jugador.",
+      "enum": [
+        "silence_full",
+        "silence_partial",
+        "amplify",
+        "ligand",
+        "optogenetic",
+        "mechano_bioluminescent"
+      ],
+      "title": "PerturbMode",
+      "type": "string"
+    },
+    "Perturbation": {
+      "properties": {
+        "gene_symbol": {
+          "pattern": "^[A-Z0-9\\-\\.]{1,20}$",
+          "title": "Gene Symbol",
+          "type": "string"
+        },
+        "ensembl_id": {
+          "anyOf": [
+            {
+              "pattern": "^ENSG\\d{11}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ensembl Id"
+        },
+        "mode": {
+          "$ref": "#/$defs/PerturbMode"
+        },
+        "intensity": {
+          "default": 1.0,
+          "description": "fraccion de efecto aplicada",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Intensity",
+          "type": "number"
+        },
+        "chembl_id": {
+          "anyOf": [
+            {
+              "pattern": "^CHEMBL\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chembl Id"
+        },
+        "optics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OpticalParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "obligatorio en modos opticos; el gen es el que cuelga del promotor"
+        }
+      },
+      "required": [
+        "gene_symbol",
+        "mode"
+      ],
+      "title": "Perturbation",
+      "type": "object"
+    }
+  },
+  "description": "Lo que el jugador manipula en un turno. Es el unico input del solver.",
+  "properties": {
+    "schema_version": {
+      "default": "1.1.0",
+      "enum": [
+        "1.0.0",
+        "1.1.0"
+      ],
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "action_id": {
+      "format": "uuid",
+      "title": "Action Id",
+      "type": "string"
+    },
+    "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+    },
+    "player_id": {
+      "description": "seudonimo estable; nunca PII",
+      "title": "Player Id",
+      "type": "string"
+    },
+    "turn": {
+      "minimum": 0,
+      "title": "Turn",
+      "type": "integer"
+    },
+    "context": {
+      "$ref": "#/$defs/CellContext"
+    },
+    "perturbations": {
+      "items": {
+        "$ref": "#/$defs/Perturbation"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Perturbations",
+      "type": "array"
+    },
+    "horizon_steps": {
+      "default": 12,
+      "description": "pasos proyectados por el forecaster",
+      "maximum": 128,
+      "minimum": 1,
+      "title": "Horizon Steps",
+      "type": "integer"
+    },
+    "n_samples": {
+      "default": 8,
+      "description": "muestras estocasticas, para SNR",
+      "maximum": 32,
+      "minimum": 4,
+      "title": "N Samples",
+      "type": "integer"
+    },
+    "rng_seed": {
+      "exclusiveMaximum": 4294967296,
+      "minimum": 0,
+      "title": "Rng Seed",
+      "type": "integer"
+    },
+    "client_version": {
+      "title": "Client Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session_id",
+    "player_id",
+    "turn",
+    "context",
+    "perturbations",
+    "rng_seed",
+    "client_version"
+  ],
+  "title": "PlayerAction",
+  "type": "object",
+  "$id": "https://biolab.local/schema/player_action-1.0.0.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
