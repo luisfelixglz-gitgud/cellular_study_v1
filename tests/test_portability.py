@@ -433,13 +433,15 @@ def test_los_ejes_decaen_de_forma_independiente():
 
 # ------------------------------------------------------------ despliegue
 def test_los_ficheros_de_despliegue_existen_y_son_coherentes():
-    for f in ("requirements.txt", "requirements-gpu.txt", "Dockerfile",
+    for f in ("pyproject.toml", "uv.lock", "requirements-gpu.txt", "Dockerfile",
               ".dockerignore", ".env.example"):
         assert (REPO_ROOT / f).is_file(), f
-    req = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
-    assert "torch" not in req          # la imagen ligera no lleva GPU
+    lock = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+    assert 'name = "torch"' not in lock    # la imagen ligera no lleva GPU
+    docker = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "uv sync --frozen" in docker    # la imagen instala lo mismo que CI
     gpu = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
-    assert "bitsandbytes" in gpu and "-r requirements.txt" in gpu
+    assert "bitsandbytes" in gpu
 
 
 def test_el_dockerfile_no_fija_rutas_del_anfitrion():

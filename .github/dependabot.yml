@@ -10,8 +10,6 @@ updates:
 
   # pyproject.toml + uv.lock. Menores y parches agrupados en un PR; las mayores
   # (numpy 3, pydantic 3...) llegan sueltas para revisarlas una por una.
-  # Ojo: Dependabot no regenera requirements.txt; el job lint de CI lo detecta
-  # y hay que correr `uv export` en ese PR.
   - package-ecosystem: uv
     directory: /
     schedule: { interval: weekly, day: monday }

@@ -26,10 +26,6 @@ jobs:
       # --locked falla si pyproject.toml y uv.lock no coinciden.
       - run: uv sync --locked --only-group dev --python 3.12
       - run: uv run --no-sync ruff check --output-format=github .
-      - name: requirements.txt coincide con uv.lock
-        run: |
-          uv export --frozen --no-hashes --no-emit-project --all-groups -o requirements.txt
-          git diff --exit-code requirements.txt
 
   pytest:
     runs-on: ubuntu-latest
@@ -54,3 +50,21 @@ jobs:
       - name: el modo cientifico falla ruidoso sin GPU
         env: { INFERENCE_BACKEND: cellgemma, SYNTHETIC_SMOKE_TEST: "0" }
         run: uv run --no-sync pytest tests/test_portability.py -q -k cientifico
+
+  # La imagen instala desde uv.lock: si el Dockerfile se rompe, se ve aqui y
+  # no en el primer despliegue. Arranca el backend y espera a que /health responda.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t biolab:ci .
+      - name: el contenedor arranca y queda healthy
+        run: |
+          docker run -d --name biolab -e BIOLAB_PLAYER_SALT=ci -p 8000:8000 biolab:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && exit 0
+            sleep 1
+          done
+          docker logs biolab
+          exit 1
