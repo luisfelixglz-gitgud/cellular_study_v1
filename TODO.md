@@ -58,10 +58,21 @@ Verificado en la model card oficial (leida 2026-12-10):
       usar el decoder `norman` hay que decidir si el combo del juego se modela
       como activacion (y entonces `AMPLIFY` es el modo que le corresponde) o
       quedarse en CRISPRi sin decoder combinatorio validado.
-- [ ] **ALTA** NO verificado: que el prior del combo sea la suma de los dos
-      `mean_delta`. La documentacion describe `mean_delta_global.json` como UN
-      vector por dataset, no una suma por perturbacion. Hay que leerlo del repo
-      del modelo antes de construir nada encima.
+- [ ] **ALTA** **[paper M.7]** El prior del combo SI es la suma de los dos
+      `mean_delta` de perturbacion, y entra en el prompt como campo propio
+      `Mean Additive prediction:` (**[paper M.2]**), distinto del
+      `Mean Global prediction:` que usa la perturbacion simple. Solo existe si
+      las DOS perturbaciones simples se vieron en entrenamiento. Falta leer de
+      donde sale cada `mean_delta_pert` en los ficheros del repo del modelo.
+- [ ] **ALTA** Decision del propietario (2026-12-10): el contrato de entrada
+      debe distinguir `modality="crispr_a"` (regimen Norman, con
+      `Mean Additive prediction:` cuando los dos genes tienen prior individual)
+      de `modality="crispr_i"` (knockdown simple de Nadig & Replogle), en vez de
+      mezclar knockdowns con un prior de activacion. Sin implementar.
+- [ ] **MEDIA** **[paper M.1.3, M.4]** El decoder es por dataset y, dentro de
+      Nadig & Replogle, por linea celular: CRISPRi K562 y CRISPRa K562 son
+      cabezales distintos. La profundidad objetivo de la Tabla M.4 (12 142
+      Nadig & Replogle, 12 441 Norman) es por dataset, no por linea.
 - [ ] **MEDIA** Riesgo del residual: si el prior del dataset ya absorbe parte de
       la respuesta compartida, el residual del juego mide la desviacion del
       modelo respecto a su propio prior, no epistasis biologica. El eje necesita

@@ -1,5 +1,12 @@
 # BioLab InSilico — contrato juego ↔ backend (v1.0.0)
 
+> **Procedencia de cada afirmacion** (convencion acordada con el propietario,
+> 2026-12-10). Toda afirmacion sobre CellGemma lleva su origen:
+> **[repo]** medido o leido en este repositorio · **[paper M.x]** verificado en el
+> informe tecnico de CellGemma (con ecuacion, tabla o seccion) ·
+> **[docs]** verificado en gemma.ai (model card o guia de inferencia) ·
+> **[hipotesis]** propuesta de diseno sin verificar. Sin etiqueta, es **[repo]**.
+
 Código: `biolab/contracts.py` (schemas), `biolab/boss.py` (matemática), `biolab/dataset.py`
 (parquet), `game_backend/adapter_v2.py` (puente al motor actual).
 JSON Schema generado en `schema/` con `scripts/export_json_schema.py`.

@@ -62,13 +62,24 @@ antes de escalar.
 
 ## 3b. Epistasis: riesgo del residual (no verificado)
 
-El eje de epistasis del juego calcula `combo − (A + B)`. Con el contrato oficial, lo que el modelo predice ya es un
-**residual respecto a `mean_delta_global`**, el desplazamiento medio del dataset. Si ese prior absorbe parte de la
-respuesta compartida, `combo − (A + B)` mide la desviación del modelo respecto a su propio prior, no una interacción
-biológica. **No está verificado** que el prior de un combo sea la suma de los dos `mean_delta`: la documentación
-describe `mean_delta_global.json` como un vector único por dataset. Hay que leer el fichero antes de construir nada
-encima. Además el decoder de combos es `norman` (CRISPRa, activación), no `k562` (CRISPRi, knockdown): mezclarlos
-cruza activación con silenciamiento. Detalle y tareas en `TODO.md`.
+El eje de epistasis del juego calcula `combo − (A + B)`. Verificado en el
+[informe técnico](https://storage.googleapis.com/deepmind-media/gemma/cellgemma-report.pdf):
+
+- **[paper M.7]** Para una intervención combinatoria multi-objetivo cuyas dos perturbaciones simples se vieron en
+  entrenamiento, el modelo usa un prior aditivo `Δ̄additive = Δ̄pert,p1 + Δ̄pert,p2`, inyectado en el prompt con la
+  etiqueta `Mean Additive prediction:` (**[paper M.2]**, junto a `Mean Perturbation prediction:` y
+  `Mean Cell Line prediction:`). No es el mismo campo que `Mean Global prediction:`, que es el prior global del
+  dataset (**[paper §4]**, **[docs]**).
+- **Consecuencia:** el residual mide epistasis *entrenada* solo en ese régimen, hoy Norman CRISPRa en K562 con los dos
+  genes vistos. Fuera de él (combos de CRISPRi, o genes no vistos) no existe `Δ̄additive`, y `combo − (A + B)` suma la
+  epistasis con el error de extrapolación fuera de distribución del modelo. No es una medida válida de interacción.
+- **[paper M.1.3]** El decoder se entrena por dataset "y para cada línea celular dentro de" los cribados CRISPRi de
+  Nadig & Replogle, porque la profundidad objetivo y las distribuciones basales varían. **[paper M.4]** da una
+  profundidad por dataset: 12 142 para Nadig & Replogle y 12 441 para Norman, no una por línea celular. Así que CRISPRi
+  K562 y CRISPRa K562 son cabezales distintos, aunque compartan la línea.
+
+Tareas en `TODO.md`. Para la perturbación simple que usa el PR actual, `Mean Global prediction:` es el campo correcto
+y `Mean Additive prediction:` no aplica.
 
 ## 4. Diseño de la calibración NF4 frente a bf16 (pendiente de implementar)
 

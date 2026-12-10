@@ -228,9 +228,10 @@ def resolve_dataset(cell_line: str, parts: Sequence[tuple[str, str, float]]) -> 
     knockdown CRISPRi sobre K562, decoder `k562`.
 
     El combo SI esta en el contrato (la model card: cada perturbacion escrita
-    entera, una tras otra), pero su decoder es `norman`, que es CRISPRa
-    (activacion) y no knockdown, asi que habilitarlo es un PR aparte con su
-    propia decision cientifica. Ver TODO.md.
+    entera, una tras otra), pero pide otro prior en el prompt
+    (`Mean Additive prediction:`, ecuacion M.7 del informe tecnico) y otro
+    decoder (`norman`, que es CRISPRa y no knockdown). Habilitarlo es un PR
+    aparte con su propia decision cientifica. Ver TODO.md.
     """
     if len(parts) != 1:
         raise ContractUnsupported(
