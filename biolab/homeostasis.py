@@ -23,8 +23,28 @@ no un artefacto. Contrastar con photo_stress_gain en adapter_v2, que SI es un
 multiplicador global y por eso se aplica simetrico a ambos brazos: aplicar algo
 global solo al combo fabricaria epistasis de la nada.
 
-Unidades: stocks normalizados [0,1]; ATP en fracciones del pool celular; turnos
-discretos (el juego es por turnos, no hay integracion sub-turno).
+Unidades: stocks normalizados [0,1]; ATP en fracciones del pool celular.
+
+TIEMPO (v2.5.0). Las tasas por turno estan calibradas para un turno de
+REFERENCE_TURN_S = 1 s (ver ATP_SYNTH_MAX). `turn_duration_s` reescala el turno
+sin tocar ninguna constante:
+  - turn_duration_s == 1.0: se ejecuta EXACTAMENTE el mapa de main, bit a bit
+    (test de regresion contra tests/golden/homeostasis_step_main.json).
+  - en otro caso el turno se parte en subpasos de 1 s completos mas un resto,
+    todos <= 1 s. En cada subpaso de duracion d:
+      * decaimientos lineales de primer orden (fraccion drenada de toxina,
+        fraccion del deficit de ATP que repone el control): integracion exacta
+        f_d = 1 - (1 - f)^d, con el coeficiente congelado en el subpaso.
+      * techo de sintesis (orden cero): capacidad * d.
+    Los terminos saturables y acoplados (Michaelis del ATP sobre la detox,
+    racionamiento, freno toxico de la sintesis) se reevaluan en cada subpaso.
+    Partir en subpasos de 1 s + resto, y no en n iguales, hace la salida
+    CONTINUA en turn_duration_s: con n = ceil(dt) iguales, 1.001 s daria dos
+    medios pasos y un salto respecto a 1.0 s.
+  - Los estimulos del turno (carga ionica, sintesis proteica, influjo toxico) son
+    CANTIDADES, no tasas: entran enteros en el primer subpaso.
+  - El eje endocrino sigue en TURNOS de juego (retardo y decaimiento): pasarlo a
+    segundos exige semividas con fuente por hormona, que el motor aun no tiene.
 """
 from __future__ import annotations
 
@@ -84,6 +104,13 @@ ATP_SYNTH_GAIN = 0.65
 
 ATP_COLLAPSE = 0.20
 TOXIC_COLLAPSE = 0.90
+
+# Duracion del turno a la que estan calibradas las tasas por turno (ATP_SYNTH_MAX,
+# DETOX_RATE_MAX, ATP_SYNTH_GAIN). No es un parametro libre: es la unidad en la
+# que se escribieron esas constantes.
+REFERENCE_TURN_S = 1.0
+# Cota de COMPUTO, no fisica: un turno de 3600 s son 3600 subpasos por brazo.
+MAX_TURN_DURATION_S = 3600.0
 
 
 
@@ -193,6 +220,16 @@ class HomeostasisState:
     cell_danger_response: bool = False
     homeostatic_collapse: bool = False
     doses: tuple[HormoneDose, ...] = ()
+    # Turnos de descanso CONSECUTIVOS (turn_kind="rest": sin perturbacion ni
+    # dosis nueva). Cualquier otro turno lo pone a 0, aunque sigan actuando dosis
+    # anteriores: mide recuperacion sin estimulo nuevo, no sin hormona circulante
+    # (eso lo dicen las columnas *_axis_mod).
+    idle_turns: int = 0
+    # Metadato del cultivo en (0, 1]. SIN efecto en la dinamica hasta calibrar la
+    # inhibicion por contacto con datos reales.
+    cell_density: float = 0.5
+    # Tiempo fisiologico acumulado de la sesion, en segundos.
+    elapsed_s: float = 0.0
 
     def with_dose(self, dose: HormoneDose) -> "HomeostasisState":
         return replace(self, doses=self.doses + (dose,))
@@ -249,6 +286,32 @@ def _require_finite(**values: float) -> None:
     bad = {k: v for k, v in values.items() if not math.isfinite(float(v))}
     if bad:
         raise ValueError(f"entradas no finitas en homeostasis.step: {bad}")
+
+
+def _fraction_over(f: float, dt: float) -> float:
+    """Fraccion de un proceso lineal de primer orden tras dt turnos de referencia,
+    si en uno completo es f: 1 - (1 - f)^dt, exacto para coeficiente constante.
+    Componer dos subpasos da lo mismo que uno de su suma."""
+    if f >= 1.0:
+        return 1.0
+    if f <= 0.0:
+        return 0.0
+    return float(-math.expm1(dt * math.log1p(-f)))
+
+
+def _substeps(turn_duration_s: float) -> list[float]:
+    """Subpasos de REFERENCE_TURN_S completos y un resto, todos <= 1 s.
+
+    Con dt == 1.0 devuelve [1.0] y step() ejecuta el mapa de main sin cambios.
+    El resto va al FINAL y tiende a la identidad cuando tiende a 0, por eso la
+    salida es continua en dt (1.0 -> 1.001 no salta)."""
+    dt = turn_duration_s / REFERENCE_TURN_S
+    full = int(math.floor(dt))
+    rest = dt - full
+    out = [1.0] * full
+    if rest > 0.0 or not out:
+        out.append(rest)
+    return out
 
 
 class CellularHomeostasisEngine:
@@ -408,68 +471,36 @@ class CellularHomeostasisEngine:
         return float(max(atp_factor * toxic_factor * strain_factor * receptor_sensitivity,
                          ATTENUATION_FLOOR))
 
-    # -- un turno
-    def step(
-        self,
-        state: HomeostasisState,
-        *,
-        residual_magnitude: float,
-        charge_transfer_pc: float = 0.0,
-        phototoxicity: float = 0.0,
-        chemical_burden: float = 0.0,
-        boss_damage: float = 0.0,
-        new_doses: Iterable[HormoneDose] = (),
-    ) -> HomeostasisResult:
-        """Avanza un turno. `residual_magnitude` es sum|delta| de la respuesta
-        transcripcional ANTES de atenuar: es el trabajo que la celula intenta
-        hacer, y lo que intenta es lo que cuesta.
-
-        Cualquier entrada no finita lanza ValueError: un NaN que entra aqui sale
-        como ATP 0 o como atenuacion NaN, en silencio.
-        """
-        new_doses = tuple(new_doses)
-        _require_finite(
-            atp_stock=state.atp_stock, toxic_load=state.toxic_load,
-            residual_magnitude=residual_magnitude, charge_transfer_pc=charge_transfer_pc,
-            phototoxicity=phototoxicity, chemical_burden=chemical_burden,
-            boss_damage=boss_damage,
-        )
-
-        turn = state.turn + 1
-        st = state
-        for d in new_doses:
-            st = st.with_dose(d)
-
-        horm = self.resolve_hormones(st, turn)
-
-        # --- entrada de toxicidad
-        influx = (
-            TOXIC_FROM_CHEM * max(0.0, chemical_burden)
-            + TOXIC_FROM_ROS * max(0.0, phototoxicity)
-            + TOXIC_FROM_BOSS * max(0.0, boss_damage)
-        )
+    # -- un subpaso de duracion dt <= 1 s
+    def _substep(self, atp_stock: float, toxic_load: float, horm: HormoneModifier, *,
+                 influx: float, ionic_cost: float, synthesis_cost: float,
+                 dt: float) -> dict:
+        """Mapa de main para dt == 1.0, operacion por operacion. Para dt < 1 solo
+        cambian tres cosas: la fraccion drenada, la ganancia del control (ambas
+        con 1-(1-f)^dt) y el techo de sintesis (capacidad*dt)."""
         # Acumular, drenar y SOLO ENTONCES acotar. Recortar a 1.0 antes de drenar
         # convertia la detoxificacion en una fraccion de un valor ya truncado, y el
         # punto fijo quedaba en influx_truncado*(1-tasa) = 0.66: por debajo del
         # umbral de 0.75, asi que la respuesta de peligro era INALCANZABLE a ATP
         # pleno por mucha carga que metiera el jugador.
-        toxic_in = float(max(0.0, st.toxic_load))
+        toxic_in = float(max(0.0, toxic_load))
         toxic_pre = toxic_in + influx
 
         # --- detoxificacion: limitada por ATP por DOS vias
         #     1) la tasa depende del ATP (saturacion de Michaelis)
         #     2) el bombeo se paga, y no se puede pagar mas de lo que hay
-        atp_in = float(max(0.0, st.atp_stock))
+        atp_in = float(max(0.0, atp_stock))
         atp_availability = atp_in / (atp_in + ATP_K_DETOX)
         detox_rate = float(DETOX_RATE_MAX * self.antiox_capacity * atp_availability)
-        desired = min(detox_rate * toxic_pre, toxic_pre)
+        detox_frac = detox_rate if dt == 1.0 else _fraction_over(detox_rate, dt)
+        desired = min(detox_frac * toxic_pre, toxic_pre)
         budget = atp_in / (C_DETOX * horm.cost_gain + 1e-9)
         drained_wanted = float(min(desired, budget))
 
-        # --- demanda de ATP del turno
+        # --- demanda de ATP del subpaso
         demanded = TurnCost(
-            ionic=self.ionic_atp_cost(charge_transfer_pc) * horm.cost_gain,
-            synthesis=C_SYNTH * max(0.0, residual_magnitude) * horm.cost_gain,
+            ionic=ionic_cost,
+            synthesis=synthesis_cost,
             detox=C_DETOX * drained_wanted * horm.cost_gain,
         )
 
@@ -481,13 +512,16 @@ class CellularHomeostasisEngine:
             * horm.atp_synth_gain
             * max(0.0, 1.0 - TOXIC_SYNTH_PENALTY * min(1.0, toxic_pre - drained_wanted))
         )
+        if dt != 1.0:
+            capacity = capacity * dt          # techo de orden cero: escala con el tiempo
         # La celula sintetiza A DEMANDA, hasta su capacidad: repone una fraccion
         # `gain` del deficit que dejaria la demanda. Una celula llena no deja de
         # fosforilar; mantiene el pool porque la sintesis iguala al consumo.
         # La senal anabolica sube la GANANCIA del control, no solo el techo.
         gain = float(np.clip(ATP_SYNTH_GAIN * horm.atp_synth_gain, 0.0, 0.98))
+        gain_dt = gain if dt == 1.0 else _fraction_over(gain, dt)
         atp_mid = atp_in - demanded.total
-        synth = float(min(capacity, gain * max(0.0, 1.0 - atp_mid)))
+        synth = float(min(capacity, gain_dt * max(0.0, 1.0 - atp_mid)))
 
         # --- pago. Se paga como mucho lo que hay (stock + lo sintetizado). Si no
         #     llega, TODAS las partidas se racionan en la misma proporcion: no hay
@@ -514,6 +548,106 @@ class CellularHomeostasisEngine:
         toxic_raw = toxic_pre - drained
         overflow = float(max(0.0, toxic_raw - 1.0))
         toxic_out = float(toxic_raw - overflow)
+        return {
+            "atp_out": atp_out, "toxic_out": toxic_out, "synth": synth, "gain": gain,
+            "detox_rate": detox_rate, "drained": drained, "capacity": capacity,
+            "demanded": demanded, "cost": cost, "deficit": deficit, "overflow": overflow,
+            "ratio": ratio, "detox_short": desired > budget + 1e-12,
+        }
+
+    # -- un turno
+    def step(
+        self,
+        state: HomeostasisState,
+        *,
+        residual_magnitude: float,
+        charge_transfer_pc: float = 0.0,
+        phototoxicity: float = 0.0,
+        chemical_burden: float = 0.0,
+        boss_damage: float = 0.0,
+        new_doses: Iterable[HormoneDose] = (),
+        turn_duration_s: float = REFERENCE_TURN_S,
+        rest: bool = False,
+        cell_density: float | None = None,
+    ) -> HomeostasisResult:
+        """Avanza un turno. `residual_magnitude` es sum|delta| de la respuesta
+        transcripcional ANTES de atenuar: es el trabajo que la celula intenta
+        hacer, y lo que intenta es lo que cuesta.
+
+        `rest=True` es un turno de descanso: sin estimulo ni dosis nueva (si los
+        hay, ValueError). Suma 1 a idle_turns; cualquier otro turno lo pone a 0.
+        `cell_density` se registra en el estado y no afecta a la dinamica.
+
+        Cualquier entrada no finita lanza ValueError: un NaN que entra aqui sale
+        como ATP 0 o como atenuacion NaN, en silencio.
+        """
+        new_doses = tuple(new_doses)
+        _require_finite(
+            atp_stock=state.atp_stock, toxic_load=state.toxic_load,
+            residual_magnitude=residual_magnitude, charge_transfer_pc=charge_transfer_pc,
+            phototoxicity=phototoxicity, chemical_burden=chemical_burden,
+            boss_damage=boss_damage, turn_duration_s=turn_duration_s,
+        )
+        if not 0.0 < turn_duration_s <= MAX_TURN_DURATION_S:
+            raise ValueError(
+                f"turn_duration_s fuera de (0, {MAX_TURN_DURATION_S:g}]: {turn_duration_s}"
+            )
+        if cell_density is not None and not (math.isfinite(cell_density) and 0.0 < cell_density <= 1.0):
+            raise ValueError(f"cell_density fuera de (0, 1]: {cell_density}")
+        if rest and (new_doses or residual_magnitude or charge_transfer_pc or phototoxicity
+                     or chemical_burden or boss_damage):
+            raise ValueError("un turno de descanso no admite estimulo ni dosis nueva")
+
+        turn = state.turn + 1
+        st = state
+        for d in new_doses:
+            st = st.with_dose(d)
+
+        horm = self.resolve_hormones(st, turn)
+
+        # --- estimulos del turno: cantidades, entran enteras en el primer subpaso
+        influx = (
+            TOXIC_FROM_CHEM * max(0.0, chemical_burden)
+            + TOXIC_FROM_ROS * max(0.0, phototoxicity)
+            + TOXIC_FROM_BOSS * max(0.0, boss_damage)
+        )
+        ionic_cost = self.ionic_atp_cost(charge_transfer_pc) * horm.cost_gain
+        synthesis_cost = C_SYNTH * max(0.0, residual_magnitude) * horm.cost_gain
+
+        subs = []
+        atp_s, tox_s = st.atp_stock, st.toxic_load
+        for i, dt in enumerate(_substeps(turn_duration_s)):
+            first = i == 0
+            sub = self._substep(
+                atp_s, tox_s, horm,
+                influx=influx if first else 0.0,
+                ionic_cost=ionic_cost if first else 0.0,
+                synthesis_cost=synthesis_cost if first else 0.0,
+                dt=dt,
+            )
+            subs.append(sub)
+            atp_s, tox_s = sub["atp_out"], sub["toxic_out"]
+
+        if len(subs) == 1:
+            # ruta de main, sin sumas: bit a bit
+            s0 = subs[0]
+            demanded, cost = s0["demanded"], s0["cost"]
+            synth, drained, capacity = s0["synth"], s0["drained"], s0["capacity"]
+            deficit, overflow, ratio = s0["deficit"], s0["overflow"], s0["ratio"]
+        else:
+            demanded = TurnCost(*(math.fsum(getattr(x["demanded"], k) for x in subs)
+                                  for k in ("ionic", "synthesis", "detox")))
+            cost = TurnCost(*(math.fsum(getattr(x["cost"], k) for x in subs)
+                              for k in ("ionic", "synthesis", "detox")))
+            synth = math.fsum(x["synth"] for x in subs)
+            drained = math.fsum(x["drained"] for x in subs)
+            capacity = math.fsum(x["capacity"] for x in subs)
+            deficit = math.fsum(x["deficit"] for x in subs)
+            overflow = math.fsum(x["overflow"] for x in subs)
+            ratio = min(x["ratio"] for x in subs)
+        atp_out, toxic_out = atp_s, tox_s
+        detox_rate, gain = subs[0]["detox_rate"], subs[0]["gain"]
+        detox_short = any(x["detox_short"] for x in subs)
 
         # --- banderas
         cdr = bool(toxic_out > CDR_THRESHOLD)
@@ -532,7 +666,8 @@ class CellularHomeostasisEngine:
             surv_pen = max(surv_pen, COLLAPSE_SURVIVAL_PENALTY)
 
         # la tension es de DEMANDA: una celula que no puede pagar esta mas
-        # tensionada, no menos
+        # tensionada, no menos. Con varios subpasos, demanda y capacidad son las
+        # del turno entero.
         strain = float(demanded.total / (capacity + 1e-9))
         atten = self.attenuation(atp_out, toxic_out, horm.receptor_sensitivity, strain)
 
@@ -544,7 +679,7 @@ class CellularHomeostasisEngine:
             )
         if cdr:
             warns.append(f"respuesta de peligro celular activa (toxic={toxic_out:.3f})")
-        if desired > budget + 1e-12 or ratio < 1.0:
+        if detox_short or ratio < 1.0:
             warns.append(
                 "detoxificacion limitada por ATP: no hay energia para bombear toda la carga"
             )
@@ -562,6 +697,9 @@ class CellularHomeostasisEngine:
                 turn=turn, atp_stock=atp_out, toxic_load=toxic_out,
                 cell_danger_response=cdr, homeostatic_collapse=collapse,
                 doses=self.prune_doses(st.doses, turn),
+                idle_turns=state.idle_turns + 1 if rest else 0,
+                cell_density=state.cell_density if cell_density is None else float(cell_density),
+                elapsed_s=state.elapsed_s + float(turn_duration_s),
             ),
             cost=cost,
             atp_synthesized=synth,
@@ -582,7 +720,6 @@ class CellularHomeostasisEngine:
             atp_deficit=deficit,
             toxic_overflow=overflow,
         )
-
 
 # ------------------------------------------------- autorreparacion del Source
 def ensure_physiology_genes(path: str | Path | None = None, *,

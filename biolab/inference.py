@@ -44,6 +44,12 @@ class InferenceUnavailable(RuntimeError):
     surrogate: se propaga."""
 
 
+class InferenceConfigError(ValueError):
+    """Configuracion de inferencia invalida (modos excluyentes, backend
+    desconocido). Es un fallo del SERVIDOR (503), no de la peticion: por eso
+    tiene clase propia y no viaja como ValueError generico."""
+
+
 @dataclass(frozen=True)
 class ReplicateSet:
     """M vectores de expresion delta para un mismo brazo experimental."""
@@ -370,7 +376,7 @@ def get_sampler(delta_fn, settings: Settings | None = None) -> ReplicateSampler:
     problems = st.validate()
     blocking = [p for p in problems if "excluyentes" in p or "no reconocido" in p]
     if blocking:
-        raise ValueError("configuracion invalida: " + "; ".join(blocking))
+        raise InferenceConfigError("configuracion invalida: " + "; ".join(blocking))
 
     if st.synthetic_smoke_test:
         return SyntheticSmokeSampler(delta_fn)

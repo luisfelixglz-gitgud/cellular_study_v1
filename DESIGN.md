@@ -786,3 +786,62 @@ continuidad sin avisar; turn >= 32_768 desbordaba `turns_used` int16 con un
 
 Regresiones de las pruebas de estres en `tests/test_engine_fixes.py` (s1, s2,
 s3). Las de SQLite (s4, s5) van con el PR C.
+
+---
+
+# v2.5.0 (PR A') — duracion del turno, densidad celular y descanso
+
+`DATASET_VERSION` pasa a 2.2.0: cinco columnas nuevas (`turn_kind`,
+`turn_duration_s`, `cell_density`, `idle_turns`, `elapsed_s`), 95 en total.
+
+## `turn_duration_s` (s, (0, 3600], por defecto 1.0)
+
+Las tasas por turno estan escritas para un turno de 1 s (`REFERENCE_TURN_S`,
+ver el comentario de `ATP_SYNTH_MAX`). No se anade ninguna constante nueva.
+
+- **dt = 1.0**: se ejecuta el mapa de main, operacion por operacion. Probado bit a
+  bit contra `tests/golden/homeostasis_step_main.json` (400 casos generados con
+  `scripts/gen_homeostasis_golden.py` sobre main@9b98faa) y de punta a punta
+  (12 turnos encadenados por `resolve_turn_v2_with_state`, salida JSON identica).
+- **dt != 1.0**: subpasos de 1 s completos mas un resto, todos <= 1 s.
+  - Lineales de primer orden (fraccion de toxina drenada, ganancia del control
+    de sintesis): exacta, `f_d = 1 - (1 - f)^d`, coeficiente congelado en el
+    subpaso. Dos subpasos componen igual que uno de su suma.
+  - Techo de sintesis (orden cero): `capacidad * d`.
+  - Terminos saturables y acoplados (Michaelis del ATP sobre la detox,
+    racionamiento, freno toxico): se reevaluan en cada subpaso.
+  - Estimulos (carga ionica, sintesis proteica, influjo toxico): son cantidades
+    y entran enteros en el primer subpaso.
+- **Continuidad**: el resto va al final y tiende a la identidad, asi que la
+  salida es continua en dt. Medido, `max |salida(1.0 +- 0.001) - salida(1.0)|`:
+  2.6e-4 en reposo, 5.0e-4 con estimulo tipico, 9.7e-4 con deficit de ATP.
+  Con n = ceil(dt) subpasos iguales, 1.001 s daria dos medios pasos y un salto.
+- **Limitacion declarada**: el eje endocrino (retardo y decaimiento) sigue en
+  turnos de juego. Pasarlo a segundos exige semividas con fuente por hormona.
+- Coste: 3600 s son 3600 subpasos, unos 25 ms por brazo.
+- `combo_key` recibe el sufijo `@dt<valor>` solo si dt != 1.0: ninguna fila
+  historica cambia de split.
+
+## `cell_density` ((0, 1], por defecto 0.5)
+
+En `CellContext`, en el estado y en el parquet. Sin efecto en la dinamica: no
+hay constante de inhibicion por contacto calibrada. Hay un test que lo garantiza.
+
+## Descanso e `idle_turns`
+
+- `turn_kind="rest"` con `perturbations=[]`: avanza la fisiologia sin estimulo
+  y suma 1 a `idle_turns`. Mandar perturbaciones con `rest` da 422.
+- Un turno con solo dosis hormonales devuelve 200 (antes 503), encola la dosis
+  con su retardo y pone `idle_turns` a 0: la dosis es un estimulo. Las dosis
+  anteriores siguen actuando durante el descanso; eso se ve en `*_axis_mod`.
+- Ninguno de los dos muestrea ni usa el backend de inferencia, y su fila se
+  rechaza con `reject_reason="turno_solo_fisiologia"` (regla anterior a la de
+  muestreo, para que el motivo sea el real).
+- El campo no se llama `mode` porque ese nombre queda para el origen del
+  cliente (playtest), que es ortogonal.
+
+## Codigos HTTP
+
+`get_sampler` lanza `InferenceConfigError` (subclase de `ValueError`) y solo eso
+da 503 "configuracion de inferencia invalida". Cualquier otro `ValueError` del
+motor es un problema de la peticion y da 422.

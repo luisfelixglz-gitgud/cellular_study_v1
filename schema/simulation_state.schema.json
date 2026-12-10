@@ -310,6 +310,222 @@
       "title": "PPIEdge",
       "type": "object"
     },
+    "PhysiologyReadout": {
+      "description": "Estado de la capa fisiologica tras resolver el turno.",
+      "properties": {
+        "atp_initial": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Atp Initial",
+          "type": "number"
+        },
+        "atp_final": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Atp Final",
+          "type": "number"
+        },
+        "atp_synthesized": {
+          "minimum": 0,
+          "title": "Atp Synthesized",
+          "type": "number"
+        },
+        "synthesis_gain": {
+          "default": 0.0,
+          "description": "ganancia del control de sintesis",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Synthesis Gain",
+          "type": "number"
+        },
+        "cost_ionic": {
+          "description": "ATP gastado en reequilibrar la carga ionica",
+          "minimum": 0,
+          "title": "Cost Ionic",
+          "type": "number"
+        },
+        "cost_synthesis": {
+          "description": "ATP gastado en sintesis proteica",
+          "minimum": 0,
+          "title": "Cost Synthesis",
+          "type": "number"
+        },
+        "cost_detox": {
+          "description": "ATP gastado en bombeo de detoxificacion",
+          "minimum": 0,
+          "title": "Cost Detox",
+          "type": "number"
+        },
+        "toxic_load_initial": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Toxic Load Initial",
+          "type": "number"
+        },
+        "toxic_load_final": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Toxic Load Final",
+          "type": "number"
+        },
+        "detox_rate": {
+          "minimum": 0,
+          "title": "Detox Rate",
+          "type": "number"
+        },
+        "mito_capacity": {
+          "description": "derivada de los genes MT-* del Source",
+          "minimum": 0,
+          "title": "Mito Capacity",
+          "type": "number"
+        },
+        "antiox_capacity": {
+          "description": "derivada de GSTM1/NQO1/SOD2",
+          "minimum": 0,
+          "title": "Antiox Capacity",
+          "type": "number"
+        },
+        "hormone_modifier": {
+          "description": "CON PERDIDA, solo HUD: se cancela para el cortisol (1.25*0.80 -> 1.0). Para entrenar usa los tres ejes y los gains mecanisticos.",
+          "exclusiveMinimum": 0,
+          "title": "Hormone Modifier",
+          "type": "number"
+        },
+        "cortisol_axis_mod": {
+          "default": 0.0,
+          "description": "ocupacion del eje",
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Cortisol Axis Mod",
+          "type": "number"
+        },
+        "insulin_axis_mod": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Insulin Axis Mod",
+          "type": "number"
+        },
+        "thyroid_axis_mod": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Thyroid Axis Mod",
+          "type": "number"
+        },
+        "receptor_sensitivity": {
+          "default": 1.0,
+          "description": "gain mecanistico del receptor",
+          "minimum": 0,
+          "title": "Receptor Sensitivity",
+          "type": "number"
+        },
+        "cost_gain": {
+          "default": 1.0,
+          "description": "gain mecanistico sobre los costes",
+          "minimum": 0,
+          "title": "Cost Gain",
+          "type": "number"
+        },
+        "hormones_active": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Hormones Active",
+          "type": "array"
+        },
+        "hormones_pending": {
+          "description": "aun en el retardo",
+          "items": {
+            "type": "string"
+          },
+          "title": "Hormones Pending",
+          "type": "array"
+        },
+        "cell_danger_response": {
+          "default": false,
+          "title": "Cell Danger Response",
+          "type": "boolean"
+        },
+        "homeostatic_collapse": {
+          "default": false,
+          "title": "Homeostatic Collapse",
+          "type": "boolean"
+        },
+        "transcriptional_attenuation": {
+          "default": 1.0,
+          "description": "factor aplicado a la respuesta",
+          "minimum": 0,
+          "title": "Transcriptional Attenuation",
+          "type": "number"
+        },
+        "energetic_strain": {
+          "default": 0.0,
+          "description": "coste del turno / capacidad de sintesis",
+          "minimum": 0,
+          "title": "Energetic Strain",
+          "type": "number"
+        },
+        "synthesis_capacity": {
+          "default": 0.0,
+          "description": "equivalentes de pool por turno",
+          "minimum": 0,
+          "title": "Synthesis Capacity",
+          "type": "number"
+        },
+        "cytokine_gain": {
+          "default": 1.0,
+          "minimum": 0,
+          "title": "Cytokine Gain",
+          "type": "number"
+        },
+        "survival_penalty": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Survival Penalty",
+          "type": "number"
+        },
+        "idle_turns": {
+          "default": 0,
+          "description": "turnos de descanso consecutivos",
+          "minimum": 0,
+          "title": "Idle Turns",
+          "type": "integer"
+        },
+        "cell_density": {
+          "default": 0.5,
+          "description": "metadato, sin efecto en la dinamica",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Cell Density",
+          "type": "number"
+        },
+        "elapsed_s": {
+          "default": 0.0,
+          "description": "tiempo fisiologico acumulado de la sesion",
+          "minimum": 0,
+          "title": "Elapsed S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "atp_initial",
+        "atp_final",
+        "atp_synthesized",
+        "cost_ionic",
+        "cost_synthesis",
+        "cost_detox",
+        "toxic_load_initial",
+        "toxic_load_final",
+        "detox_rate",
+        "mito_capacity",
+        "antiox_capacity",
+        "hormone_modifier"
+      ],
+      "title": "PhysiologyReadout",
+      "type": "object"
+    },
     "Provenance": {
       "properties": {
         "cell_model": {
@@ -352,6 +568,47 @@
         "deterministic"
       ],
       "title": "Provenance",
+      "type": "object"
+    },
+    "SamplingReadout": {
+      "description": "De donde salieron las replicas. Decide si la fila puede entrar al dataset.\n\n`admits_clean` es la bandera que la puerta de admision obedece: ningun ajuste\nde configuracion la pone a True para un backend sintetico.",
+      "properties": {
+        "backend": {
+          "title": "Backend",
+          "type": "string"
+        },
+        "snr_provenance": {
+          "enum": [
+            "empirical",
+            "synthetic_smoke",
+            "approximated"
+          ],
+          "title": "Snr Provenance",
+          "type": "string"
+        },
+        "admits_clean": {
+          "title": "Admits Clean",
+          "type": "boolean"
+        },
+        "n_replicates": {
+          "minimum": 1,
+          "title": "N Replicates",
+          "type": "integer"
+        },
+        "snr_median": {
+          "minimum": 0,
+          "title": "Snr Median",
+          "type": "number"
+        }
+      },
+      "required": [
+        "backend",
+        "snr_provenance",
+        "admits_clean",
+        "n_replicates",
+        "snr_median"
+      ],
+      "title": "SamplingReadout",
       "type": "object"
     }
   },
@@ -429,6 +686,30 @@
       ],
       "default": null,
       "description": "presente solo si el turno incluyo modalidad optica"
+    },
+    "physiology": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PhysiologyReadout"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "presente cuando el motor de homeostasis esta activo"
+    },
+    "sampling": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SamplingReadout"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "procedencia de las replicas y del SNR"
     },
     "provenance": {
       "$ref": "#/$defs/Provenance"

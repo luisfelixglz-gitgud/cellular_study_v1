@@ -31,7 +31,11 @@ from .contracts import PlayerAction, SimulationState
 # cerrado de ATP/toxina, ChR2 exacto, suelo de atenuacion tras la sensibilidad,
 # ganancias hormonales acotadas, fototoxicidad del combo por union). El esquema
 # de columnas es el mismo; las filas de versiones distintas no se mezclan.
-DATASET_VERSION = "2.1.0"
+# 2.2.0 (PR A'): columnas turn_kind, turn_duration_s, cell_density, idle_turns y
+# elapsed_s; filas de descanso y solo hormonales (rechazadas como
+# "turno_solo_fisiologia"); combo_key con sufijo @dt solo si turn_duration_s != 1.
+# Con turn_duration_s = 1.0 los valores numericos son los de 2.1.0 bit a bit.
+DATASET_VERSION = "2.2.0"
 SPLITS = (("train", 0.80), ("val", 0.10), ("test", 0.10))
 
 # ------------------------------------------------------------------ schema
@@ -173,6 +177,13 @@ SOLUTION_SCHEMA = pa.schema([
     pa.field("homeostatic_collapse", pa.bool_()),
     pa.field("transcriptional_attenuation", pa.float32()),
     pa.field("survival_penalty", pa.float32()),
+    # --- tiempo y cultivo (v2.2.0). turn_kind/turn_duration_s/cell_density salen
+    # de la accion y nunca son nulas; idle_turns/elapsed_s salen del estado.
+    pa.field("turn_kind", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+    pa.field("turn_duration_s", pa.float32(), nullable=False),
+    pa.field("cell_density", pa.float32(), nullable=False),   # metadato, sin efecto
+    pa.field("idle_turns", pa.int16()),
+    pa.field("elapsed_s", pa.float64()),
     # --- procedencia del muestreo (v2.0.0): de donde salio el SNR
     pa.field("inference_backend", pa.dictionary(pa.int8(), pa.string()), nullable=False),
     pa.field("snr_provenance", pa.dictionary(pa.int8(), pa.string()), nullable=False),
@@ -216,7 +227,7 @@ PHYSIOLOGY_FIELDS: tuple[str, ...] = (
     "thyroid_axis_mod", "receptor_sensitivity", "hormone_cost_gain",
     "hormones_active", "hormones_pending",
     "cell_danger_response", "homeostatic_collapse", "transcriptional_attenuation",
-    "survival_penalty",
+    "survival_penalty", "idle_turns", "elapsed_s",
 )
 
 
@@ -252,6 +263,8 @@ def _physiology_columns(state: SimulationState) -> dict:
         "homeostatic_collapse": f.homeostatic_collapse,
         "transcriptional_attenuation": f.transcriptional_attenuation,
         "survival_penalty": f.survival_penalty,
+        "idle_turns": f.idle_turns,
+        "elapsed_s": f.elapsed_s,
     }
 
 
@@ -379,6 +392,9 @@ def build_row(
         ],
         "combo_key": action.combo_key(),
         "combo_order": len(action.perturbations),
+        "turn_kind": action.turn_kind,
+        "turn_duration_s": action.turn_duration_s,
+        "cell_density": action.context.cell_density,
         "horizon_steps": action.horizon_steps,
         "n_samples": action.n_samples,
         "rng_seed": action.rng_seed,
@@ -439,6 +455,12 @@ def is_clean(row: dict) -> tuple[bool, str]:
     umbral de SNR la dejaria pasar. El criterio tiene que ser la PROCEDENCIA, no el
     valor.
     """
+    # Va ANTES que la regla de muestreo: un turno sin perturbacion transcripcional
+    # no muestrea nada, y etiquetarlo "muestreo_no_cientifico" ocultaria por que
+    # se rechaza. Sigue siendo un rechazo duro: nunca entra al dataset.
+    if row.get("turn_kind") == "rest" or (not row["residual_top"]
+                                          and row.get("atp_final") is not None):
+        return False, "turno_solo_fisiologia"
     if not row.get("admits_clean", False):
         prov = row.get("snr_provenance")
         if prov == "synthetic_smoke":

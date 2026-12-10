@@ -140,6 +140,9 @@ class CellContext(BaseModel):
     disease: str | None = Field(default=None, description="MONDO")
     organism: Literal["homo_sapiens", "mus_musculus"] = "homo_sapiens"
     baseline_id: str = Field(description="id del perfil de referencia en el atlas del servidor")
+    # Metadato del cultivo. Se registra en el estado y en el parquet SIN efecto en
+    # la dinamica: no hay constante de inhibicion por contacto calibrada todavia.
+    cell_density: float = Field(0.5, gt=0.0, le=1.0, description="confluencia, fraccion en (0, 1]")
 
 
 class PlayerAction(BaseModel):
@@ -153,8 +156,18 @@ class PlayerAction(BaseModel):
     # >= 32_768 desbordaba la columna int16 turns_used (error 500)
     turn: int = Field(ge=1, le=10_000)
     context: CellContext
-    # 1 = efecto simple; 2-3 = combinatorio (requisito para medir epistasis)
-    perturbations: list[Perturbation] = Field(min_length=1, max_length=3)
+    # "rest": turno de descanso, sin perturbaciones (lista vacia). Avanza la
+    # fisiologia y suma idle_turns. No se llama `mode` porque ese nombre queda
+    # para el origen del cliente (playtest), que es ortogonal: un probador
+    # tambien descansa.
+    turn_kind: Literal["action", "rest"] = "action"
+    # Segundos fisiologicos que dura el turno. Las tasas estan calibradas a 1 s;
+    # 1.0 reproduce main bit a bit. La cota superior es de computo (subpasos de
+    # 1 s), no fisica.
+    turn_duration_s: float = Field(1.0, gt=0.0, le=3600.0)
+    # 1 = efecto simple; 2-3 = combinatorio (requisito para medir epistasis).
+    # Vacia solo en turn_kind="rest".
+    perturbations: list[Perturbation] = Field(default_factory=list, max_length=3)
     horizon_steps: int = Field(12, ge=1, le=128, description="pasos proyectados por el forecaster")
     n_samples: int = Field(8, ge=4, le=32, description="muestras estocasticas, para SNR")
     rng_seed: int = Field(ge=0, lt=2**32)
@@ -162,6 +175,11 @@ class PlayerAction(BaseModel):
 
     @model_validator(mode="after")
     def _unique_targets(self):
+        if self.turn_kind == "rest" and self.perturbations:
+            raise ValueError("turn_kind=rest no admite perturbaciones")
+        if self.turn_kind == "action" and not self.perturbations:
+            raise ValueError("un turno de accion necesita al menos una perturbacion; "
+                             "para descansar usa turn_kind=rest")
         genes = [p.gene_symbol for p in self.perturbations]
         if len(genes) != len(set(genes)):
             raise ValueError("gen repetido en perturbations")
@@ -173,7 +191,13 @@ class PlayerAction(BaseModel):
         return self
 
     def combo_key(self) -> str:
-        """Clave canonica independiente del orden: base de dedup y de split sin fuga."""
+        """Clave canonica independiente del orden: base de dedup y de split sin fuga.
+
+        turn_duration_s entra SOLO si no es 1.0: con otra duracion la fisiologia
+        (y por tanto el residual atenuado) cambia, es otro experimento. Con 1.0 la
+        clave es la de siempre y ninguna fila historica cambia de split."""
+        if self.turn_kind == "rest":
+            return "rest" if self.turn_duration_s == 1.0 else f"rest@dt{self.turn_duration_s:g}"
         parts = []
         for p in self.perturbations:
             tag = f"{p.gene_symbol}:{p.mode.value}:{p.intensity:.2f}"
@@ -188,7 +212,8 @@ class PlayerAction(BaseModel):
                         f":{o.pulse_hz:.1f}:{o.duty_cycle:.2f}:{o.tissue_depth_mm:.2f}"
                         f":{o.mechano_shear_stress:.1f}:{o.luciferin_conc:.0f}")
             parts.append(tag)
-        return "+".join(sorted(parts))
+        key = "+".join(sorted(parts))
+        return key if self.turn_duration_s == 1.0 else f"{key}@dt{self.turn_duration_s:g}"
 
 
 # ------------------------------------------------------ 2. SimulationState
@@ -305,6 +330,9 @@ class PhysiologyReadout(BaseModel):
     synthesis_capacity: float = Field(0.0, ge=0, description="equivalentes de pool por turno")
     cytokine_gain: float = Field(1.0, ge=0)
     survival_penalty: float = Field(0.0, ge=0, le=1)
+    idle_turns: int = Field(0, ge=0, description="turnos de descanso consecutivos")
+    cell_density: float = Field(0.5, gt=0, le=1, description="metadato, sin efecto en la dinamica")
+    elapsed_s: float = Field(0.0, ge=0, description="tiempo fisiologico acumulado de la sesion")
 
 
 class SamplingReadout(BaseModel):
