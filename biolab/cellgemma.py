@@ -224,14 +224,18 @@ def load_decoder(dataset: str, model_id: str):
 def resolve_dataset(cell_line: str, parts: Sequence[tuple[str, str, float]]) -> tuple[str, str]:
     """(dataset, gen diana) para una jugada, o ContractUnsupported.
 
-    Hoy solo el camino validado: UN knockdown CRISPR sobre K562. Un combo de dos
-    perturbaciones no existe en el contrato oficial (el prompt admite una sola
-    perturbacion), asi que el calculo de epistasis del juego no se puede alimentar
-    con una sola llamada: eso es una decision de diseno aparte, no un fallback.
+    Hoy solo el camino validado por decision del propietario (2026-12-10): UN
+    knockdown CRISPRi sobre K562, decoder `k562`.
+
+    El combo SI esta en el contrato (la model card: cada perturbacion escrita
+    entera, una tras otra), pero su decoder es `norman`, que es CRISPRa
+    (activacion) y no knockdown, asi que habilitarlo es un PR aparte con su
+    propia decision cientifica. Ver TODO.md.
     """
     if len(parts) != 1:
         raise ContractUnsupported(
-            f"el contrato oficial describe UNA perturbacion por prompt y la jugada trae {len(parts)}"
+            f"la jugada trae {len(parts)} perturbaciones: el combo necesita el decoder `norman` (CRISPRa), "
+            "no el de knockdown. Ver TODO.md, 'Epistasis con el contrato oficial'"
         )
     action, target, _dose = parts[0]
     if action not in KNOCKDOWN_ACTIONS:

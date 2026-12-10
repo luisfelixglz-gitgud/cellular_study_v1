@@ -82,7 +82,7 @@ def test_rasgos_del_decoder_llevan_direccion_rango_y_longitudes():
 # ------------------------------------------------- eleccion de dataset
 def test_solo_knockdown_simple_en_k562():
     assert cg.resolve_dataset("K562", [("crispr_ko", "MYC", 10.0)]) == ("k562", "MYC")
-    with pytest.raises(cg.ContractUnsupported, match="UNA perturbacion"):
+    with pytest.raises(cg.ContractUnsupported, match="decoder `norman`"):
         cg.resolve_dataset("K562", [("crispr_ko", "MYC", 1.0), ("perturbation", "TP53", 1.0)])
     with pytest.raises(cg.ContractUnsupported, match="sin decoder"):
         cg.resolve_dataset("HEK293T", [("crispr_ko", "MYC", 1.0)])

@@ -35,6 +35,42 @@ Protocolo y criterios Go/No-Go en `RISK_ASSESSMENT_AND_MITIGATION.md`.
       cambia salidas: sube `DATASET_VERSION`).
 - [ ] **MEDIA** Umbral del 60 % del criterio Go/No-Go 1: provisional, sin fuente.
 
+## Epistasis con el contrato oficial — PR posterior
+
+Decidido por el propietario (2026-12-10): el primer lote limpio usa perturbacion
+simple en K562 (opcion 1); la epistasis sigue siendo un eje importante del
+simulador y se habilita en un PR aparte, una vez validado el lote individual.
+
+Verificado en la model card oficial (leida 2026-12-10):
+
+- [ ] **ALTA** El formato combinatorio SI esta documentado: "Combinatorial
+      perturbations: Write each perturbation in full, one after another, in the
+      same format you'd use for it alone" (dos entradas `Gene knockdown:`
+      seguidas, cada una con su frase de `kg_sentences.json`). No hace falta
+      inventar nada: `cellgemma.resolve_dataset` solo tiene que admitirlo.
+- [ ] **ALTA** El decoder de los combos es `norman`, NO `k562`. Norman
+      Combinatorial CRISPRa es Perturb-seq de activacion (CRISPRa) en K562 con
+      pares de genes; `k562` es el decoder de CRISPRi (knockdown) de
+      Nadig/Replogle. Mezclarlos cruza activacion con silenciamiento.
+      Benchmark Norman (Pearson delta): 0.74 +/- 0.02 con los dos genes vistos,
+      0.55 +/- 0.03 con los dos sin ver, frente a 0.53 / 0.48 de la linea base.
+- [ ] **ALTA** El modo `SILENCE_FULL` del juego no es lo mismo que CRISPRa. Para
+      usar el decoder `norman` hay que decidir si el combo del juego se modela
+      como activacion (y entonces `AMPLIFY` es el modo que le corresponde) o
+      quedarse en CRISPRi sin decoder combinatorio validado.
+- [ ] **ALTA** NO verificado: que el prior del combo sea la suma de los dos
+      `mean_delta`. La documentacion describe `mean_delta_global.json` como UN
+      vector por dataset, no una suma por perturbacion. Hay que leerlo del repo
+      del modelo antes de construir nada encima.
+- [ ] **MEDIA** Riesgo del residual: si el prior del dataset ya absorbe parte de
+      la respuesta compartida, el residual del juego mide la desviacion del
+      modelo respecto a su propio prior, no epistasis biologica. El eje necesita
+      su propia definicion antes de ser una columna del Parquet.
+- [ ] **MEDIA** Preprocesado de `Source:`: la model card exige pseudobulk,
+      subconjunto de genes codificantes, normalizacion por tamano de libreria y
+      log1p. `shared_data/basal_profiles.json` (29 genes) no cumple nada de eso:
+      los controles tienen que venir de `controls_sample.json`.
+
 ## Analisis
 
 - [ ] **ALTA** `biolab/analytics.py` + `tests/test_analytics.py` (PR aparte):

@@ -60,6 +60,16 @@ Después: primera carga (R0) con `uv run python scripts/gpu_first_load.py`, y lu
 cuatro linajes, enviado con `filter_clean=false`. Reportar `snr_median` (mediana e IQR) y la tasa del criterio 1
 antes de escalar.
 
+## 3b. Epistasis: riesgo del residual (no verificado)
+
+El eje de epistasis del juego calcula `combo − (A + B)`. Con el contrato oficial, lo que el modelo predice ya es un
+**residual respecto a `mean_delta_global`**, el desplazamiento medio del dataset. Si ese prior absorbe parte de la
+respuesta compartida, `combo − (A + B)` mide la desviación del modelo respecto a su propio prior, no una interacción
+biológica. **No está verificado** que el prior de un combo sea la suma de los dos `mean_delta`: la documentación
+describe `mean_delta_global.json` como un vector único por dataset. Hay que leer el fichero antes de construir nada
+encima. Además el decoder de combos es `norman` (CRISPRa, activación), no `k562` (CRISPRi, knockdown): mezclarlos
+cruza activación con silenciamiento. Detalle y tareas en `TODO.md`.
+
 ## 4. Diseño de la calibración NF4 frente a bf16 (pendiente de implementar)
 
 Objetivo: decidir si NF4, la única precisión que cabe entera en la RTX 5070, es aceptable para generar filas
