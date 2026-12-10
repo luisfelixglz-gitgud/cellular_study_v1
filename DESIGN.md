@@ -682,3 +682,38 @@ mutacion, 170 en verde.
   `downregulated_deg`, `timesfm_projection`) y **sin** las columnas de procedencia v2
 
 Sin dependencias nuevas: `requirements.txt` sin torch sigue bastando para los 170.
+
+---
+
+# v2.2.0 — memoria fisiologica entre turnos
+
+Hasta v2.1.0, `/commit_solution_v2` llamaba a `resolve_turn_v2(action)` sin
+estado: cada fila partia de ATP = 1, toxina = 0 y sin dosis previas. La toxina no
+acumulaba entre turnos y una hormona con `delay_turns >= 1` se quedaba siempre en
+`hormones_pending`, porque la dosis no sobrevivia al turno en que se aplico.
+
+Ahora el servidor guarda el `HomeostasisState` de salida de cada turno en
+`HOMEOSTASIS_STORE` (`game_backend/session_state.py`), con clave
+`(session_id, turn)`. El turno t parte del estado guardado para t-1.
+
+| caso | comportamiento |
+|---|---|
+| turno 1 | celula fresca, sin aviso |
+| turno t con t-1 guardado | parte del estado de t-1; `homeostasis_carried=True` |
+| reintento del turno t | parte otra vez de t-1: misma fila, la fisiologia no se aplica dos veces |
+| falta t-1 (reinicio, turno saltado, sesion expulsada) | celula fresca + `homeostasis_warning` en la respuesta y en `warnings` |
+
+El estado se guarda en cuanto el turno se resuelve, antes del filtro de
+limpieza: la celula vivio el turno aunque la fila no entre al dataset.
+
+`resolve_turn_v2_with_state` devuelve tambien el estado de salida del combo, asi
+que el servidor no resuelve el turno dos veces (lo que haria
+`homeostasis_state_after`). `resolve_turn_v2` conserva su firma.
+
+Limites declarados: el almacen es en memoria y por proceso. Se pierde al
+reiniciar, y con `uvicorn --workers N` cada worker tiene el suyo. Para eso hace
+falta un backend compartido (Redis, SQLite) detras de la misma interfaz
+(`start_state`, `save`). Acotado a 10.000 sesiones (LRU) y 4 turnos por sesion.
+
+Tests: `tests/test_session_state.py` (7 de unidad, 4 por HTTP). Con el servidor
+sin encadenar, fallan los dos que miran ATP/toxina y la hormona con retardo.

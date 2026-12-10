@@ -192,7 +192,7 @@ def test_el_503_propaga_el_motivo_verbatim(client, monkeypatch, tmp_path):
     def explota(*a, **kw):
         raise InferenceUnavailable(motivo)
 
-    monkeypatch.setattr(av, "resolve_turn_v2", explota)
+    monkeypatch.setattr(av, "resolve_turn_v2_with_state", explota)
     r = client.post("/commit_solution_v2", json=_payload())
     assert r.status_code == 503
     assert r.json()["detail"] == motivo

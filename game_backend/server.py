@@ -41,6 +41,7 @@ from biolab.config import load_settings
 from biolab.contracts import PlayerAction as PlayerActionV2
 from biolab.dataset import SOLUTION_SCHEMA, build_row, write_solutions
 from biolab.inference import InferenceUnavailable
+from game_backend.session_state import SessionStateStore
 
 # ---------------------------------------------------------------------------
 # Paths & Constants
@@ -50,6 +51,10 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SHARED_DATA_DIR = BASE_DIR / "shared_data"
 BASAL_PROFILES_PATH = SHARED_DATA_DIR / "basal_profiles.json"
 PLAYER_DATASETS_PATH = SHARED_DATA_DIR / "player_datasets.parquet"
+
+# Estado homeostatico por sesion para /commit_solution_v2. En memoria y por
+# proceso: con varios workers hace falta un backend compartido (ver session_state).
+HOMEOSTASIS_STORE = SessionStateStore()
 
 STRING_API_URL = "https://string-db.org/api/json/network"
 DEFAULT_DEG_THRESHOLD = 0.5
@@ -265,6 +270,10 @@ class CommitSolutionV2Response(BaseModel):
     boss_reason: str
     homeostatic_collapse: Optional[bool] = None
     cell_danger_response: Optional[bool] = None
+    # memoria fisiologica entre turnos: True si el turno partio del estado que
+    # dejo el turno anterior de la misma sesion
+    homeostasis_carried: bool = False
+    homeostasis_warning: Optional[str] = None
 
 
 class QuantizedCellGemmaEngine:
@@ -639,17 +648,29 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
     contaminaria el dataset con ruido de nuestras propias formulas marcado como
     dato valido.
     """
-    from game_backend.adapter_v2 import resolve_turn_v2
+    from game_backend.adapter_v2 import resolve_turn_v2_with_state
 
     settings = load_settings()
+    session_key = str(request.action.session_id)
+    turn = request.action.turn
+    start, carry_warning = HOMEOSTASIS_STORE.start_state(session_key, turn)
     try:
-        state, encounter = resolve_turn_v2(request.action)
+        state, encounter, state_out = resolve_turn_v2_with_state(
+            request.action, state=start
+        )
     except InferenceUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:                      # modos excluyentes, backend desconocido
         raise HTTPException(
             status_code=503, detail=f"configuracion de inferencia invalida: {exc}"
         ) from exc
+
+    # Se guarda en cuanto el turno se resuelve, antes de escribir la fila: la
+    # celula vivio el turno aunque la fila no pase el filtro de limpieza.
+    if state_out is not None:
+        HOMEOSTASIS_STORE.save(session_key, turn, state_out)
+    if carry_warning is not None:
+        state = state.model_copy(update={"warnings": [*state.warnings, carry_warning]})
 
     row = build_row(
         request.action, state, encounter,
@@ -683,6 +704,8 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         boss_reason=encounter.reason,
         homeostatic_collapse=physiology.homeostatic_collapse if physiology else None,
         cell_danger_response=physiology.cell_danger_response if physiology else None,
+        homeostasis_carried=start is not None,
+        homeostasis_warning=carry_warning,
     )
 
 
