@@ -29,11 +29,14 @@ jobs:
       - run: uv run --no-sync ruff format --check --diff .
 
   pytest:
-    runs-on: ubuntu-latest
+    # windows-latest: el usuario corre en Windows nativo; zoneinfo sin base IANA
+    # y multiprocessing sin fork solo se ven ahi.
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.12", "3.13"]
     env:
       SYNTHETIC_SMOKE_TEST: "1"
@@ -44,7 +47,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2 # no existe el tag de major v10
         with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
       - run: uv sync --locked --python ${{ matrix.python-version }}
-      # testpaths en pyproject.toml incluye tests/ y game_backend/ (170 tests).
+      # testpaths en pyproject.toml incluye tests/ y game_backend/.
       - run: uv run --no-sync pytest -q
       # El modo cientifico no se prueba en CI: no hay GPU. Lo que SI se prueba es
       # que pedirlo sin dependencias falle ruidoso en vez de caer al surrogate.
