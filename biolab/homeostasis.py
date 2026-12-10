@@ -29,6 +29,7 @@ discretos (el juego es por turnos, no hay integracion sub-turno).
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
@@ -85,6 +86,7 @@ ATP_COLLAPSE = 0.20
 TOXIC_COLLAPSE = 0.90
 
 
+
 # --------------------------------------------------------------- hormonas
 @dataclass(frozen=True)
 class HormoneSpec:
@@ -117,9 +119,19 @@ HORMONES: Mapping[str, HormoneSpec] = {
 @dataclass(frozen=True)
 class HormoneDose:
     hormone: str
-    level: float                 # [0,1]
+    level: float                 # (0,1]
     applied_turn: int
     delay_turns: int
+
+    def __post_init__(self):
+        # La API ya acota estos valores; esto protege a quien llama al motor
+        # directamente (scripts, tests). Medido: nivel NaN dejaba el ATP en 0 sin
+        # avisar, nivel 50 daba ganancia 18.5 y un retardo negativo hacia actuar
+        # la dosis antes de aplicarla.
+        if not (math.isfinite(self.level) and 0.0 < self.level <= 1.0):
+            raise ValueError(f"nivel de dosis fuera de (0, 1]: {self.level}")
+        if self.delay_turns < 0:
+            raise ValueError(f"retardo negativo: {self.delay_turns}")
 
     @property
     def fire_turn(self) -> int:
@@ -233,6 +245,12 @@ class HomeostasisResult:
 
 
 # ------------------------------------------------------------------ motor
+def _require_finite(**values: float) -> None:
+    bad = {k: v for k, v in values.items() if not math.isfinite(float(v))}
+    if bad:
+        raise ValueError(f"entradas no finitas en homeostasis.step: {bad}")
+
+
 class CellularHomeostasisEngine:
     """Tres stocks acoplados, avanzados un turno a la vez.
 
@@ -298,8 +316,6 @@ class CellularHomeostasisEngine:
         decae exponencialmente despues. El retardo es lo que genera oscilacion:
         un eje que corrige con k turnos de desfase sobrepasa el objetivo.
         """
-        gain_atp = gain_cost = sens = 1.0
-        anti = 0.0
         active: list[str] = []
         pending: list[str] = []
         occupancy: dict[str, float] = {h: 0.0 for h in HORMONES}
@@ -317,15 +333,42 @@ class CellularHomeostasisEngine:
             active.append(d.hormone)
             # varias dosis del mismo eje se acumulan en ocupacion, acotadas a 1
             occupancy[d.hormone] = min(1.0, occupancy[d.hormone] + w)
-            # interpolacion lineal entre neutro (1.0) y el efecto pleno, pesada
-            # por w: una dosis a nivel 0.5 hace la mitad del efecto, no el efecto
-            # completo con probabilidad 0.5
-            gain_atp *= 1.0 + w * (spec.atp_synth_gain - 1.0)
-            gain_cost *= 1.0 + w * (spec.cost_gain - 1.0)
-            sens *= 1.0 + w * (spec.receptor_sensitivity - 1.0)
-            anti = max(anti, w * spec.antiinflammatory)
+        # Los efectos salen de la ocupacion YA ACOTADA, una vez por eje. Antes se
+        # multiplicaban dosis a dosis: 8 dosis de insulina daban ganancia 11 y
+        # 20 dosis, 404, aunque la ocupacion marcara 1. Interpolacion lineal entre
+        # neutro (1.0) y el efecto pleno: una ocupacion de 0.5 hace la mitad del
+        # efecto. Con una sola dosis el resultado es identico al anterior.
+        gain_atp = gain_cost = sens = 1.0
+        anti = 0.0
+        for name, spec in HORMONES.items():
+            occ = occupancy[name]
+            if occ <= 0.0:
+                continue
+            gain_atp *= 1.0 + occ * (spec.atp_synth_gain - 1.0)
+            gain_cost *= 1.0 + occ * (spec.cost_gain - 1.0)
+            sens *= 1.0 + occ * (spec.receptor_sensitivity - 1.0)
+            anti = max(anti, occ * spec.antiinflammatory)
         return HormoneModifier(gain_atp, gain_cost, sens, float(np.clip(anti, 0.0, 1.0)),
-                               tuple(active), tuple(pending), occupancy)
+                               tuple(dict.fromkeys(active)), tuple(dict.fromkeys(pending)),
+                               occupancy)
+
+    @staticmethod
+    def prune_doses(doses: Sequence[HormoneDose], turn: int) -> tuple[HormoneDose, ...]:
+        """Quita las dosis YA DISPARADAS cuyo peso ha caido por debajo del umbral
+        de actividad. Una dosis pendiente tiene peso 0 hasta dispararse, asi que
+        podar por peso sin mirar fire_turn borraria un T3 con retardo 12."""
+        keep = []
+        for d in doses:
+            spec = HORMONES.get(d.hormone)
+            if spec is None:
+                continue
+            if turn < d.fire_turn:
+                keep.append(d)
+                continue
+            w = d.level * math.exp(-(turn - d.fire_turn) / max(spec.decay_turns, 1e-9))
+            if w >= 1e-3:
+                keep.append(d)
+        return tuple(keep)
 
     # -- atenuacion transcripcional
     @staticmethod
@@ -360,8 +403,10 @@ class CellularHomeostasisEngine:
         # producto caia a 1e-4 y el vector quedaba practicamente borrado -> residual
         # degenerado y la cascada de escala robusta devolviendo z=0 para todo. Una
         # celula colapsada sigue transcribiendo algo.
-        return float(max(atp_factor * toxic_factor * strain_factor, ATTENUATION_FLOOR)
-                     * receptor_sensitivity)
+        # El suelo va DESPUES de la sensibilidad del receptor: aplicado antes, el
+        # cortisol (0.80) bajaba el factor a 0.017 y, con dosis apiladas, a 0.0002.
+        return float(max(atp_factor * toxic_factor * strain_factor * receptor_sensitivity,
+                         ATTENUATION_FLOOR))
 
     # -- un turno
     def step(
@@ -377,7 +422,19 @@ class CellularHomeostasisEngine:
     ) -> HomeostasisResult:
         """Avanza un turno. `residual_magnitude` es sum|delta| de la respuesta
         transcripcional ANTES de atenuar: es el trabajo que la celula intenta
-        hacer, y lo que intenta es lo que cuesta."""
+        hacer, y lo que intenta es lo que cuesta.
+
+        Cualquier entrada no finita lanza ValueError: un NaN que entra aqui sale
+        como ATP 0 o como atenuacion NaN, en silencio.
+        """
+        new_doses = tuple(new_doses)
+        _require_finite(
+            atp_stock=state.atp_stock, toxic_load=state.toxic_load,
+            residual_magnitude=residual_magnitude, charge_transfer_pc=charge_transfer_pc,
+            phototoxicity=phototoxicity, chemical_burden=chemical_burden,
+            boss_damage=boss_damage,
+        )
+
         turn = state.turn + 1
         st = state
         for d in new_doses:
@@ -503,7 +560,8 @@ class CellularHomeostasisEngine:
             state_in=state,
             state_out=HomeostasisState(
                 turn=turn, atp_stock=atp_out, toxic_load=toxic_out,
-                cell_danger_response=cdr, homeostatic_collapse=collapse, doses=st.doses,
+                cell_danger_response=cdr, homeostatic_collapse=collapse,
+                doses=self.prune_doses(st.doses, turn),
             ),
             cost=cost,
             atp_synthesized=synth,

@@ -27,7 +27,11 @@ from .boss import BossEncounter
 from .config import load_settings
 from .contracts import PlayerAction, SimulationState
 
-DATASET_VERSION = "2.0.0"
+# 2.1.0: los valores fisiologicos y opticos cambian respecto a 2.0.0 (balance
+# cerrado de ATP/toxina, ChR2 exacto, suelo de atenuacion tras la sensibilidad,
+# ganancias hormonales acotadas, fototoxicidad del combo por union). El esquema
+# de columnas es el mismo; las filas de versiones distintas no se mezclan.
+DATASET_VERSION = "2.1.0"
 SPLITS = (("train", 0.80), ("val", 0.10), ("test", 0.10))
 
 # ------------------------------------------------------------------ schema

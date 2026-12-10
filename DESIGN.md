@@ -763,3 +763,26 @@ SciPy). Coste por llamada igual que antes (~7 ms por segundo simulado).
 | 2. ChR2 sin NaN/inf ni divergencia hasta 300 mW/mm^2 (probado hasta 1.000) | `test_chr2_estable_sin_nan_ni_inf`, `test_el_propagador_conserva_la_probabilidad`, `test_convergencia_en_dt_a_300_mw` |
 | 3. el estado se acumula entre turnos de la misma sesion | `test_el_estado_acumula_durante_toda_la_sesion` |
 | 4. sesiones aisladas | `test_dos_sesiones_no_se_interfieren` |
+
+---
+
+# v2.4.0 (PR A) — ajustes del motor y validacion de entrada
+
+`DATASET_VERSION` pasa a 2.1.0: cambian los valores, no las columnas. Las filas
+2.0.0 no se mezclan con las nuevas.
+
+| Fallo | Antes | Ahora |
+|---|---|---|
+| A1. Suelo de atenuacion | `max(producto, 0.02) * sensibilidad`: con cortisol bajaba a 0.017, y con 20 dosis apiladas a 0.00023 | `max(producto * sensibilidad, 0.02)`. Con sensibilidad 1 no cambia ningun valor |
+| A2. Dosis repetidas | ganancias multiplicadas dosis a dosis: 8 dosis de insulina = 11x, 20 dosis = 404x | ganancias desde la ocupacion de cada eje, ya acotada a 1. Una dosis da exactamente lo mismo que antes; dos medias dosis, lo mismo que una plena |
+| A2. Dosis acumuladas | `state.doses` crecia sin limite (500 tras 500 turnos) | se podan las ya disparadas con peso < 1e-3; las pendientes se conservan |
+| A3. Fototoxicidad del combo | maximo de los brazos | union `1 - prod(1 - p_i)`, con cada p recortado a [0, 1] y rechazo de no finitos |
+| Entradas no finitas | NaN en el motor salia como ATP 0 o atenuacion NaN, sin aviso | `step()` y `HormoneDose` lanzan `ValueError` |
+
+Validacion de la API (decision 7): `1 <= turn <= 10_000` (turn=0 rompia la
+continuidad sin avisar; turn >= 32_768 desbordaba `turns_used` int16 con un
+500), una dosis por hormona y turno, `player_id` de 1 a 128 caracteres y
+`client_version` de 1 a 64.
+
+Regresiones de las pruebas de estres en `tests/test_engine_fixes.py` (s1, s2,
+s3). Las de SQLite (s4, s5) van con el PR C.
