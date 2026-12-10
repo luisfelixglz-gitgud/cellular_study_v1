@@ -11,7 +11,7 @@ from biolab.contracts import (
     CellContext, OpticalParams, PerturbMode, Perturbation, PlayerAction,
 )
 from biolab.photobiology import (
-    DT, OPSINS, V_REST, action_spectrum, bioluminescent_emission,
+    DT, OPSINS, action_spectrum, bioluminescent_emission,
     effective_irradiance, mu_effective, photon_flux, simulate_chr2,
     solve_photobiology,
 )

@@ -27,13 +27,13 @@ from biolab.boss import (
     BossEncounter, robust_z, score_epistasis, score_instability, trigger_boss_encounter,
 )
 from biolab.contracts import (
-    Forecast, GeneResidual, OPTICAL_MODES, OpticalParams, OpticsReadout, PerturbMode,
+    Forecast, GeneResidual, OPTICAL_MODES, OpticsReadout, PerturbMode,
     PhysiologyReadout, PlayerAction as PlayerActionV2, Perturbation, Provenance,
     SamplingReadout, SimulationState, SYSTEMIC_MODES,
 )
-from biolab.config import Settings, load_settings
+from biolab.config import Settings
 from biolab.inference import (
-    InferenceUnavailable, ReplicateSampler, get_sampler, replicate_snr,
+    ReplicateSampler, get_sampler, replicate_snr,
 )
 from biolab.homeostasis import (
     CYTOKINE_GENES, CellularHomeostasisEngine, HORMONES, HomeostasisResult,

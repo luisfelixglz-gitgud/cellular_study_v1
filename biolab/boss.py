@@ -52,7 +52,7 @@ from typing import Literal, Sequence
 
 import numpy as np
 
-from .contracts import Forecast, GeneResidual, SimulationState
+from .contracts import Forecast, GeneResidual
 
 # ---- umbrales (calibrar con el nulo empirico del atlas, no a ojo) ----
 Z_CRIT = 3.5            # z robusto minimo para llamar a un gen epistatico

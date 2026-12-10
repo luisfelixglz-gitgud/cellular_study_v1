@@ -6,16 +6,12 @@ esto. Lo que si se prueba es que pedirlo sin dependencias FALLE RUIDOSO en vez d
 caer al surrogate, que es la unica propiedad que protege el dataset.
 """
 import importlib
-import os
 import re
-from pathlib import Path
 
 import numpy as np
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import biolab.config as config_mod
 from biolab.config import REPO_ROOT, Settings, load_settings
 from biolab.dataset import SAMPLING_FIELDS, SOLUTION_SCHEMA, build_row, is_clean, write_solutions
 from biolab.inference import (
