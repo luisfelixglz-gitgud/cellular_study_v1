@@ -18,8 +18,9 @@ Uso:
 from __future__ import annotations
 
 import hashlib
+import math
 from functools import lru_cache
-from typing import Dict, List, Mapping, Tuple
+from typing import Dict, Iterable, List, Mapping, Tuple
 
 import numpy as np
 
@@ -174,6 +175,26 @@ def _legacy_parts(action: PlayerActionV2) -> Tuple[List[Tuple[str, str, float]],
     return parts, readouts
 
 
+def combine_phototoxicity(indices: Iterable[float]) -> float:
+    """Fototoxicidad del combo como union probabilistica, 1 - prod(1 - p_i).
+
+    Antes era el MAXIMO de los brazos, mientras la carga ionica del combo era la
+    SUMA: con dos brazos opticos el combo recibia menos ROS que la suma de los
+    simples y eso fabricaba epistasis negativa. La union nunca baja del maximo,
+    se parece a la suma con dosis pequenas y no sale de [0, 1]; la suma con tope
+    ya saturaba con dos brazos tipicos (0.62 + 0.62 -> 1.0).
+    Cada p se recorta a [0, 1] y un valor no finito lanza ValueError: con NaN el
+    maximo daba un resultado distinto segun el orden de los brazos.
+    """
+    survive = 1.0
+    for p in indices:
+        p = float(p)
+        if not math.isfinite(p):
+            raise ValueError(f"indice de fototoxicidad no finito: {p}")
+        survive *= 1.0 - min(1.0, max(0.0, p))
+    return 1.0 - survive
+
+
 def photo_stress_gain(readouts: Dict[str, PhotobiologyReadout]) -> float:
     """Ganancia de estres por fototoxicidad, aplicada por IGUAL al efecto simple
     y al combo. Si se aplicara solo al combo, inventaria epistasis donde no la
@@ -316,7 +337,7 @@ def residuals_from_legacy(
             engine, state0,
             combo_mean if combo_mean is not None else single_sets[0].mean(),
             charge=float(sum(abs(r.response.charge_transfer_pc) for r in readouts.values())),
-            phototox=max((r.response.phototoxicity_index for r in readouts.values()), default=0.0),
+            phototox=combine_phototoxicity(r.response.phototoxicity_index for r in readouts.values()),
             chem=_chemical_burden(action),
             doses=doses,
         )

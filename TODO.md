@@ -7,17 +7,22 @@ fase · **MEDIA** mejora sin bloqueo. Detalle de diseno en `DESIGN.md`.
 
 Plan revisable: https://claude.ai/artifact/WVgrYQzh1Ytj3XVEPEp62L
 
-- [ ] **ALTA · PR A** Ajustes del motor: suelo de atenuacion tras
+- [x] **ALTA · PR A** Ajustes del motor: suelo de atenuacion tras
       `receptor_sensitivity`, ganancias hormonales desde `occupancy` acotada y
-      poda de dosis, fototoxicidad del combo por union `1 - prod(1 - p_i)`.
-      Sube `DATASET_VERSION` (y anade `client_origin`, ver abajo).
+      poda de dosis, fototoxicidad del combo por union `1 - prod(1 - p_i)`,
+      valores finitos en `step()`, validacion de `turn`, dosis y cadenas.
+      `DATASET_VERSION` 2.1.0.
+- [ ] **ALTA · PR A'** Contexto del turno: `turn_duration_s`, `cell_density`,
+      `idle_turns`. Propuesta pendiente de aprobar antes de escribir codigo.
 - [ ] **MEDIA · PR B** `ruff format` + reglas I/UP/B (134 avisos). B905 a mano,
       UP042 ignorado (protege `combo_key()`). Mergear sin otras ramas abiertas.
-- [ ] **ALTA · PR C** Estado de sesion en SQLite (WAL, TTL) detras de
-      `StateBackend`, con clave `SessionKey(origin, principal, session_id)`
-      desde el inicio.
+- [ ] **ALTA · PR C** Estado de sesion en SQLite (WAL, `busy_timeout` 5 s,
+      TTL 24 h validado al arrancar) detras de `StateBackend`; 409 al reenviar
+      un turno ya superado; `mode="playtest"` / `X-Client-Mode: playtest`
+      persiste en SQLite y marca `is_clean=False`,
+      `reject_reason="external_playtest"`. Regresiones s4 y s5.
 - [ ] **MEDIA** `atp_deficit`, `toxic_overflow` y `cost_demanded` como columnas
-      del Parquet (en la misma subida de version que PR A si es posible).
+      del Parquet (exige otra subida de `DATASET_VERSION`).
 
 ## Fase siguiente: playtest con usuarios externos (NO implementar todavia)
 

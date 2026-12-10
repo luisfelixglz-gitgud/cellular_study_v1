@@ -148,21 +148,28 @@ class PlayerAction(BaseModel):
     schema_version: Literal["1.0.0", "1.1.0"] = SCHEMA_VERSION
     action_id: UUID = Field(default_factory=uuid4)
     session_id: UUID
-    player_id: str = Field(description="seudonimo estable; nunca PII")
-    turn: int = Field(ge=0)
+    player_id: str = Field(min_length=1, max_length=128, description="seudonimo estable; nunca PII")
+    # 1..10_000: turn=0 rompia la continuidad del estado sin avisar y un turno
+    # >= 32_768 desbordaba la columna int16 turns_used (error 500)
+    turn: int = Field(ge=1, le=10_000)
     context: CellContext
     # 1 = efecto simple; 2-3 = combinatorio (requisito para medir epistasis)
     perturbations: list[Perturbation] = Field(min_length=1, max_length=3)
     horizon_steps: int = Field(12, ge=1, le=128, description="pasos proyectados por el forecaster")
     n_samples: int = Field(8, ge=4, le=32, description="muestras estocasticas, para SNR")
     rng_seed: int = Field(ge=0, lt=2**32)
-    client_version: str
+    client_version: str = Field(min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def _unique_targets(self):
         genes = [p.gene_symbol for p in self.perturbations]
         if len(genes) != len(set(genes)):
             raise ValueError("gen repetido en perturbations")
+        # una dosis por hormona y turno: con genes inventados se podian apilar
+        # tres dosis de cortisol en el mismo turno
+        hormones = [p.endocrine.hormone for p in self.perturbations if p.endocrine is not None]
+        if len(hormones) != len(set(hormones)):
+            raise ValueError("hormona repetida en el mismo turno: una dosis por hormona y turno")
         return self
 
     def combo_key(self) -> str:
