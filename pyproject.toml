@@ -23,10 +23,19 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
 ]
+# biolab/analytics.py. Fuera del runtime del servidor: la imagen Docker usa
+# --no-default-groups y no lo instala.
+analytics = [
+    "pandas>=2.2",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+]
 
 [tool.uv]
 # El repo no se distribuye como paquete: uv solo gestiona el entorno.
 package = false
+# `uv sync` instala dev y analytics por defecto (tests en CI y en local).
+default-groups = ["dev", "analytics"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "game_backend"]
