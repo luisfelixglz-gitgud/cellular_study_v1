@@ -174,7 +174,10 @@ def test_s5_hilos_y_procesos_no_pierden_escrituras(db):
     SqliteStateStore(db)
     errors: list[int] = []
     threads = [threading.Thread(target=lambda k=k: errors.append(_writer(str(db), f"h{k}"))) for k in range(8)]
-    with mp.get_context("fork").Pool(2) as pool:
+    # spawn en todas las plataformas: fork no existe en Windows y, con hilos vivos,
+    # Python >=3.12 lo marca como propenso a deadlock. _writer es de nivel de modulo
+    # (picklable), asi que los hijos reimportan este modulo y escriben de verdad.
+    with mp.get_context("spawn").Pool(2) as pool:
         res = pool.starmap_async(_writer, [(str(db), f"p{k}") for k in range(2)])
         for t in threads:
             t.start()
