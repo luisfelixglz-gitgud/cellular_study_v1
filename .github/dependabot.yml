@@ -14,6 +14,19 @@ updates:
     directory: /
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
+    # La pila GPU (requirements-gpu.txt) se gestiona a mano: sus versiones
+    # dependen del indice CUDA (cu128 solo llega a torch 2.11) y de la GPU, y
+    # Dependabot proponia minimos que no existen en ese indice (PRs #4-#8).
+    # exclude-paths evita que lea el fichero; ignore cubre el caso de que alguna
+    # de estas acabe en pyproject.toml por otra via. Las del uv.lock siguen activas.
+    exclude-paths:
+      - "requirements-gpu.txt"
+    ignore:
+      - dependency-name: "torch"
+      - dependency-name: "transformers"
+      - dependency-name: "accelerate"
+      - dependency-name: "bitsandbytes"
+      - dependency-name: "safetensors"
     groups:
       python-minor-patch:
         update-types: [minor, patch]

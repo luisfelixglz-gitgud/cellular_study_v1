@@ -13,8 +13,9 @@ Estado base: `main` con el PR #14 mergeado. La versión del dataset y el número
 
 | ID | Riesgo | Impacto | Causa raíz (verificada en el repo salvo indicación) | Mitigación obligatoria |
 |---|---|---|---|---|
-| **R0** | **El modelo y el prompt no están validados** | Crítico | `CellGemmaSampler` está implementado pero nunca se ha ejecutado (`biolab/inference.py`, docstring "SIN VERIFICAR"). El id `google/cellgemma-e4b` no está comprobado contra el Hub, y el prompt (`cell_line: … deltas:`) es un formato propio, no el del entrenamiento del modelo. Un formato ajeno da texto que `_parse` rechaza (`InferenceUnavailable`) o, peor, números sin significado biológico. | Antes del piloto: confirmar en el Hub que el id existe, aceptar su licencia y leer la *model card* para el formato de prompt. Corrida de humo con `n_samples=2` sobre una sola combinación. Si el formato no coincide, se para y se abre un PR que adapte `build_prompt` a la *model card*; no se ajusta el parseo para "que pase". |
-| **R1** | **Degradación de señal por cuantización NF4** | Alto | `CELLGEMMA_LOAD_4BIT=1` por defecto. La cuantización puede reducir la varianza entre réplicas o desplazar las predicciones. Magnitud desconocida para este modelo [sin medir]. | Medirlo, no suponerlo: el mismo lote piloto en NF4 y en `bfloat16` (si cabe en VRAM; el cargador exige ≥ 6 GiB libres), y comparar `snr_median` por `combo_key` con Wilcoxon pareado. La descarga a CPU (*offloading*) no está implementada hoy: sería un PR aparte. |
+| **R0** | **El modelo y el prompt no están validados** | Crítico | `CellGemmaSampler` está implementado pero nunca se ha ejecutado (`biolab/inference.py`, docstring "SIN VERIFICAR"). El id `google/cellgemma-e4b` **sí existe y es accesible** (medido 2026-12-10 en la RTX 5070: `hf download` de `config.json` OK, snapshot `6212145e`, con torch 2.11.0+cu128, transformers 5.27.0, bitsandbytes 0.50.2). Siguen sin verificar la carga completa y el prompt: `cell_line: … deltas:` es un formato propio, no el del entrenamiento del modelo. Un formato ajeno da texto que `_parse` rechaza (`InferenceUnavailable`) o, peor, números sin significado biológico. | Antes del piloto: leer la *model card* para el formato de prompt. Primera carga con `scripts/gpu_first_load.py` (Hub, versión de transformers, NF4, M=5 a T=0.7 sobre una combinación). Si el formato no coincide, se para y se abre un PR que adapte `build_prompt` a la *model card*; no se ajusta el parseo para "que pase". |
+| **R0b** | **Contrato del modelo distinto del nuestro (confirmado)** | Crítico, bloqueante | Medido el 2026-12-10 en la RTX 5070: con nuestro prompt el modelo devuelve una lista `+GEN`/`-GEN` (ribosomales y mitocondriales, con repeticiones), no 29 números; `_parse` la rechaza. La [guía de inferencia](https://gemma.ai/models/cellgemma/inference/) y la [model card](https://gemma.ai/models/cellgemma/model-card/) definen otro contrato. **Entrada:** preámbulo fijo, frase de `kg_sentences.json` para knockdowns, `Source:` con los 1000 genes más expresados del control, `Mean Global prediction:` y `Target:`, envuelto en `<bos><|turn>user … <turn|><|turn>model`. **Salida:** lista ordenada de DEG residuales con signo; un `ExpressionDecoder` por dataset (`decoders/<dataset>/`, p. ej. `k562` CRISPR, `tahoe` fármacos) la convierte en LFC por gen. Nuestro prompt no lleva nada de eso (STRING no forma parte del contrato) y el perfil basal tiene 29 genes, no 1000. La guía dice además que **NF4 no está evaluado**, que bf16 pide ~18 GB y que hace falta `max_new_tokens` de hasta 8192. | Ninguna fila `cellgemma` es válida hasta adoptar el contrato oficial (decisión del propietario). Comparar siempre contra la línea base `mean_delta_global`: un [análisis en scverse](https://discourse.scverse.org/t/things-to-check-before-trusting-cellgemmas-perturbation-predictions/4183) encontró que esa base sola acertaba la dirección en K562 el 88 % de las veces, frente al 86 % del modelo. |
+| **R1** | **Degradación de señal por cuantización NF4** | Alto | `CELLGEMMA_LOAD_4BIT=1` por defecto. La cuantización puede reducir la varianza entre réplicas o desplazar las predicciones. Magnitud desconocida para este modelo [sin medir]. | Medirlo, no suponerlo: el mismo lote piloto en NF4 y en `bfloat16` (si cabe en VRAM; el cargador exige ≥ 6 GiB libres), y comparar `snr_median` por `combo_key` con Wilcoxon pareado. **Medido (2026-12-10, RTX 5070, 11.91 GiB, 10.78 libres):** la carga NF4 con `device_map="auto"` falla ("Some modules are dispatched on the CPU or the disk"): lo que bnb no cuantiza (embeddings) queda en bf16 y el total no cabe. Plan de memoria [2b] medido: 7.731 B params, ~8.85 GiB en GPU sin offload (`embed_tokens_per_layer` 5.65 GiB y `embed_tokens` 1.35 GiB en bf16; el resto, 4-bit), cota inferior sin overhead de bnb ni activaciones. Causa probable del fallo: `device_map="auto"` reserva en GPU el módulo más grande cuando hay CPU en el plan. **Ruta 1 (por defecto):** todo en la GPU 0 (`{"": 0}`), ~1.9 GiB de margen; si no cabe, OOM ruidoso. **Ruta 2:** `CELLGEMMA_CPU_OFFLOAD=embed_tokens_per_layer`, que lleva ese módulo a CPU en fp32 (~11.3 GiB de RAM; el script comprueba la RAM libre antes) y nunca a disco. Cuesta latencia, y los módulos descargados quedan en fp32, más precisos, no menos. Las filas generadas con configuraciones de carga distintas no se mezclan sin registrar la configuración (ver `TODO.md`). |
 | **R2** | **Fuera de dominio** | Alto | `shared_data/basal_profiles.json` solo tiene **A549, HEK293T, HeLa y K562**. Que el corpus de CellGemma se concentre en líneas oncológicas/inmunes es [sin fuente: verificar en la *model card*]. | Las campañas `is_clean=True` se limitan a esos cuatro linajes. Añadir uno nuevo exige su perfil basal con fuente. |
 | **R3** | **Panel de genes pequeño** | Medio | El panel es `min(CELLGEMMA_N_GENES, genes del perfil)`: con 29 genes por linaje en el perfil actual, se modelan **29**, no 1000. El prompt sí incluye contexto STRING (hasta 200 aristas). | Documentar en cada informe el tamaño real del panel. Ampliar el perfil basal con fuente (p. ej. expresión de CCLE/DepMap) es un cambio de salida: sube `DATASET_VERSION`. |
 | **R4** | **Falsa dinámica multiturno** | Medio | CellGemma predice un estado post-perturbación estático; `HomeostasisState` encadena turnos. | `biolab/analytics.py` reporta por separado los turnos de descanso (`turn_kind="rest"`) y el colapso homeostático (`homeostatic_collapse`), para detectar oscilaciones artificiales. |
@@ -54,6 +55,56 @@ uv run hf auth whoami                       # huggingface-cli está obsoleto
 $env:INFERENCE_BACKEND = "cellgemma"; $env:CELLGEMMA_TEMPERATURE = "0.7"
 ```
 
-Después: humo (R0) con `n_samples=2`, y luego un piloto con `n_samples=6` (el contrato admite 4 a 32) sobre los
+Después: primera carga (R0) con `uv run python scripts/gpu_first_load.py`, y luego un piloto con `n_samples=6`
+(el contrato admite 4 a 32; la puerta exige ≥ 5, `MIN_SAMPLES_CLEAN`) sobre los
 cuatro linajes, enviado con `filter_clean=false`. Reportar `snr_median` (mediana e IQR) y la tasa del criterio 1
 antes de escalar.
+
+## 3b. Epistasis: riesgo del residual (no verificado)
+
+El eje de epistasis del juego calcula `combo − (A + B)`. Verificado en el
+[informe técnico](https://storage.googleapis.com/deepmind-media/gemma/cellgemma-report.pdf):
+
+- **[paper M.7]** Para una intervención combinatoria multi-objetivo cuyas dos perturbaciones simples se vieron en
+  entrenamiento, el modelo usa un prior aditivo `Δ̄additive = Δ̄pert,p1 + Δ̄pert,p2`, inyectado en el prompt con la
+  etiqueta `Mean Additive prediction:` (**[paper M.2]**, junto a `Mean Perturbation prediction:` y
+  `Mean Cell Line prediction:`). No es el mismo campo que `Mean Global prediction:`, que es el prior global del
+  dataset (**[paper §4]**, **[docs]**).
+- **Consecuencia:** el residual mide epistasis *entrenada* solo en ese régimen, hoy Norman CRISPRa en K562 con los dos
+  genes vistos. Fuera de él (combos de CRISPRi, o genes no vistos) no existe `Δ̄additive`, y `combo − (A + B)` suma la
+  epistasis con el error de extrapolación fuera de distribución del modelo. No es una medida válida de interacción.
+- **[paper M.1.3]** El decoder se entrena por dataset "y para cada línea celular dentro de" los cribados CRISPRi de
+  Nadig & Replogle, porque la profundidad objetivo y las distribuciones basales varían. **[paper M.4]** da una
+  profundidad por dataset: 12 142 para Nadig & Replogle y 12 441 para Norman, no una por línea celular. Así que CRISPRi
+  K562 y CRISPRa K562 son cabezales distintos, aunque compartan la línea.
+
+Tareas en `TODO.md`. Para la perturbación simple que usa el PR actual, `Mean Global prediction:` es el campo correcto
+y `Mean Additive prediction:` no aplica.
+
+## 4. Diseño de la calibración NF4 frente a bf16 (pendiente de implementar)
+
+Objetivo: decidir si NF4, la única precisión que cabe entera en la RTX 5070, es aceptable para generar filas
+`is_clean`. La guía oficial dice que NF4 no está evaluado (R0b).
+
+**Configuraciones.**
+- **bf16:** `CELLGEMMA_LOAD_4BIT=0` y `CELLGEMMA_CPU_OFFLOAD=embed_tokens_per_layer`. El embedding por capa va a la
+  CPU en bf16 (~5.65 GiB de RAM; sin bnb no se fuerza fp32) y el resto, ~8.8 GiB, a la GPU. Estimado con el plan [2b];
+  falta medirlo. Nunca a disco.
+- **NF4:** la configuración por defecto, todo en la GPU.
+
+**Diseño.**
+- **Perturbaciones:** 10 knockdowns CRISPR en K562 (decoder `k562`, control de `controls_sample.json`). Los genes
+  tienen que estar en `kg_sentences.json`. La lista queda por fijar y debe ir con cita (Replogle/Nadig).
+- **Réplicas:** M = 5 por precisión y por perturbación, con las **mismas semillas** en las dos precisiones (pares).
+- **Nivel 1, salida nativa** (no depende del decoder ni de la tarjeta de decisión): lista `+GEN`/`-GEN`.
+  Métricas: concordancia de signo en los genes compartidos, Jaccard del top-K y Spearman del rango con signo.
+- **Nivel 2, LFC por gen** (requiere el decoder, opción 1 de la tarjeta): Spearman y concordancia de signo del LFC.
+- **Criterio, relativo y no absoluto.** La discrepancia NF4↔bf16 se compara con la discrepancia bf16↔bf16 entre
+  réplicas, que es el suelo de ruido a T=0.7. Prueba: Wilcoxon pareado por perturbación (inter frente a intra) y FDR
+  sobre las métricas. NF4 pasa si la discrepancia inter no supera la intra más un margen
+  **[provisional, sin fuente]**. Un umbral fijo tipo ρ ≥ 0.9 **[provisional, sin fuente]** solo se reporta, no decide.
+- **Línea base `mean_delta_global`.** Para el Go/No-Go "el modelo mejora a la línea base" hace falta la **verdad
+  observada** (LFC medido en Perturb-seq K562). Sin ese dato solo se mide cuánto se separa el modelo de la línea base,
+  no si acierta. Es una dependencia de datos abierta.
+- **Coste.** La guía usa `max_new_tokens` de hasta 8192: 10 × 5 × 2 = 100 generaciones. Se mide el tiempo de la
+  primera antes de lanzar el lote; truncar a top-K cambia la lista, y si se trunca se hace igual en las dos precisiones.

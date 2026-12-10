@@ -1,0 +1,121 @@
+"""Contrato oficial de CellGemma (biolab/cellgemma.py), sin GPU ni pesos.
+
+Las constantes y el formato son los de la guia oficial leida el 2026-12-10:
+https://gemma.ai/models/cellgemma/inference/
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from biolab import cellgemma as cg
+
+
+@pytest.fixture
+def control():
+    genes = ("AAA", "BBB", "CCC", "DDD")
+    ctrl = np.array([5.0, 3.0, 0.0, 1.0], dtype=np.float32)
+    return cg.ControlCell("k562", genes, ctrl, np.maximum(0.0, ctrl + np.array([0.5, -3.0, 2.0, 0.0])))
+
+
+# --------------------------------------------------------------- prompt
+def test_source_ordena_por_expresion_y_descarta_ceros(control):
+    assert cg.build_source_sentence(control.ctrl_expr, control.genes) == "AAA BBB DDD"
+    assert cg.build_source_sentence(control.ctrl_expr, control.genes, top_k=2) == "AAA BBB"
+
+
+def test_prompt_lleva_las_secciones_del_contrato_en_orden(control):
+    p = cg.build_prompt("Gene knockdown: MYC es un factor", control)
+    assert p.startswith(cg.PROMPT_INSTRUCTION)
+    # 'Source:' y 'Mean Global prediction:' tambien salen citados en el preambulo:
+    # el orden se comprueba sobre las SECCIONES (inicio de linea)
+    body = p[len(cg.PROMPT_INSTRUCTION) :]
+    assert body.index("Gene knockdown:") < body.index("\nSource: ") < body.index("\nMean Global prediction: ")
+    assert body.index("\nMean Global prediction: ") < body.index("\nTarget: ")
+    assert p.endswith("Target: ")
+    # la linea base es max(0, ctrl + mean_delta): BBB (3-3=0) sale, CCC (0+2) entra
+    base = p.split("Mean Global prediction: ")[1].split("\n")[0]
+    assert base == "AAA CCC DDD"
+
+
+def test_el_preambulo_no_se_reescribe():
+    """La guia advierte que reescribirlo degrada las predicciones."""
+    assert cg.PROMPT_INSTRUCTION.startswith("Examine how the single-cell sample, captured in 'Source:'")
+    assert "residual" in cg.PROMPT_INSTRUCTION
+    assert cg.SOURCE_TOP_K == 1000
+    assert cg.OFFICIAL_MAX_NEW_TOKENS == 8192  # 50 es el quickstart y trunca la lista
+    assert cg.MEAN_GLOBAL_TASK_ONE_HOT == (0.0,) * 7 + (1.0,)
+
+
+def test_turnos_de_gemma4_sin_duplicar_bos():
+    w = cg.wrap_turns("X")
+    assert w == "<bos><|turn>user\nX<turn|>\n<|turn>model\n"
+    assert w.count("<bos>") == 1
+
+
+def test_knockdown_exige_la_frase_del_grafo():
+    assert cg.knockdown_text("MYC", {"MYC": " MYC regula... "}) == "Gene knockdown: MYC regula..."
+    with pytest.raises(cg.ContractUnsupported):
+        cg.knockdown_text("TP53", {"MYC": "x"})
+
+
+# --------------------------------------------------------------- parseo
+def test_parseo_conserva_rango_y_descarta_desconocidos():
+    idx = {"AAA": 0, "BBB": 1, "CCC": 2}
+    up, down = cg.parse_output_sentence("+BBB +ZZZ -CCC +AAA -QQQ ruido", idx)
+    assert up == ["BBB", "AAA"]  # orden de aparicion = rango
+    assert down == ["CCC"]
+
+
+def test_rasgos_del_decoder_llevan_direccion_rango_y_longitudes():
+    idx = {"A": 0, "B": 1, "C": 2}
+    feats, indices = cg.decoder_features(["A", "B"], ["C"], idx)
+    assert indices == [0, 1, 2]
+    assert feats[0][:4] == [1.0, 0.0, 2.0, 1.0]  # up, rango 0, len(up)=2, len(down)=1
+    assert feats[1][:4] == [1.0, 1.0, 2.0, 1.0]
+    assert feats[2][:4] == [0.0, 0.0, 2.0, 1.0]  # down
+    assert all(len(f) == 4 + 8 for f in feats)
+    assert cg.decoder_features([], [], idx) == ([], [])
+
+
+# ------------------------------------------------- eleccion de dataset
+def test_solo_knockdown_simple_en_k562():
+    assert cg.resolve_dataset("K562", [("crispr_ko", "MYC", 10.0)]) == ("k562", "MYC")
+    with pytest.raises(cg.ContractUnsupported, match="decoder `norman`"):
+        cg.resolve_dataset("K562", [("crispr_ko", "MYC", 1.0), ("perturbation", "TP53", 1.0)])
+    with pytest.raises(cg.ContractUnsupported, match="sin decoder"):
+        cg.resolve_dataset("HEK293T", [("crispr_ko", "MYC", 1.0)])
+    with pytest.raises(cg.ContractUnsupported, match="sin decoder validado"):
+        cg.resolve_dataset("K562", [("compound", "MYC", 1.0)])
+
+
+def test_control_cell_rechaza_dataset_desconocido():
+    with pytest.raises(cg.ContractUnsupported):
+        cg.load_control_cell("tahoe", 0, {"k562": {}}, {})
+
+
+def test_control_cell_calcula_la_linea_base():
+    data = {"k562": {"genes": ["aaa", "bbb"], "cells": [{"expression": [2.0, 1.0]}]}}
+    c = cg.load_control_cell("k562", 0, data, {"AAA": 1.0, "BBB": -5.0})
+    assert c.genes == ("AAA", "BBB")
+    assert c.baseline.tolist() == [3.0, 0.0]  # nunca negativa
+
+
+# --------------------------------------------------------------- decoder
+def test_decoder_reconstruye_lfc_y_no_baja_de_cero(control):
+    torch = pytest.importorskip("torch")
+    dec = cg.build_decoder(12, [8])
+    dec.eval()
+    with torch.no_grad():  # pesos aleatorios: solo se comprueba la forma y el clamp
+        expr, lfc = cg.decode_lfc("+AAA -BBB", control, dec)
+    assert expr.shape == lfc.shape == control.ctrl_expr.shape
+    assert (expr >= 0).all()
+    np.testing.assert_allclose(lfc, expr - control.ctrl_expr, rtol=1e-5)
+
+
+def test_sin_genes_conocidos_el_residual_es_cero(control):
+    pytest.importorskip("torch")
+    expr, lfc = cg.decode_lfc("+ZZZ -QQQ", control, decoder=None)
+    np.testing.assert_allclose(expr, control.baseline)  # prediccion = linea base
+    np.testing.assert_allclose(lfc, control.baseline - control.ctrl_expr)

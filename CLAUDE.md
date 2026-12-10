@@ -7,7 +7,7 @@ copian aquí: se leen de su fuente en el código, que es la única que no caduca
 | Dato | Fuente de verdad |
 |---|---|
 | Versión del dataset | `DATASET_VERSION` en `biolab/dataset.py` |
-| Puerta de admisión (`is_clean`) | `is_clean()` en `biolab/dataset.py` |
+| Puerta de admisión (`is_clean`) | `is_clean()` y `MIN_SAMPLES_CLEAN` en `biolab/dataset.py` |
 | Umbral de SNR por gen | `SNR_MIN` en `biolab/boss.py`; por fila, `snr_median < 2.0` en `is_clean()` |
 | Rutas y variables de entorno | docstring de `biolab/config.py` |
 | Riesgos y criterios Go/No-Go de la GPU | `RISK_ASSESSMENT_AND_MITIGATION.md` |
@@ -18,7 +18,8 @@ copian aquí: se leen de su fuente en el código, que es la única que no caduca
 - **Procedencia sobre umbrales.** Una fila solo puede ser `is_clean=True` si su muestreo viene de inferencia
   estocástica real (`admits_clean=True`, hoy solo `INFERENCE_BACKEND=cellgemma`). Nunca ruido sintético ni Monte Carlo
   sobre fórmulas deterministas: un surrogate con la semilla movida da `snr_median` en el tope del estimador y pasaría
-  cualquier umbral. Un backend `replay` de réplicas GPU verificadas está **planificado, no implementado**.
+  cualquier umbral. Además, al menos `MIN_SAMPLES_CLEAN` réplicas a `CELLGEMMA_TEMPERATURE`.
+  Un backend `replay` de réplicas GPU verificadas está **planificado, no implementado**.
 - **Fallo ruidoso.** Pedir el modo científico sin GPU, sin pesos o sin `torch` lanza `InferenceUnavailable`. Jamás
   caer en silencio al surrogate.
 - **Sin especulación.** Se rechaza toda variable sin fundamento empírico ni mapeo biológico (pseudociencia, tensores

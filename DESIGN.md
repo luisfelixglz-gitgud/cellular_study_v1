@@ -1,5 +1,12 @@
 # BioLab InSilico — contrato juego ↔ backend (v1.0.0)
 
+> **Procedencia de cada afirmacion** (convencion acordada con el propietario,
+> 2026-12-10). Toda afirmacion sobre CellGemma lleva su origen:
+> **[repo]** medido o leido en este repositorio · **[paper M.x]** verificado en el
+> informe tecnico de CellGemma (con ecuacion, tabla o seccion) ·
+> **[docs]** verificado en gemma.ai (model card o guia de inferencia) ·
+> **[hipotesis]** propuesta de diseno sin verificar. Sin etiqueta, es **[repo]**.
+
 Código: `biolab/contracts.py` (schemas), `biolab/boss.py` (matemática), `biolab/dataset.py`
 (parquet), `game_backend/adapter_v2.py` (puente al motor actual).
 JSON Schema generado en `schema/` con `scripts/export_json_schema.py`.
@@ -123,7 +130,7 @@ Una fila por `action_id`. Particionado `dataset_split / cell_type / partition_da
   con semilla distinta. El hash es invariante al orden de los genes (test incluido).
 - **`player_hash`, no `player_id`**: `sha256(salt:id)[:32]`. El dataset es redistribuible.
 - **Puerta de admisión explícita** (`is_clean`): `outcome_label=="solved"` ∧ `verified`
-  ∧ `snr_median≥2.0` ∧ `residual_top` no vacío ∧ `n_samples≥4`. `write_solutions`
+  ∧ `snr_median≥2.0` ∧ `residual_top` no vacío ∧ `n_samples≥5` (`MIN_SAMPLES_CLEAN`, v2.5.0; antes 4). `write_solutions`
   devuelve el conteo de rechazos por motivo — el filtrado es auditable, no silencioso.
 - Separa **`outcome_label`/`reward`** (el jugador ganó) de **`verified`** (el hallazgo se
   replicó con otra semilla). Solo lo segundo justifica entrar al entrenamiento; premiar
@@ -975,3 +982,28 @@ playtest) si la GPU aguanta dos copias del modelo.
   servidor no arranca con esa configuracion y, si cambia en caliente, responde
   503 sin escribir. Las salidas viven en `data/` (ignorado por git) y no en
   `shared_data/`, que es entrada versionada.
+
+---
+
+# v2.5.0 — puerta M ≥ 5 y primera carga en GPU
+
+- **Puerta `n_samples ≥ 5`** (`MIN_SAMPLES_CLEAN` en `biolab/dataset.py`; antes 4),
+  decidido por el propietario para alinearla con la regla del proyecto (M ≥ 5 a
+  T = 0.7). El contrato de entrada sigue aceptando 4..32 por compatibilidad: una
+  fila con 4 muestras se guarda pero sale `muestreo_insuficiente`. Los valores
+  numéricos son los de 2.4.0; cambia qué filas son `is_clean`, por eso sube la
+  versión.
+- **`transformers ≥ 4.56`** en `requirements-gpu.txt`: `inference.py` pasa
+  `dtype=` a `from_pretrained`, que no existe antes de esa versión.
+- **`scripts/gpu_first_load.py`**: diagnóstico de entorno, Hub, carga NF4 e
+  inferencia mínima por la ruta real del juego; falla con código y causa
+  probable, nunca cae al surrogate. No escribe en el Parquet.
+- **Dependabot** ya no toca la pila GPU (`exclude-paths` + `ignore`).
+- **Sin offload, todo en la GPU 0** (`device_map={"": 0}`, antes `"auto"`): con un
+  solo GPU es lo mismo cuando cabe, y cuando no cabe falla en vez de planificar
+  offload. Plan [2b] medido: ~8.85 GiB frente a 10.78 libres.
+- **`CELLGEMMA_CPU_OFFLOAD`** (vacío por defecto), plan B. Primera carga real en la RTX 5070:
+  NF4 con `device_map="auto"` no cabe en 11.9 GiB porque bnb deja los embeddings en
+  bf16. Con la variable, `device_map_from_names` asigna a CPU (fp32,
+  `llm_int8_enable_fp32_cpu_offload`) los módulos cuyo nombre contiene algún patrón y
+  el resto a la GPU 0; nunca disco. Un patrón que no coincide con nada es error.

@@ -140,6 +140,49 @@ class SyntheticSmokeSampler(ReplicateSampler):
 
 
 # ---------------------------------------------------------- modo cientifico
+def device_map_from_names(names: Sequence[str], cpu_patterns: Sequence[str]) -> dict[str, int | str]:
+    """Mapa de dispositivos por MODULOS (accelerate no acepta claves de tensor:
+    avisa "device_map keys do not match any submodules"). Cada tensor va a "cpu"
+    si su nombre contiene un patron y a la GPU 0 si no; luego cada subarbol con un
+    solo dispositivo se colapsa en la clave de su modulo. Un modulo con tensores
+    propios (p. ej. layer_scalar) queda cubierto por la clave del padre.
+
+    Falla si un patron no coincide con nada (un typo no debe cargar todo en GPU en
+    silencio) o si un modulo con tensores propios tendria que partirse entre
+    dispositivos (accelerate no puede expresarlo)."""
+    hits = dict.fromkeys(cpu_patterns, 0)
+    dev: dict[str, int | str] = {}
+    for n in names:
+        matched = [p for p in cpu_patterns if p in n]
+        for p in matched:
+            hits[p] += 1
+        dev[n] = "cpu" if matched else 0
+    missing = [p for p, k in hits.items() if k == 0]
+    if missing:
+        raise InferenceConfigError(f"CELLGEMMA_CPU_OFFLOAD: ningun modulo contiene {missing}")
+
+    def collapse(prefix: str, tensors: list[str]) -> dict[str, int | str]:
+        devices = {dev[n] for n in tensors}
+        if len(devices) == 1:
+            return {prefix: devices.pop()}
+        children: dict[str, list[str]] = {}
+        for n in tensors:
+            rest = n[len(prefix) + 1 :] if prefix else n
+            head, _, tail = rest.partition(".")
+            if not tail:
+                raise InferenceConfigError(
+                    f"el modulo {prefix or '<raiz>'!r} tiene el tensor propio {n!r} y sus hijos van a "
+                    "dispositivos distintos: accelerate no puede mapearlo; ajusta CELLGEMMA_CPU_OFFLOAD"
+                )
+            children.setdefault(f"{prefix}.{head}" if prefix else head, []).append(n)
+        out: dict[str, int | str] = {}
+        for child, sub in children.items():
+            out.update(collapse(child, sub))
+        return out
+
+    return collapse("", list(names))
+
+
 def _string_context_path(settings: Settings, genes: Sequence[str]) -> Path:
     key = hashlib.sha256("|".join(sorted(genes)).encode()).hexdigest()[:16]
     return settings.string_cache_dir / f"ppi_{key}.json"
@@ -215,6 +258,26 @@ class CellGemmaSampler(ReplicateSampler):
         self._genes: tuple[str, ...] | None = None
 
     # ------------------------------------------------------------- carga
+    def _device_map(self, device: str, auto_cls):
+        """Sin CELLGEMMA_CPU_OFFLOAD: TODO en la GPU 0 ({"": 0}); si no cabe, OOM
+        ruidoso. No se usa "auto": accelerate reserva en GPU el tamano del modulo
+        mas grande cuando hay CPU en el plan (aqui el embedding por capa, 5.65 GiB
+        medidos) y con eso un modelo de 8.85 GiB "no cabe" en 10.78 GiB libres; y
+        sin cuantizar, "auto" descargaria a CPU/disco en silencio.
+        Con offload: mapa explicito, cada modulo hoja a la GPU 0 salvo los que
+        contienen alguno de los patrones, que van a CPU. Nunca a disco."""
+        if device != "cuda":
+            return None
+        if not self.settings.cpu_offload:
+            return {"": 0}
+        from accelerate import init_empty_weights
+        from transformers import AutoConfig
+
+        with init_empty_weights():
+            empty = auto_cls.from_config(AutoConfig.from_pretrained(self.settings.model_id))
+        names = [n for n, _ in empty.named_parameters()] + [n for n, _ in empty.named_buffers()]
+        return device_map_from_names(names, self.settings.cpu_offload)
+
     def _resolve_device(self) -> str:
         if self.settings.device != "auto":
             return self.settings.device
@@ -248,6 +311,8 @@ class CellGemmaSampler(ReplicateSampler):
 
                 quant = BitsAndBytesConfig(
                     load_in_4bit=True,
+                    # solo con offload pedido: los modulos en CPU quedan en fp32
+                    llm_int8_enable_fp32_cpu_offload=bool(self.settings.cpu_offload),
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_compute_dtype=torch.bfloat16,
@@ -272,7 +337,7 @@ class CellGemmaSampler(ReplicateSampler):
                 self.settings.model_id,
                 quantization_config=quant,
                 dtype=torch.bfloat16,
-                device_map="auto" if device == "cuda" else None,
+                device_map=self._device_map(device, AutoModelForCausalLM),
             )
             self._model.eval()
         except Exception as exc:
