@@ -763,3 +763,124 @@ SciPy). Coste por llamada igual que antes (~7 ms por segundo simulado).
 | 2. ChR2 sin NaN/inf ni divergencia hasta 300 mW/mm^2 (probado hasta 1.000) | `test_chr2_estable_sin_nan_ni_inf`, `test_el_propagador_conserva_la_probabilidad`, `test_convergencia_en_dt_a_300_mw` |
 | 3. el estado se acumula entre turnos de la misma sesion | `test_el_estado_acumula_durante_toda_la_sesion` |
 | 4. sesiones aisladas | `test_dos_sesiones_no_se_interfieren` |
+
+---
+
+# Fase siguiente (PRIORIDAD ALTA) — playtest externo con cliente desacoplado
+
+**Estado: diseño aprobado para documentar, NO implementado.** Esta seccion fija
+el contrato para que los PR A, B y C en curso no tengan que rehacerse cuando se
+conecte el frontend. Las tareas estan en `TODO.md`.
+
+## 1. Modelo de despliegue
+
+```
+ probador (navegador / cliente empaquetado)
+        │  Tailscale (WireGuard), solo dispositivos invitados, sin Funnel
+        ▼
+ workstation del propietario (RTX 5070)
+   ├─ tailscale serve :443 ──► Streamlit (127.0.0.1:8501)   UI ligera
+   │                              │ HTTP + token de cliente "playtest"
+   │                              ▼
+   └─────────────────────────► FastAPI (127.0.0.1:8000)     motor + GPU
+                                  ├─ SQLite: estado de sesion (PR C)
+                                  ├─ Parquet cientifico   (BIOLAB_DATASET_DIR)
+                                  └─ Parquet de playtest  (BIOLAB_PLAYTEST_DATASET_DIR)
+```
+
+- El codigo vive solo en el repo privado y en la workstation. Los probadores no
+  instalan Python ni ven el codigo: solo un navegador con Tailscale.
+- FastAPI y Streamlit escuchan **solo en 127.0.0.1**. Lo unico expuesto a la
+  tailnet es `tailscale serve`. Nunca `tailscale funnel`: Funnel es publico y no
+  lleva cabeceras de identidad.
+- Las ACL de la tailnet limitan a los probadores al puerto de `serve`; no ven
+  SSH ni otros servicios de la maquina.
+
+## 2. Aislamiento de datos: playtest frente a ciencia
+
+**Requisito:** ninguna partida de un probador externo puede entrar al dataset
+cientifico, ni siquiera si el cliente falla, se modifica o se olvida de
+identificarse.
+
+### Por que no basta con que el cliente lo declare
+
+Un campo `mode="playtest"` o una cabecera `X-Client-Mode: playtest` los pone el
+cliente. Un cliente con un bug, una version vieja o una llamada hecha a mano con
+`curl` puede omitirlos, y su partida entraria como ciencia. Por eso:
+
+> **El origen lo decide el servidor, no el cliente. Por defecto, todo lo que no
+> sea el propietario identificado es `playtest`.** El cliente solo puede pedir
+> que lo traten como playtest (bajar de categoria), nunca como ciencia (subir).
+
+### Como deriva el servidor el origen (`client_origin`)
+
+| Senal | Origen | Notas |
+|---|---|---|
+| Token de cliente `playtest` (cabecera `Authorization: Bearer ...`) | `playtest` | Lo usa la app Streamlit en **todas** sus llamadas. Imprescindible: Streamlit llama a FastAPI desde 127.0.0.1, asi que sin token parecería trafico local |
+| Cabecera `Tailscale-User-Login` de un usuario distinto del propietario | `playtest` | `tailscale serve` la anade y **borra la que mande el cliente** ([docs](https://tailscale.com/docs/features/tailscale-serve)); solo es fiable si FastAPI escucha en 127.0.0.1 |
+| Token de cliente `science` o peticion local sin token con `BIOLAB_ALLOW_LOCAL_SCIENCE=1` | `science` | Solo el propietario, en su maquina |
+| Cualquier otra cosa (sin token, token desconocido, cabeceras raras) | `playtest` | Denegar por defecto |
+| `mode="playtest"` o `X-Client-Mode: playtest` del cliente | `playtest` | Se respeta para bajar; si pide `science` sin token de ciencia, se ignora |
+
+Alternativas consideradas:
+
+- **Solo cabecera del cliente.** Simple, pero cualquier omision contamina el
+  Parquet. Descartada como mecanismo unico; se mantiene como senal extra.
+- **Solo identidad de Tailscale.** Robusta para trafico directo, pero se pierde
+  cuando Streamlit hace de intermediario (FastAPI ve 127.0.0.1). Sirve como
+  segunda senal y para el registro de auditoria (quien jugo).
+- **Instancias separadas** (un FastAPI de ciencia y otro de playtest con distinto
+  `BIOLAB_DATASET_DIR`). Aislamiento fisico total y cero logica nueva; el coste
+  es duplicar procesos y memoria de GPU. Buena opcion si la RTX 5070 aguanta dos
+  copias del modelo; si no, la clasificacion por token es la via.
+
+### Que pasa con una fila de playtest
+
+1. `is_clean()` gana una **regla cero**, antes incluso de la del muestreo:
+   `client_origin != "science"` → `(False, "external_playtest")`. Asi la fila se
+   rechaza aunque el backend sea el cientifico y la partida este perfecta.
+2. La fila se escribe en `BIOLAB_PLAYTEST_DATASET_DIR`, nunca en
+   `BIOLAB_DATASET_DIR`. Doble barrera: aunque la regla fallara, el fichero
+   cientifico no se toca. `filter_clean` no aplica a playtest: sus filas se
+   guardan siempre, porque sirven para analizar la experiencia de juego.
+3. Nueva columna `client_origin` (`science` | `playtest` | `local_dev`) en
+   `SOLUTION_SCHEMA`, para auditar cualquier Parquet sin depender de la ruta.
+4. El estado de sesion en SQLite (PR C) se guarda igual que el de ciencia, pero
+   con la clave `(client_origin, principal, session_id, turn)`. `principal` es el
+   login de Tailscale o el id del token: un probador no puede leer ni pisar la
+   sesion de otro adivinando su `session_id`.
+
+## 3. Cambios en el contrato de la API (cuando se implemente)
+
+- `CommitSolutionV2Request.client_mode: Literal["science", "playtest"] | None`.
+  Opcional; solo puede bajar a playtest.
+- Cabeceras reconocidas: `Authorization: Bearer <token>`, `X-Client-Mode`, y
+  `Tailscale-User-Login` (solo de confianza detras de `tailscale serve`).
+- `CommitSolutionV2Response.client_origin` y `dataset_target`: el cliente ve a
+  donde fue su fila.
+- Una sesion queda ligada al `principal` de su primer turno; otro `principal`
+  con el mismo `session_id` recibe 403.
+- `/docs` y `/openapi.json` desactivados para el origen `playtest`.
+
+## 4. Lo que esto exige a los PR A, B y C (para no refactorizar despues)
+
+- **PR A** sube `DATASET_VERSION`. Conviene anadir `client_origin` (valor fijo
+  `science` por ahora) en **la misma subida**, para no versionar el esquema dos
+  veces.
+- **PR B** no cambia nada aqui.
+- **PR C**: la interfaz `StateBackend` recibe una clave compuesta
+  `SessionKey(origin, principal, session_id)` desde el principio, aunque hoy
+  `origin` sea siempre `science` y `principal` el propietario. Una clave de solo
+  `session_id` obligaria a migrar la tabla.
+- La regla cero de `is_clean()` y la ruta de playtest se implementan en un PR
+  propio (PR D), despues de C.
+
+## 5. Capacidad y operacion
+
+- Una sola GPU: limitar inferencias concurrentes con un semaforo en FastAPI
+  (1 a la vez para el modelo cientifico) y devolver 429 con `Retry-After` en vez
+  de encolar sin limite.
+- Cuota por probador (turnos por hora) y registro de auditoria con `principal`.
+- `uvicorn` con un solo worker sigue bastando; SQLite en WAL cubre el estado.
+- Copia de seguridad del Parquet cientifico fuera del alcance del proceso que
+  sirve a los probadores.
