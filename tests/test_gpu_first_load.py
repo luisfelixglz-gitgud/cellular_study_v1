@@ -85,10 +85,8 @@ def test_device_map_offload_solo_lo_pedido():
         "model.norm.weight",
     ]
     dmap = device_map_from_names(names, ["embed_tokens_per_layer"])
-    assert dmap["model.embed_tokens_per_layer"] == "cpu"
-    assert dmap["model.embed_tokens"] == 0
-    assert dmap["model.layers.0.layer_scalar"] == 0  # por tensor: no tapa a los hijos
-    assert "model.layers.0" not in dmap
+    # claves de MODULO colapsadas, nunca de tensor (accelerate las ignora)
+    assert dmap == {"model.embed_tokens": 0, "model.embed_tokens_per_layer": "cpu", "model.layers": 0, "model.norm": 0}
     assert set(dmap.values()) <= {0, "cpu"}  # nunca disco
 
 

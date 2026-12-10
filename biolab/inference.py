@@ -141,33 +141,46 @@ class SyntheticSmokeSampler(ReplicateSampler):
 
 # ---------------------------------------------------------- modo cientifico
 def device_map_from_names(names: Sequence[str], cpu_patterns: Sequence[str]) -> dict[str, int | str]:
-    """Mapa de dispositivos completo y sin solapes a partir de nombres de
-    parametros/buffers: cada modulo hoja va a la GPU 0, salvo los que contienen
-    algun patron, que van a "cpu". Un modulo con tensores propios Y submodulos se
-    mapea por tensor, para que su clave no tape la de sus hijos.
+    """Mapa de dispositivos por MODULOS (accelerate no acepta claves de tensor:
+    avisa "device_map keys do not match any submodules"). Cada tensor va a "cpu"
+    si su nombre contiene un patron y a la GPU 0 si no; luego cada subarbol con un
+    solo dispositivo se colapsa en la clave de su modulo. Un modulo con tensores
+    propios (p. ej. layer_scalar) queda cubierto por la clave del padre.
 
-    Falla si un patron no coincide con nada: un typo en CELLGEMMA_CPU_OFFLOAD no
-    debe cargar todo en GPU en silencio."""
-    by_module: dict[str, list[str]] = {}
-    for n in names:
-        by_module.setdefault(n.rsplit(".", 1)[0] if "." in n else "", []).append(n)
+    Falla si un patron no coincide con nada (un typo no debe cargar todo en GPU en
+    silencio) o si un modulo con tensores propios tendria que partirse entre
+    dispositivos (accelerate no puede expresarlo)."""
     hits = dict.fromkeys(cpu_patterns, 0)
-
-    def place(key: str) -> int | str:
-        matched = [p for p in cpu_patterns if p in key]
+    dev: dict[str, int | str] = {}
+    for n in names:
+        matched = [p for p in cpu_patterns if p in n]
         for p in matched:
             hits[p] += 1
-        return "cpu" if matched else 0
-
-    dmap: dict[str, int | str] = {}
-    for module, tensors in by_module.items():
-        has_children = any(m != module and (module == "" or m.startswith(module + ".")) for m in by_module)
-        for key in tensors if (has_children or module == "") else [module]:
-            dmap[key] = place(key)
+        dev[n] = "cpu" if matched else 0
     missing = [p for p, k in hits.items() if k == 0]
     if missing:
         raise InferenceConfigError(f"CELLGEMMA_CPU_OFFLOAD: ningun modulo contiene {missing}")
-    return dmap
+
+    def collapse(prefix: str, tensors: list[str]) -> dict[str, int | str]:
+        devices = {dev[n] for n in tensors}
+        if len(devices) == 1:
+            return {prefix: devices.pop()}
+        children: dict[str, list[str]] = {}
+        for n in tensors:
+            rest = n[len(prefix) + 1 :] if prefix else n
+            head, _, tail = rest.partition(".")
+            if not tail:
+                raise InferenceConfigError(
+                    f"el modulo {prefix or '<raiz>'!r} tiene el tensor propio {n!r} y sus hijos van a "
+                    "dispositivos distintos: accelerate no puede mapearlo; ajusta CELLGEMMA_CPU_OFFLOAD"
+                )
+            children.setdefault(f"{prefix}.{head}" if prefix else head, []).append(n)
+        out: dict[str, int | str] = {}
+        for child, sub in children.items():
+            out.update(collapse(child, sub))
+        return out
+
+    return collapse("", list(names))
 
 
 def _string_context_path(settings: Settings, genes: Sequence[str]) -> Path:
