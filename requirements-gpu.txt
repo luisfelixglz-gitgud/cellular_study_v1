@@ -12,5 +12,5 @@
 torch>=2.4
 transformers>=4.44
 accelerate>=0.33
-bitsandbytes>=0.43
+bitsandbytes>=0.50.2
 safetensors>=0.4
