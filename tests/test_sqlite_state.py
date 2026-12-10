@@ -158,22 +158,22 @@ def test_aislamiento_por_origen_y_principal(db):
 N_WRITES = 150
 
 
-def _writer(path: str, tag: str) -> int:
+def _writer(path: str, tag: str) -> list[str]:
     st = SqliteStateStore(path, turns_kept=10_000)
-    errors = 0
+    errors: list[str] = []
     for i in range(N_WRITES):
         try:
             st.save(SessionKey("science", "local", f"{tag}-{i % 20}"), i + 1, HomeostasisState(turn=i, atp_stock=0.5))
-        except sqlite3.OperationalError:
-            errors += 1
+        except sqlite3.OperationalError as exc:
+            errors.append(f"{tag}#{i}: {getattr(exc, 'sqlite_errorname', '?')} {exc}")
     return errors
 
 
 def test_s5_hilos_y_procesos_no_pierden_escrituras(db):
     """Antes, sin busy_timeout: 2131 de 3000 escrituras perdidas."""
     SqliteStateStore(db)
-    errors: list[int] = []
-    threads = [threading.Thread(target=lambda k=k: errors.append(_writer(str(db), f"h{k}"))) for k in range(8)]
+    errors: list[str] = []
+    threads = [threading.Thread(target=lambda k=k: errors.extend(_writer(str(db), f"h{k}"))) for k in range(8)]
     # spawn en todas las plataformas: fork no existe en Windows y, con hilos vivos,
     # Python >=3.12 lo marca como propenso a deadlock. _writer es de nivel de modulo
     # (picklable), asi que los hijos reimportan este modulo y escriben de verdad.
@@ -183,8 +183,9 @@ def test_s5_hilos_y_procesos_no_pierden_escrituras(db):
             t.start()
         for t in threads:
             t.join()
-        errors += res.get(timeout=120)
-    assert sum(errors) == 0
+        for proc_errors in res.get(timeout=120):
+            errors.extend(proc_errors)
+    assert errors == []
     with closing(sqlite3.connect(db)) as c, c:
         assert c.execute("SELECT COUNT(*) FROM session_state").fetchone()[0] == 10 * N_WRITES
 
