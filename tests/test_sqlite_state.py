@@ -1,0 +1,322 @@
+"""PR C: estado de sesion en SQLite, 409, playtest y regresiones s4/s5.
+
+s4 (entradas raras al almacen) y s5 (concurrencia entre hilos y procesos) eran
+scripts de estres; aqui quedan como tests.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import multiprocessing as mp
+import sqlite3
+import threading
+from contextlib import closing
+from pathlib import Path
+from uuid import uuid4
+
+import pyarrow.parquet as pq
+import pytest
+from fastapi.testclient import TestClient
+
+import game_backend.server as srv
+from biolab.homeostasis import HomeostasisState, HormoneDose
+from game_backend.session_state import (
+    MAX_TTL_S,
+    STATE_FORMAT_VERSION,
+    SessionKey,
+    SqliteStateStore,
+    validate_ttl,
+)
+
+S1 = HomeostasisState(
+    turn=1, atp_stock=0.7, toxic_load=0.2, doses=(HormoneDose("t3", 0.8, 1, 4),), idle_turns=2, cell_density=0.3
+)
+K = SessionKey("science", "local", "s")
+
+
+@pytest.fixture
+def db(tmp_path) -> Path:
+    return tmp_path / "state.db"
+
+
+class Clock:
+    def __init__(self, t: float = 1_000_000.0):
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
+
+
+# ------------------------------------------------------------------- s4: TTL
+@pytest.mark.parametrize("ttl", [0, -1, math.nan, math.inf, 1e300, MAX_TTL_S * 2, "abc", "", None])
+def test_ttl_invalido_se_rechaza_al_construir(db, ttl):
+    with pytest.raises(ValueError, match="TTL"):
+        SqliteStateStore(db, ttl_s=ttl)
+    assert not db.exists() or db.stat().st_size == 0
+
+
+@pytest.mark.parametrize("ttl", [1, 86400, "86400", MAX_TTL_S])
+def test_ttl_valido(ttl):
+    assert validate_ttl(ttl) == float(ttl)
+
+
+def test_wal_y_busy_timeout(db):
+    st = SqliteStateStore(db)
+    with closing(sqlite3.connect(db)) as c, c:
+        assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    c = st._connect()
+    assert c.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
+    c.close()
+
+
+# ----------------------------------------------------------- s4: ida y vuelta
+@pytest.mark.parametrize("sid", ["", "ñ🧬\u0000x", "x" * 100_000, "'; DROP TABLE session_state; --"])
+def test_claves_raras_ida_y_vuelta(db, sid):
+    st = SqliteStateStore(db)
+    key = SessionKey("science", "local", sid)
+    st.save(key, 1, S1)
+    got, warn = st.start_state(key, 2)
+    assert warn is None and got == S1
+    assert st.latest_turn(key) == 1
+
+
+def test_sobrevive_a_un_reinicio(db):
+    SqliteStateStore(db).save(K, 1, S1)
+    got, warn = SqliteStateStore(db).start_state(K, 2)
+    assert warn is None and got == S1
+
+
+@pytest.mark.parametrize("turn", [2**63, -(2**63) - 1, 10**30, 1.5, True])
+def test_turno_no_representable(db, turn):
+    with pytest.raises(ValueError, match="turno"):
+        SqliteStateStore(db).save(K, turn, S1)
+
+
+def test_nan_no_se_guarda(db):
+    st = SqliteStateStore(db)
+    with pytest.raises(ValueError):
+        st.save(K, 1, HomeostasisState(turn=1, atp_stock=math.nan))
+    assert len(st) == 0
+
+
+def _raw_insert(db, sid, version, saved_at, payload):
+    with closing(sqlite3.connect(db)) as c, c:
+        c.execute("INSERT INTO session_state VALUES ('science','local',?,1,?,?,?)", (sid, version, saved_at, payload))
+
+
+@pytest.mark.parametrize(
+    ("payload", "version", "age", "why"),
+    [
+        ("{no json", STATE_FORMAT_VERSION, 0, "corrupto"),
+        (json.dumps({"turn": 1, "atp_stock": 1.0, "toxic_load": 0.0, "nope": 1, "doses": []}), 1, 0, "corrupto"),
+        (json.dumps({"turn": 1, "doses": [{"hormone": "t3"}]}), STATE_FORMAT_VERSION, 0, "corrupto"),
+        (None, 0, 0, "formato"),
+        (None, STATE_FORMAT_VERSION, 86401, "caducada"),
+    ],
+)
+def test_estado_ilegible_parte_de_celula_fresca_con_aviso(db, payload, version, age, why):
+    clock = Clock()
+    st = SqliteStateStore(db, clock=clock)
+    from game_backend.session_state import _encode
+
+    _raw_insert(db, "x", version, clock.t - age, payload if payload is not None else _encode(S1))
+    got, warn = st.start_state(SessionKey("science", "local", "x"), 2)
+    assert got is None
+    assert why in warn and "celula fresca" in warn
+
+
+def test_caducadas_se_purgan_y_no_bloquean(db):
+    clock = Clock()
+    st = SqliteStateStore(db, ttl_s=60, clock=clock)
+    st.save(K, 5, S1)
+    assert st.latest_turn(K) == 5
+    clock.t += 61
+    assert st.latest_turn(K) is None, "una sesion caducada no debe dar 409"
+    assert st.purge_expired() == 1 and len(st) == 0
+
+
+def test_solo_guarda_los_ultimos_turnos(db):
+    st = SqliteStateStore(db, turns_kept=3)
+    for t in range(1, 11):
+        st.save(K, t, S1)
+    with closing(sqlite3.connect(db)) as c, c:
+        assert [r[0] for r in c.execute("SELECT turn FROM session_state ORDER BY turn")] == [8, 9, 10]
+
+
+def test_aislamiento_por_origen_y_principal(db):
+    st = SqliteStateStore(db)
+    keys = [SessionKey(o, p, "same") for o in ("science", "playtest") for p in ("local", "alice")]
+    for i, k in enumerate(keys):
+        st.save(k, 1, HomeostasisState(turn=1, atp_stock=0.1 * (i + 1)))
+    for i, k in enumerate(keys):
+        assert st.start_state(k, 2)[0].atp_stock == pytest.approx(0.1 * (i + 1))
+    assert len(st) == 4
+
+
+# ------------------------------------------------------------ s5: concurrencia
+N_WRITES = 150
+
+
+def _writer(path: str, tag: str) -> int:
+    st = SqliteStateStore(path, turns_kept=10_000)
+    errors = 0
+    for i in range(N_WRITES):
+        try:
+            st.save(SessionKey("science", "local", f"{tag}-{i % 20}"), i + 1, HomeostasisState(turn=i, atp_stock=0.5))
+        except sqlite3.OperationalError:
+            errors += 1
+    return errors
+
+
+def test_s5_hilos_y_procesos_no_pierden_escrituras(db):
+    """Antes, sin busy_timeout: 2131 de 3000 escrituras perdidas."""
+    SqliteStateStore(db)
+    errors: list[int] = []
+    threads = [threading.Thread(target=lambda k=k: errors.append(_writer(str(db), f"h{k}"))) for k in range(8)]
+    with mp.get_context("fork").Pool(2) as pool:
+        res = pool.starmap_async(_writer, [(str(db), f"p{k}") for k in range(2)])
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        errors += res.get(timeout=120)
+    assert sum(errors) == 0
+    with closing(sqlite3.connect(db)) as c, c:
+        assert c.execute("SELECT COUNT(*) FROM session_state").fetchone()[0] == 10 * N_WRITES
+
+
+# --------------------------------------------------------------- endpoint
+ENV_KEYS = ("INFERENCE_BACKEND", "SYNTHETIC_SMOKE_TEST", "BIOLAB_DATASET_DIR", "BIOLAB_PLAYTEST_DATASET_DIR")
+OPTO = {
+    "gene_symbol": "NFKB1",
+    "mode": "optogenetic",
+    "intensity": 1.0,
+    "optics": {"wavelength_nm": 470.0, "power_mw": 15.0, "pulse_hz": 20.0, "duty_cycle": 0.25, "tissue_depth_mm": 0.5},
+}
+LIGAND = {"gene_symbol": "TP53", "mode": "ligand", "intensity": 0.8, "chembl_id": "CHEMBL25"}
+
+
+@pytest.fixture
+def env(monkeypatch, tmp_path):
+    for k in ENV_KEYS:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("SYNTHETIC_SMOKE_TEST", "1")
+    monkeypatch.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "science"))
+    monkeypatch.setenv("BIOLAB_PLAYTEST_DATASET_DIR", str(tmp_path / "playtest"))
+    monkeypatch.setenv("BIOLAB_PLAYER_SALT", "t")
+    monkeypatch.setenv("BIOLAB_STATE_DB", str(tmp_path / "state.db"))
+    return tmp_path
+
+
+@pytest.fixture
+def client():
+    return TestClient(app=srv.app)
+
+
+def _post(client, session, turn, headers=None, **kw):
+    action = {
+        "schema_version": "1.1.0",
+        "session_id": session,
+        "player_id": "pytest-c",
+        "turn": turn,
+        "context": {"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
+        "perturbations": [OPTO, LIGAND],
+        "horizon_steps": 8,
+        "n_samples": 6,
+        "rng_seed": turn,
+        "client_version": "pytest",
+    }
+    body = {"action": action, "outcome_label": "solved", "reward": 1.0, "verified": True, "filter_clean": False}
+    body.update(kw)
+    return client.post("/commit_solution_v2", json=body, headers=headers or {})
+
+
+def test_reenviar_un_turno_superado_da_409(client, env):
+    s = str(uuid4())
+    for t in (1, 2, 3):
+        assert _post(client, s, t).status_code == 200
+    r = _post(client, s, 2)
+    assert r.status_code == 409
+    assert "ya superado" in r.json()["detail"] and "3" in r.json()["detail"]
+    # no ha escrito nada ni movido el estado
+    assert srv.get_state_store().latest_turn(SessionKey("science", "local", s)) == 3
+
+
+def test_reintentar_el_ultimo_turno_es_idempotente(client, env):
+    s = str(uuid4())
+    _post(client, s, 1)
+    a = _post(client, s, 2).json()
+    b = _post(client, s, 2).json()
+    assert a["homeostasis_carried"] and b["homeostasis_carried"]
+    rows = [r for r in pq.read_table(env / "science").to_pylist() if r["session_id"] == s and r["turns_used"] == 2]
+    assert len(rows) == 2
+    assert rows[0]["atp_final"] == rows[1]["atp_final"]
+    assert rows[0]["toxic_load_final"] == rows[1]["toxic_load_final"]
+
+
+def test_el_estado_sobrevive_a_reiniciar_el_servidor(client, env):
+    s = str(uuid4())
+    _post(client, s, 1)
+    srv._STATE_STORES.clear()  # como un proceso nuevo
+    r = _post(client, s, 2).json()
+    assert r["homeostasis_carried"] is True and r["homeostasis_warning"] is None
+
+
+@pytest.mark.parametrize(
+    ("headers", "body"),
+    [({"X-Client-Mode": "playtest"}, {}), ({}, {"client_mode": "playtest"}), ({"X-Client-Mode": "PlayTest"}, {})],
+)
+def test_playtest_se_marca_y_va_a_su_directorio(client, env, headers, body):
+    s = str(uuid4())
+    r = _post(client, s, 1, headers=headers, **body)
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["client_origin"] == "playtest"
+    assert j["is_clean"] is False and j["reject_reason"] == "external_playtest"
+    assert j["dataset_root"] == str(env / "playtest")
+    rows = pq.read_table(env / "playtest").to_pylist()
+    assert [r["client_origin"] for r in rows] == ["playtest"]
+    assert not (env / "science").exists(), "el parquet cientifico no se toca"
+
+
+def test_playtest_gana_aunque_otra_senal_diga_science(client, env):
+    r = _post(client, str(uuid4()), 1, headers={"X-Client-Mode": "science"}, client_mode="playtest")
+    assert r.json()["client_origin"] == "playtest"
+    r = _post(client, str(uuid4()), 1, headers={"X-Client-Mode": "playtest"}, client_mode="science")
+    assert r.json()["client_origin"] == "playtest"
+
+
+def test_playtest_se_guarda_aunque_filter_clean(client, env):
+    _post(client, str(uuid4()), 1, headers={"X-Client-Mode": "playtest"}, filter_clean=True)
+    assert len(pq.read_table(env / "playtest").to_pylist()) == 1
+
+
+def test_playtest_persiste_estado_aparte(client, env):
+    s = str(uuid4())
+    _post(client, s, 1, headers={"X-Client-Mode": "playtest"})
+    r = _post(client, s, 2, headers={"X-Client-Mode": "playtest"}).json()
+    assert r["homeostasis_carried"] is True
+    # la misma session_id en ciencia no ve el estado del playtest
+    r = _post(client, s, 2).json()
+    assert r["homeostasis_carried"] is False and "celula fresca" in r["homeostasis_warning"]
+
+
+def test_cabecera_desconocida_da_422(client, env):
+    r = _post(client, str(uuid4()), 1, headers={"X-Client-Mode": "admin"})
+    assert r.status_code == 422
+
+
+def test_ciencia_lleva_client_origin(client, env):
+    _post(client, str(uuid4()), 1)
+    rows = pq.read_table(env / "science").to_pylist()
+    assert [r["client_origin"] for r in rows] == ["science"]
+    assert rows[0]["reject_reason"] == "synthetic_smoke_test"
+
+
+@pytest.mark.parametrize("ttl", ["0", "-5", "nan", "86400000"])
+def test_ttl_invalido_tumba_el_arranque(monkeypatch, tmp_path, ttl):
+    monkeypatch.setenv("BIOLAB_STATE_DB", str(tmp_path / "x.db"))
+    monkeypatch.setenv("BIOLAB_STATE_TTL_S", ttl)
+    with pytest.raises(ValueError, match="TTL"), TestClient(srv.app):
+        pass

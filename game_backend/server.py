@@ -11,7 +11,7 @@ Endpoints:
   - POST /commit_discovery: Persists stabilized player trajectories into
     shared_data/player_datasets.parquet.
   - POST /commit_solution_v2: Ruta v2. Delega en game_backend.adapter_v2 y
-    escribe el SOLUTION_SCHEMA de biolab.dataset (95 columnas, particionado).
+    escribe el SOLUTION_SCHEMA de biolab.dataset (96 columnas, particionado).
     Convive con los endpoints legados sin tocarlos: ni comparten modelo de
     peticion, ni esquema, ni fichero de salida.
 """
@@ -21,6 +21,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import threading
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -29,7 +31,7 @@ import httpx
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 # --- contratos y persistencia v2 -------------------------------------------
@@ -41,7 +43,13 @@ from biolab.config import load_settings
 from biolab.contracts import PlayerAction as PlayerActionV2
 from biolab.dataset import SOLUTION_SCHEMA, build_row, write_solutions
 from biolab.inference import InferenceConfigError, InferenceUnavailable
-from game_backend.session_state import SessionStateStore
+from game_backend.session_state import (
+    SessionKey,
+    SessionStateStore,
+    SqliteStateStore,
+    StateBackend,
+    validate_ttl,
+)
 
 # ---------------------------------------------------------------------------
 # Paths & Constants
@@ -52,9 +60,30 @@ SHARED_DATA_DIR = BASE_DIR / "shared_data"
 BASAL_PROFILES_PATH = SHARED_DATA_DIR / "basal_profiles.json"
 PLAYER_DATASETS_PATH = SHARED_DATA_DIR / "player_datasets.parquet"
 
-# Estado homeostatico por sesion para /commit_solution_v2. En memoria y por
-# proceso: con varios workers hace falta un backend compartido (ver session_state).
-HOMEOSTASIS_STORE = SessionStateStore()
+# Estado homeostatico por sesion para /commit_solution_v2. Se construye desde la
+# configuracion en el primer uso (y al arrancar, para que un TTL invalido tumbe
+# el proceso): SQLite por defecto, en memoria con BIOLAB_STATE_BACKEND=memory.
+_STATE_STORES: dict[tuple, StateBackend] = {}
+_STATE_LOCK = threading.Lock()
+
+
+def get_state_store(settings=None) -> StateBackend:
+    """Un almacen por configuracion (backend, ruta, TTL). Releer la configuracion
+    en cada peticion permite a los tests cambiar de base sin reiniciar."""
+    st = settings or load_settings()
+    if st.state_backend == "memory":
+        cfg: tuple = ("memory",)
+    elif st.state_backend == "sqlite":
+        cfg = ("sqlite", str(st.state_db), validate_ttl(st.state_ttl_s))
+    else:
+        raise InferenceConfigError(f"BIOLAB_STATE_BACKEND={st.state_backend!r} no reconocido")
+    with _STATE_LOCK:
+        store = _STATE_STORES.get(cfg)
+        if store is None:
+            store = SessionStateStore() if cfg[0] == "memory" else SqliteStateStore(cfg[1], ttl_s=cfg[2])
+            _STATE_STORES[cfg] = store
+        return store
+
 
 STRING_API_URL = "https://string-db.org/api/json/network"
 DEFAULT_DEG_THRESHOLD = 0.5
@@ -259,9 +288,14 @@ class CommitSolutionV2Request(BaseModel):
         description=(
             "True (produccion): solo se escriben filas admitidas. False: se "
             "escriben tambien las rechazadas, marcadas con is_clean=False y su "
-            "reject_reason, para inspeccionar la tuberia sin contaminar nada."
+            "reject_reason, para inspeccionar la tuberia sin contaminar nada. "
+            "No aplica a playtest: esas filas se guardan siempre, en su directorio."
         ),
     )
+    # Solo puede BAJAR a playtest. Hoy, sin token, todo lo que no lo pida es
+    # ciencia; derivar el origen en el servidor (denegar por defecto) es el PR D,
+    # y es requisito antes de abrir el servidor a terceros.
+    client_mode: Literal["science", "playtest"] | None = None
 
 
 class CommitSolutionV2Response(BaseModel):
@@ -290,6 +324,8 @@ class CommitSolutionV2Response(BaseModel):
     # dejo el turno anterior de la misma sesion
     homeostasis_carried: bool = False
     homeostasis_warning: str | None = None
+    # science | playtest: de donde se considera que viene la partida
+    client_origin: str = "science"
 
 
 class QuantizedCellGemmaEngine:
@@ -486,10 +522,20 @@ def build_protein_geometry(
 # FastAPI Application
 # ---------------------------------------------------------------------------
 
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    # Valida el TTL y abre (o crea) la base de estado al ARRANCAR: un TTL de 0,
+    # negativo o en milisegundos tumba el proceso aqui, no a mitad de partida.
+    get_state_store()
+    yield
+
+
 app = FastAPI(
     title="BioLab InSilico — Game Backend API",
     version="0.1.0",
     description="FastAPI backend for CellGemma + ExpressionDecoder simulation, STRING-db Boss evaluation, and discovery persistence.",
+    lifespan=_lifespan,
 )
 
 cellgemma_engine = QuantizedCellGemmaEngine()
@@ -642,8 +688,30 @@ async def commit_discovery(request: CommitDiscoveryRequest) -> CommitDiscoveryRe
     )
 
 
+def client_origin(body_mode: str | None, header_mode: str | None) -> str:
+    """Origen de la partida segun lo que DECLARA el cliente.
+
+    Solo sirve para bajar a playtest: cualquiera de las dos senales lo pide y
+    gana. Un valor de cabecera desconocido es un error de la peticion (422), no
+    se adivina. Mientras no exista el PR D (origen derivado en el servidor con
+    token e identidad de Tailscale), un cliente que no declara nada cuenta como
+    ciencia: el servidor solo debe escuchar en 127.0.0.1.
+    """
+    header = None
+    if header_mode is not None:
+        header = header_mode.strip().lower()
+        if header not in ("science", "playtest"):
+            raise HTTPException(status_code=422, detail=f"X-Client-Mode desconocido: {header_mode!r}")
+    if "playtest" in (body_mode, header):
+        return "playtest"
+    return "science"
+
+
 @app.post("/commit_solution_v2", response_model=CommitSolutionV2Response)
-async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolutionV2Response:
+async def commit_solution_v2(
+    request: CommitSolutionV2Request,
+    x_client_mode: str | None = Header(None, alias="X-Client-Mode"),
+) -> CommitSolutionV2Response:
     """Resuelve un turno v2 y persiste la fila en el SOLUTION_SCHEMA.
 
     No toca /simulate_turn ni /commit_discovery: esta ruta tiene su propio modelo
@@ -664,9 +732,25 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
     from game_backend.adapter_v2 import resolve_turn_v2_with_state
 
     settings = load_settings()
-    session_key = str(request.action.session_id)
+    origin = client_origin(request.client_mode, x_client_mode)
+    try:
+        store = get_state_store(settings)
+    except ValueError as exc:  # TTL o backend de estado mal configurados
+        raise HTTPException(status_code=503, detail=f"almacen de estado mal configurado: {exc}") from exc
+    # principal fijo hasta que el servidor sepa quien llama (PR D)
+    session_key = SessionKey(origin, "local", str(request.action.session_id))
     turn = request.action.turn
-    start, carry_warning = HOMEOSTASIS_STORE.start_state(session_key, turn)
+    latest = store.latest_turn(session_key)
+    if latest is not None and turn < latest:
+        # Reenviar un turno ya superado reescribiria el pasado de la celula y
+        # dejaria el estado guardado incoherente con el ultimo turno jugado.
+        # Reenviar el MISMO ultimo turno si se permite: es un reintento y parte
+        # del mismo estado (t-1), asi que da la misma fila.
+        raise HTTPException(
+            status_code=409,
+            detail=f"turno {turn} ya superado: el ultimo turno guardado de esta sesion es {latest}",
+        )
+    start, carry_warning = store.start_state(session_key, turn)
     try:
         state, encounter, state_out = resolve_turn_v2_with_state(request.action, state=start)
     except InferenceUnavailable as exc:
@@ -683,7 +767,7 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
     # Se guarda en cuanto el turno se resuelve, antes de escribir la fila: la
     # celula vivio el turno aunque la fila no pase el filtro de limpieza.
     if state_out is not None:
-        HOMEOSTASIS_STORE.save(session_key, turn, state_out)
+        store.save(session_key, turn, state_out)
     if carry_warning is not None:
         state = state.model_copy(update={"warnings": [*state.warnings, carry_warning]})
 
@@ -697,8 +781,17 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         turns_used=request.turns_used or request.action.turn,
         verifier=request.verifier,
         player_salt=settings.player_salt or "rotate-me",
+        client_origin=origin,
     )
-    result = write_solutions([row], settings.dataset_dir, filter_clean=request.filter_clean)
+    # Doble barrera para playtest: la regla cero de is_clean() la rechaza Y va a
+    # otro directorio, asi que el parquet cientifico ni se abre. Se guarda
+    # siempre (sirve para analizar la experiencia de juego), sin filter_clean.
+    if origin == "playtest":
+        target = settings.playtest_dataset_dir
+        result = write_solutions([row], target, filter_clean=False)
+    else:
+        target = settings.dataset_dir
+        result = write_solutions([row], target, filter_clean=request.filter_clean)
 
     physiology = state.physiology
     sampling = state.sampling
@@ -707,7 +800,7 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         reject_reason=row["reject_reason"],
         rows_written=result["written"],
         rejected=result["rejected"],
-        dataset_root=str(settings.dataset_dir),
+        dataset_root=str(target),
         schema_columns=len(SOLUTION_SCHEMA),
         inference_backend=sampling.backend if sampling else "unknown",
         snr_provenance=sampling.snr_provenance if sampling else "approximated",
@@ -721,6 +814,7 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         cell_danger_response=physiology.cell_danger_response if physiology else None,
         homeostasis_carried=start is not None,
         homeostasis_warning=carry_warning,
+        client_origin=origin,
     )
 
 

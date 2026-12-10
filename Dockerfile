@@ -39,6 +39,8 @@ USER biolab
 # Todas las rutas relativas al repo: la imagen no sabe donde esta clonada.
 ENV BIOLAB_DATA_DIR=/app/shared_data \
     BIOLAB_DATASET_DIR=/app/data/solutions \
+    BIOLAB_PLAYTEST_DATASET_DIR=/app/data/playtest \
+    BIOLAB_STATE_DB=/app/data/state/sessions.db \
     BIOLAB_CACHE_DIR=/app/.cache \
     HF_HOME=/app/.cache/huggingface \
     INFERENCE_BACKEND=surrogate \

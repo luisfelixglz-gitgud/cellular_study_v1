@@ -14,6 +14,10 @@ Variables reconocidas
 BIOLAB_DATA_DIR       directorio de datos compartidos   (def. <repo>/shared_data)
 BIOLAB_BASAL_PROFILES perfil basal                      (def. <data>/basal_profiles.json)
 BIOLAB_DATASET_DIR    raiz del parquet de soluciones     (def. <repo>/data/solutions)
+BIOLAB_PLAYTEST_DATASET_DIR filas de playtest, nunca ciencia (def. <repo>/data/playtest)
+BIOLAB_STATE_BACKEND  "sqlite" | "memory"                (def. sqlite)
+BIOLAB_STATE_DB       estado de sesion en SQLite         (def. <repo>/data/state/sessions.db)
+BIOLAB_STATE_TTL_S    caducidad del estado de sesion, s  (def. 86400; se valida al arrancar)
 BIOLAB_CACHE_DIR      cachés del proyecto               (def. <repo>/.cache)
 HF_HOME               cache de pesos de modelos          (def. <cache>/huggingface)
 BIOLAB_PLAYER_SALT    sal del seudonimo de jugador       (sin defecto en produccion)
@@ -75,6 +79,16 @@ class Settings:
     data_dir: Path = field(default_factory=lambda: _path("BIOLAB_DATA_DIR", REPO_ROOT / "shared_data"))
     cache_dir: Path = field(default_factory=lambda: _path("BIOLAB_CACHE_DIR", REPO_ROOT / ".cache"))
     dataset_dir: Path = field(default_factory=lambda: _path("BIOLAB_DATASET_DIR", REPO_ROOT / "data" / "solutions"))
+    playtest_dataset_dir: Path = field(
+        default_factory=lambda: _path("BIOLAB_PLAYTEST_DATASET_DIR", REPO_ROOT / "data" / "playtest")
+    )
+
+    # --- estado de sesion
+    state_backend: str = field(default_factory=lambda: os.environ.get("BIOLAB_STATE_BACKEND", "sqlite").strip().lower())
+    state_db: Path = field(
+        default_factory=lambda: _path("BIOLAB_STATE_DB", REPO_ROOT / "data" / "state" / "sessions.db")
+    )
+    state_ttl_s: str = field(default_factory=lambda: os.environ.get("BIOLAB_STATE_TTL_S", "86400").strip())
 
     # --- inferencia
     backend: Backend = field(default_factory=lambda: os.environ.get("INFERENCE_BACKEND", "surrogate").strip().lower())  # type: ignore[assignment]
@@ -123,6 +137,10 @@ class Settings:
             problems.append("INFERENCE_BACKEND=cellgemma y SYNTHETIC_SMOKE_TEST=1 son excluyentes")
         if not 0.0 < self.temperature <= 2.0:
             problems.append(f"CELLGEMMA_TEMPERATURE={self.temperature} fuera de (0, 2]")
+        if self.state_backend not in ("sqlite", "memory"):
+            problems.append(f"BIOLAB_STATE_BACKEND={self.state_backend!r} no reconocido")
+        if self.playtest_dataset_dir == self.dataset_dir:
+            problems.append("BIOLAB_PLAYTEST_DATASET_DIR no puede ser BIOLAB_DATASET_DIR")
         if self.n_genes < 1:
             problems.append(f"CELLGEMMA_N_GENES={self.n_genes} debe ser >= 1")
         if self.player_salt is None:
@@ -145,6 +163,10 @@ class Settings:
             "repo_root": str(self.repo_root),
             "data_dir": str(self.data_dir),
             "dataset_dir": str(self.dataset_dir),
+            "playtest_dataset_dir": str(self.playtest_dataset_dir),
+            "state_backend": self.state_backend,
+            "state_db": str(self.state_db),
+            "state_ttl_s": self.state_ttl_s,
             "basal_profiles": str(self.basal_profiles),
             "cache_dir": str(self.cache_dir),
             "hf_home": str(self.hf_home),
