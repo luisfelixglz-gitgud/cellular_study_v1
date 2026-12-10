@@ -13,10 +13,35 @@ fase · **MEDIA** mejora sin bloqueo. Detalle en `DESIGN.md`.
 - [x] PR C (#12): estado en SQLite, 409, `client_origin` y regla cero de
       playtest. 2.3.0.
 
+## Primera corrida real en GPU (RTX 5070)
+
+Protocolo y criterios Go/No-Go en `RISK_ASSESSMENT_AND_MITIGATION.md`.
+
+- [x] `requirements-gpu.txt`: indice cu128/cu130 para sm_120, `torch>=2.7`,
+      `bitsandbytes>=0.45.3`, orden de instalacion con `--inexact`.
+- [ ] **CRITICA** R0: comprobar en el Hub que `CELLGEMMA_MODEL_ID` existe,
+      aceptar licencia y alinear `build_prompt` con la model card. Humo con
+      `n_samples=2`.
+- [ ] **ALTA** Piloto `n_samples=6`, T=0.7, linajes A549/HEK293T/HeLa/K562,
+      enviado con `filter_clean=false`. Reportar mediana/IQR de `snr_median`.
+- [ ] **ALTA** Comparar NF4 contra bf16 en el mismo piloto (Wilcoxon pareado
+      por `combo_key`).
+- [ ] **MEDIA** Definir un control positivo con cita sobre el panel de 29 genes.
+- [ ] **MEDIA** Perfil basal mas amplio con fuente (hoy 29 genes por linaje;
+      cambia salidas: sube `DATASET_VERSION`).
+- [ ] **MEDIA** Umbral del 60 % del criterio Go/No-Go 1: provisional, sin fuente.
+
+## Analisis
+
+- [ ] **ALTA** `biolab/analytics.py` + `tests/test_analytics.py` (PR aparte):
+      lee solo `BIOLAB_DATASET_DIR`, filtra `is_clean` y la `DATASET_VERSION`
+      vigente, no inventa valores ante ausencia, FDR sobre la familia real.
+
 ## Motor
 
 - [ ] **ALTA** Eje endocrino en segundos: hoy retardo y decaimiento estan en
-      turnos de juego. Necesita semividas con fuente por hormona.
+      turnos de juego. Necesita semividas con fuente por hormona (cortisol,
+      insulina, T3). Sube `DATASET_VERSION` si cambia las distribuciones.
 - [x] PR E: `optics.duration_s > turn_duration_s` → 422; carga optica repartida
       sobre su ventana.
 - [ ] **MEDIA** `ATTENUATION_FLOOR = 0.02` y `DOSE_ACTIVITY_THRESHOLD = 1e-3`:
@@ -39,3 +64,9 @@ fase · **MEDIA** mejora sin bloqueo. Detalle en `DESIGN.md`.
 - [ ] **ALTA** UI ligera (Streamlit) que envia el token `playtest` siempre.
 - [ ] **MEDIA** `/docs` y `/openapi.json` ocultos para playtest; auditoria;
       copia de seguridad del Parquet cientifico.
+
+## Despues
+
+- [ ] **MEDIA** Backend `INFERENCE_BACKEND=replay`: releer replicas GPU ya
+      verificadas desde Parquet para desarrollar sin GPU. `admits_clean=True`
+      solo si la procedencia original era `cellgemma`.

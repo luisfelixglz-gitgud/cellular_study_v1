@@ -1,0 +1,59 @@
+# Evaluación de riesgos y protocolo de mitigación — BioLab In-Silico
+
+Fuente de verdad compartida por los agentes (planificación/PRs y ejecución local en la RTX 5070) para la **primera
+corrida real con `INFERENCE_BACKEND=cellgemma`**. Leer antes de tocar el motor de inferencia o el análisis.
+
+Convención: todo número sin fuente lleva la marca **[provisional, sin fuente]**. Se sustituye cuando haya dato
+medido o cita; no se usa como criterio científico definitivo mientras la lleve.
+
+Estado base: `main` con el PR #14 mergeado. La versión del dataset y el número de tests no se copian aquí (caducan):
+`DATASET_VERSION` en `biolab/dataset.py`, `uv run pytest` para el conteo.
+
+## 1. Matriz de riesgos
+
+| ID | Riesgo | Impacto | Causa raíz (verificada en el repo salvo indicación) | Mitigación obligatoria |
+|---|---|---|---|---|
+| **R0** | **El modelo y el prompt no están validados** | Crítico | `CellGemmaSampler` está implementado pero nunca se ha ejecutado (`biolab/inference.py`, docstring "SIN VERIFICAR"). El id `google/cellgemma-e4b` no está comprobado contra el Hub, y el prompt (`cell_line: … deltas:`) es un formato propio, no el del entrenamiento del modelo. Un formato ajeno da texto que `_parse` rechaza (`InferenceUnavailable`) o, peor, números sin significado biológico. | Antes del piloto: confirmar en el Hub que el id existe, aceptar su licencia y leer la *model card* para el formato de prompt. Corrida de humo con `n_samples=2` sobre una sola combinación. Si el formato no coincide, se para y se abre un PR que adapte `build_prompt` a la *model card*; no se ajusta el parseo para "que pase". |
+| **R1** | **Degradación de señal por cuantización NF4** | Alto | `CELLGEMMA_LOAD_4BIT=1` por defecto. La cuantización puede reducir la varianza entre réplicas o desplazar las predicciones. Magnitud desconocida para este modelo [sin medir]. | Medirlo, no suponerlo: el mismo lote piloto en NF4 y en `bfloat16` (si cabe en VRAM; el cargador exige ≥ 6 GiB libres), y comparar `snr_median` por `combo_key` con Wilcoxon pareado. La descarga a CPU (*offloading*) no está implementada hoy: sería un PR aparte. |
+| **R2** | **Fuera de dominio** | Alto | `shared_data/basal_profiles.json` solo tiene **A549, HEK293T, HeLa y K562**. Que el corpus de CellGemma se concentre en líneas oncológicas/inmunes es [sin fuente: verificar en la *model card*]. | Las campañas `is_clean=True` se limitan a esos cuatro linajes. Añadir uno nuevo exige su perfil basal con fuente. |
+| **R3** | **Panel de genes pequeño** | Medio | El panel es `min(CELLGEMMA_N_GENES, genes del perfil)`: con 29 genes por linaje en el perfil actual, se modelan **29**, no 1000. El prompt sí incluye contexto STRING (hasta 200 aristas). | Documentar en cada informe el tamaño real del panel. Ampliar el perfil basal con fuente (p. ej. expresión de CCLE/DepMap) es un cambio de salida: sube `DATASET_VERSION`. |
+| **R4** | **Falsa dinámica multiturno** | Medio | CellGemma predice un estado post-perturbación estático; `HomeostasisState` encadena turnos. | `biolab/analytics.py` reporta por separado los turnos de descanso (`turn_kind="rest"`) y el colapso homeostático (`homeostatic_collapse`), para detectar oscilaciones artificiales. |
+| **R5** | **Contaminación o exposición temprana** | Crítico | Hasta el PR D, un cliente que no declara nada cuenta como ciencia (`DESIGN.md`, "Límite de seguridad"). Además, `data/` puede contener filas de versiones anteriores. | Servidor solo en `127.0.0.1` hasta mergear el PR D (origen decidido por el servidor; ver `DESIGN.md`). El análisis lee solo `BIOLAB_DATASET_DIR` (nunca `data/` entero, que incluye `data/playtest`) y filtra por la `DATASET_VERSION` vigente. |
+
+## 2. Criterios Go / No-Go para escalar el dataset en GPU
+
+1. **Calidad estocástica.** Al menos el **60 %** [provisional, sin fuente] de las filas del piloto con
+   `inference_backend == "cellgemma"` tienen `snr_median >= 2.0` (el umbral sí es el del código: `is_clean()`).
+   **Importante:** se mide sobre *todas* las filas del piloto, no solo las `is_clean=True`. La puerta ya descarta
+   `snr_median < 2.0`, así que entre las limpias la tasa sería 100 % por construcción. Para tenerlas, el piloto se
+   envía con `filter_clean=false`.
+2. **Estabilidad bioenergética.** Ningún turno `rest` sin estímulo termina con `homeostatic_collapse == True`. Se
+   usa el indicador del motor en lugar de un corte de ATP inventado. Los turnos `rest` siempre son `is_clean=False`
+   (`turno_solo_fisiologia`), así que este criterio se evalúa sobre filas no limpias, y el informe lo indica.
+3. **Integridad.** El 100 % de las filas del piloto pasan `SOLUTION_SCHEMA` (lo garantiza `write_solutions`) y no
+   tienen `NaN`/`inf` en `snr_median`, `epistasis_index` ni `atp_final`.
+
+"Control positivo" sigue sin definir en el repo: hace falta elegir una perturbación con efecto conocido sobre el
+panel de 29 genes (con cita) antes de usarla como referencia. Hasta entonces, el criterio 1 se aplica al piloto
+completo.
+
+## 3. Protocolo de la primera corrida (Windows, PowerShell 5.1)
+
+```powershell
+# 0. Estado real
+git status; git log -1 --oneline            # main con #14 o posterior
+# 1. Entorno: el orden importa (ver cabecera de requirements-gpu.txt)
+uv sync --locked --inexact
+uv pip install torch --index-url https://download.pytorch.org/whl/cu128
+uv pip install -r requirements-gpu.txt
+uv run python -c "import torch; print(torch.__version__, torch.cuda.is_available(), torch.cuda.get_device_capability())"
+# 2. Caché de pesos: variable de entorno, nunca en el código. Ejemplo para esta máquina:
+$env:HF_HOME = "D:\AI\stuffforai\.cache\huggingface"
+uv run hf auth whoami                       # huggingface-cli está obsoleto
+# 3. Modo científico (falla ruidoso si falta algo)
+$env:INFERENCE_BACKEND = "cellgemma"; $env:CELLGEMMA_TEMPERATURE = "0.7"
+```
+
+Después: humo (R0) con `n_samples=2`, y luego un piloto con `n_samples=6` (el contrato admite 4 a 32) sobre los
+cuatro linajes, enviado con `filter_clean=false`. Reportar `snr_median` (mediana e IQR) y la tasa del criterio 1
+antes de escalar.
