@@ -471,6 +471,19 @@ def test_los_ficheros_de_despliegue_existen_y_son_coherentes():
     assert "bitsandbytes" in gpu
 
 
+def test_requirements_gpu_soporta_blackwell_sm120():
+    """RTX 50xx (sm_120): cu124/cu126 no traen kernels y fallan con 'no kernel
+    image'. Primer torch estable con sm_120: 2.7; primer bitsandbytes con la
+    biblioteca CUDA 12.8: 0.45.3 (comprobado en la rueda de PyPI)."""
+    gpu = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
+    reqs = {ln.split(">=")[0]: ln.split(">=")[1] for ln in gpu.splitlines() if ">=" in ln and not ln.startswith("#")}
+    assert reqs["torch"] == "2.7"
+    assert reqs["bitsandbytes"] == "0.45.3"
+    assert "--index-url https://download.pytorch.org/whl/cu128" in gpu
+    assert "whl/cu124" not in gpu
+    assert "uv sync --locked --inexact" in gpu  # sin --inexact uv desinstala torch
+
+
 def test_el_dockerfile_no_fija_rutas_del_anfitrion():
     txt = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert not re.search(r"(?<![A-Za-z:])[A-Za-z]:[\\](?!n)", txt)  # letra de unidad

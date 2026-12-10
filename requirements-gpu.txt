@@ -1,16 +1,32 @@
 # Modo Cientifico (INFERENCE_BACKEND=cellgemma). NO se instala en CI ni en
 # Codespaces sin GPU: son varios GB y no aportan nada sin CUDA.
 #
-# torch se instala aparte y con el indice de la rueda CUDA que toque, porque el
-# paquete de PyPI no siempre trae el CUDA correcto:
-#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+# Orden de instalacion (importa):
+#   1) uv sync --locked --inexact
+#      --inexact es obligatorio: sin el, uv sync DESINSTALA todo lo que no esta
+#      en uv.lock, y torch/bitsandbytes no estan ahi a proposito.
+#   2) torch desde el indice CUDA de PyTorch, nunca desde PyPI en Windows (la
+#      rueda de PyPI para Windows es solo CPU):
+#        uv pip install torch --index-url https://download.pytorch.org/whl/cu128
+#   3) uv pip install -r requirements-gpu.txt
+#      (torch ya cumple el minimo, asi que uv no lo reemplaza)
 #
-# bitsandbytes solo tiene ruedas con CUDA para Linux y Windows x86_64.
-# Se instala ENCIMA del entorno base que gestiona uv:
-#   uv sync --frozen
-#   uv pip install -r requirements-gpu.txt
-torch>=2.4
+# Indice CUDA segun GPU. Blackwell (RTX 50xx, sm_120) necesita CUDA >= 12.8:
+#   - cu128: torch 2.7 a 2.11. Primer torch estable con sm_120 = 2.7.0
+#     (https://pytorch.org/blog/pytorch-2-7/). Verificado en RTX 5070 con
+#     torch 2.11.0+cu128, capability (12, 0).
+#   - cu130: torch >= 2.12. PyTorch 2.12 retira cu128 de sus binarios
+#     (https://dev-discuss.pytorch.org/t/introducing-cuda-13-2-and-deprecating-cuda-12-8-release-2-12/3337).
+#     Requiere driver con CUDA >= 13.0.
+#   - cu124/cu126 NO tienen kernels sm_120: en una RTX 50xx fallan con
+#     "no kernel image is available for execution on the device".
+#
+# bitsandbytes: 0.45.3 es la primera version cuya rueda (Linux y Windows x86_64)
+# trae la biblioteca CUDA 12.8 con kernels sm_120 (comprobado abriendo la rueda
+# de PyPI: libbitsandbytes_cuda128 aparece en 0.45.3 y no en 0.45.2). Tabla de
+# soporte: https://huggingface.co/docs/bitsandbytes/en/installation
+torch>=2.7
 transformers>=4.44
 accelerate>=0.33
-bitsandbytes>=0.43
+bitsandbytes>=0.45.3
 safetensors>=0.4

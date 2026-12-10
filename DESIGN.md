@@ -592,9 +592,12 @@ importar haría mentir a los tests y a cualquier proceso que cambie el entorno.
 
 ## 4. Despliegue
 
-`requirements.txt` sin torch: 151 tests y el backend FastAPI corren en CPU.
-`requirements-gpu.txt` aparte, con la nota de que `torch` necesita el índice de la
-rueda CUDA correcta. `Dockerfile` ligero (python:3.12-slim), dependencias en su
+`pyproject.toml` + `uv.lock` sin torch: los tests y el backend FastAPI corren en CPU.
+`requirements-gpu.txt` aparte, instalado encima con `uv pip` tras
+`uv sync --locked --inexact` (sin `--inexact` uv desinstala torch). `torch` sale del
+índice CUDA de PyTorch: `cu128` (torch 2.7–2.11) o `cu130` (torch ≥ 2.12) para
+Blackwell/sm_120; `cu124`/`cu126` no tienen kernels sm_120. `bitsandbytes ≥ 0.45.3`
+por el mismo motivo. Fuentes en el propio fichero. `Dockerfile` ligero (python:3.12-slim), dependencias en su
 propia capa antes del código, usuario sin privilegios con los directorios de
 escritura cedidos antes de bajar de usuario, `exec` en el CMD para que uvicorn sea
 PID 1 y reciba SIGTERM. `.gitattributes` con `eol=lf`: sin eso un Dockerfile con
