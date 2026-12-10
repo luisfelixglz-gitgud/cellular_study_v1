@@ -63,7 +63,7 @@ EXIT_ENV, EXIT_HUB, EXIT_LOAD, EXIT_INFER = 2, 3, 4, 5
 DIAGNOSES: tuple[tuple[tuple[str, ...], str], ...] = (
     # primero los mas especificos: los mensajes largos traen URLs y numeros
     (
-        ("dispatched on the CPU or the disk",),
+        ("dispatched on the CPU or the disk", "RAM insuficiente para CELLGEMMA_CPU_OFFLOAD"),
         "el modelo cuantizado no cabe entero en VRAM (lo que bnb no cuantiza, p. ej. embeddings, queda en bf16). "
         "Mira el plan de memoria [2b] y pide offload a CPU del grupo grande no cuantizado con "
         "CELLGEMMA_CPU_OFFLOAD=<subcadena del modulo>. Cuesta latencia; nunca se descarga a disco",
@@ -335,6 +335,15 @@ def memory_plan(rep: Report) -> None:
             for name, g in top
         ],
     )
+    vram_free = rep.data["steps"].get("env", {}).get("vram_free_gib")
+    if vram_free is not None:
+        rep.step("plan", headroom_gib_no_offload=round(vram_free - total / gib, 2))
+    try:
+        import psutil  # dependencia de accelerate
+
+        rep.step("plan", ram_available_gib=round(psutil.virtual_memory().available / gib, 2))
+    except ImportError:
+        pass
     if st.cpu_offload:
         off = sum(g["gpu_bytes"] for name, g in groups.items() if any(p in name for p in st.cpu_offload))
         ram = sum(g["params"] * 4 for name, g in groups.items() if any(p in name for p in st.cpu_offload))
@@ -342,6 +351,7 @@ def memory_plan(rep: Report) -> None:
             "plan",
             cpu_offload=list(st.cpu_offload),
             est_gpu_gib_with_offload=round((total - off) / gib, 2),
+            # llm_int8_enable_fp32_cpu_offload: lo descargado vive en RAM en fp32
             est_cpu_ram_gib_fp32=round(ram / gib, 2),
         )
 
@@ -353,6 +363,12 @@ def load_model(rep: Report):
 
     from game_backend.adapter_v2 import build_sampler
 
+    plan = rep.data["steps"].get("plan", {})
+    need, have = plan.get("est_cpu_ram_gib_fp32"), plan.get("ram_available_gib")
+    if need is not None and have is not None and need > have:
+        raise RuntimeError(
+            f"RAM insuficiente para CELLGEMMA_CPU_OFFLOAD: hacen falta ~{need} GiB (fp32) y hay {have} GiB libres"
+        )
     sampler = build_sampler()
     if sampler.backend != "cellgemma" or not sampler.admits_clean:
         raise RuntimeError(f"el sampler resuelto es {sampler.backend!r}: se esperaba cellgemma (sin surrogate)")

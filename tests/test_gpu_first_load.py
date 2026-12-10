@@ -135,3 +135,15 @@ def test_local_shards_lee_el_index_y_no_exige_snapshot_completo(monkeypatch, tmp
     shards = gfl._local_shards("x/y")
     assert [p.name for p in shards] == ["m-00001.safetensors", "m-00002.safetensors"]
     assert calls[0] == "model.safetensors.index.json"
+
+
+def test_sin_offload_todo_en_gpu0_nunca_auto(monkeypatch):
+    """'auto' planifica offload a CPU/disco por su cuenta: sin offload pedido, el
+    mapa es la GPU 0 entera y si no cabe, OOM ruidoso."""
+    from biolab.config import load_settings
+    from biolab.inference import CellGemmaSampler
+
+    monkeypatch.delenv("CELLGEMMA_CPU_OFFLOAD", raising=False)
+    smp = CellGemmaSampler(load_settings())
+    assert smp._device_map("cuda", None) == {"": 0}
+    assert smp._device_map("cpu", None) is None

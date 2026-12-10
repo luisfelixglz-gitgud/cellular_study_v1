@@ -246,14 +246,17 @@ class CellGemmaSampler(ReplicateSampler):
 
     # ------------------------------------------------------------- carga
     def _device_map(self, device: str, auto_cls):
-        """Sin CELLGEMMA_CPU_OFFLOAD: "auto" en GPU (y si no cabe, bitsandbytes
-        falla: ruidoso). Con offload: mapa explicito, cada modulo hoja a la GPU 0
-        salvo los que contienen alguno de los patrones, que van a CPU. Nunca a
-        disco."""
+        """Sin CELLGEMMA_CPU_OFFLOAD: TODO en la GPU 0 ({"": 0}); si no cabe, OOM
+        ruidoso. No se usa "auto": accelerate reserva en GPU el tamano del modulo
+        mas grande cuando hay CPU en el plan (aqui el embedding por capa, 5.65 GiB
+        medidos) y con eso un modelo de 8.85 GiB "no cabe" en 10.78 GiB libres; y
+        sin cuantizar, "auto" descargaria a CPU/disco en silencio.
+        Con offload: mapa explicito, cada modulo hoja a la GPU 0 salvo los que
+        contienen alguno de los patrones, que van a CPU. Nunca a disco."""
         if device != "cuda":
             return None
         if not self.settings.cpu_offload:
-            return "auto"
+            return {"": 0}
         from accelerate import init_empty_weights
         from transformers import AutoConfig
 

@@ -992,7 +992,10 @@ playtest) si la GPU aguanta dos copias del modelo.
   inferencia mínima por la ruta real del juego; falla con código y causa
   probable, nunca cae al surrogate. No escribe en el Parquet.
 - **Dependabot** ya no toca la pila GPU (`exclude-paths` + `ignore`).
-- **`CELLGEMMA_CPU_OFFLOAD`** (vacío por defecto). Primera carga real en la RTX 5070:
+- **Sin offload, todo en la GPU 0** (`device_map={"": 0}`, antes `"auto"`): con un
+  solo GPU es lo mismo cuando cabe, y cuando no cabe falla en vez de planificar
+  offload. Plan [2b] medido: ~8.85 GiB frente a 10.78 libres.
+- **`CELLGEMMA_CPU_OFFLOAD`** (vacío por defecto), plan B. Primera carga real en la RTX 5070:
   NF4 con `device_map="auto"` no cabe en 11.9 GiB porque bnb deja los embeddings en
   bf16. Con la variable, `device_map_from_names` asigna a CPU (fp32,
   `llm_int8_enable_fp32_cpu_offload`) los módulos cuyo nombre contiene algún patrón y
