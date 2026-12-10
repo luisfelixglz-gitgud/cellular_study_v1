@@ -18,8 +18,14 @@ WORKDIR /app
 
 # Las dependencias en su propia capa, antes del codigo: un cambio en el codigo
 # no invalida la instalacion y el rebuild baja de minutos a segundos.
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# uv fijado a la misma version que CI. --frozen instala exactamente uv.lock y
+# falla si pyproject.toml no coincide; --no-dev deja fuera pytest y ruff.
+COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
+ENV UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-cache
 
 COPY . .
 

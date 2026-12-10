@@ -6,16 +6,12 @@ esto. Lo que si se prueba es que pedirlo sin dependencias FALLE RUIDOSO en vez d
 caer al surrogate, que es la unica propiedad que protege el dataset.
 """
 import importlib
-import os
 import re
-from pathlib import Path
 
 import numpy as np
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import biolab.config as config_mod
 from biolab.config import REPO_ROOT, Settings, load_settings
 from biolab.dataset import SAMPLING_FIELDS, SOLUTION_SCHEMA, build_row, is_clean, write_solutions
 from biolab.inference import (
@@ -437,13 +433,15 @@ def test_los_ejes_decaen_de_forma_independiente():
 
 # ------------------------------------------------------------ despliegue
 def test_los_ficheros_de_despliegue_existen_y_son_coherentes():
-    for f in ("requirements.txt", "requirements-gpu.txt", "Dockerfile",
+    for f in ("pyproject.toml", "uv.lock", "requirements-gpu.txt", "Dockerfile",
               ".dockerignore", ".env.example"):
         assert (REPO_ROOT / f).is_file(), f
-    req = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
-    assert "torch" not in req          # la imagen ligera no lleva GPU
+    lock = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+    assert 'name = "torch"' not in lock    # la imagen ligera no lleva GPU
+    docker = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "uv sync --frozen" in docker    # la imagen instala lo mismo que CI
     gpu = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
-    assert "bitsandbytes" in gpu and "-r requirements.txt" in gpu
+    assert "bitsandbytes" in gpu
 
 
 def test_el_dockerfile_no_fija_rutas_del_anfitrion():

@@ -12,8 +12,8 @@ from biolab.contracts import (
 )
 from biolab.dataset import PHYSIOLOGY_FIELDS, SOLUTION_SCHEMA, build_row, is_clean
 from biolab.homeostasis import (
-    ANTIOX_GENES, ATP_COLLAPSE, ATP_POOL_MOLECULES, ATTENUATION_FLOOR, CDR_THRESHOLD,
-    ELEMENTARY_CHARGE, HORMONES, MITO_GENES, PHYSIOLOGY_GENES, STRAIN_FREE,
+    ATP_COLLAPSE, ATP_POOL_MOLECULES, ATTENUATION_FLOOR, CDR_THRESHOLD,
+    ELEMENTARY_CHARGE, HORMONES, PHYSIOLOGY_GENES, STRAIN_FREE,
     TOXIC_COLLAPSE, CellularHomeostasisEngine, HomeostasisState, HormoneDose,
     ensure_physiology_genes,
 )

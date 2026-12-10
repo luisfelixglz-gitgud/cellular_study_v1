@@ -114,8 +114,8 @@ def _interp_optics(wavelength_nm: float) -> TissueOptics:
     con lambda en la ventana 400-700 nm, asi que interpolar en log evita los
     codos artificiales de la interpolacion lineal."""
     lams = np.array(sorted(TISSUE_OPTICS), dtype=float)
-    mu_a = np.array([TISSUE_OPTICS[int(l)].mu_a for l in lams])
-    mu_s = np.array([TISSUE_OPTICS[int(l)].mu_s_prime for l in lams])
+    mu_a = np.array([TISSUE_OPTICS[int(w)].mu_a for w in lams])
+    mu_s = np.array([TISSUE_OPTICS[int(w)].mu_s_prime for w in lams])
     lam = float(np.clip(wavelength_nm, lams[0], lams[-1]))
     return TissueOptics(
         mu_a=float(np.exp(np.interp(lam, lams, np.log(mu_a)))),

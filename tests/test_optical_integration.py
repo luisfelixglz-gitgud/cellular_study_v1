@@ -100,7 +100,7 @@ def test_readout_coherente_con_la_fisica():
     assert o is not None
     assert o.opsin == "chr2_h134r" and o.wavelength_nm == 470.0
     assert o.irradiance_eff_mw_mm2 > 0 and o.spectral_efficiency > 0.9
-    assert o.delta_vm_mv > 0 and not o.spike_threshold_crossed is None
+    assert o.delta_vm_mv > 0 and o.spike_threshold_crossed is not None
     assert 0.0 <= o.phototoxicity <= 1.0
     assert o.bl_irradiance_mw_mm2 is None
 
@@ -131,7 +131,8 @@ def test_la_fototoxicidad_estrecha_el_umbral_critico():
 def test_cluster_estable_entre_procesos():
     """embed_cluster venia de hash(), salado por proceso: el elemento del boss
     cambiaba al reiniciar el servidor."""
-    import subprocess, sys
+    import subprocess
+    import sys
     code = ("from game_backend.adapter_v2 import _stable_cluster;"
             "print(_stable_cluster('TP53'), _stable_cluster('MYC'))")
     outs = {subprocess.run([sys.executable, "-c", code], capture_output=True,

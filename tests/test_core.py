@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from biolab.boss import I_HARD, Z_CRIT, robust_scale, robust_z, score_epistasis, score_instability, trigger_boss_encounter
+from biolab.boss import I_HARD, robust_scale, robust_z, score_epistasis, score_instability, trigger_boss_encounter
 from biolab.contracts import Forecast, GeneResidual
 from biolab.dataset import SPLITS, assign_split
 

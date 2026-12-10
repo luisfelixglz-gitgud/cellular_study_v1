@@ -1,20 +1,70 @@
 name: tests
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Un push nuevo al mismo PR cancela la corrida anterior en vez de encolarse.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.11.32"
+
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # no existe el tag de major v10
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      # --locked falla si pyproject.toml y uv.lock no coinciden.
+      - run: uv sync --locked --only-group dev --python 3.12
+      - run: uv run --no-sync ruff check --output-format=github .
+
   pytest:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
     env:
       SYNTHETIC_SMOKE_TEST: "1"
       INFERENCE_BACKEND: surrogate
       BIOLAB_PLAYER_SALT: ci
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip }
-      - run: pip install -r requirements.txt
-      - run: python -m pytest tests -q
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2 # no existe el tag de major v10
+        with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
+      - run: uv sync --locked --python ${{ matrix.python-version }}
+      # testpaths en pyproject.toml incluye tests/ y game_backend/ (170 tests).
+      - run: uv run --no-sync pytest -q
       # El modo cientifico no se prueba en CI: no hay GPU. Lo que SI se prueba es
       # que pedirlo sin dependencias falle ruidoso en vez de caer al surrogate.
       - name: el modo cientifico falla ruidoso sin GPU
         env: { INFERENCE_BACKEND: cellgemma, SYNTHETIC_SMOKE_TEST: "0" }
-        run: python -m pytest tests/test_portability.py -q -k cientifico
+        run: uv run --no-sync pytest tests/test_portability.py -q -k cientifico
+
+  # La imagen instala desde uv.lock: si el Dockerfile se rompe, se ve aqui y
+  # no en el primer despliegue. Arranca el backend y espera a que /health responda.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t biolab:ci .
+      - name: el contenedor arranca y queda healthy
+        run: |
+          docker run -d --name biolab -e BIOLAB_PLAYER_SALT=ci -p 8000:8000 biolab:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && exit 0
+            sleep 1
+          done
+          docker logs biolab
+          exit 1
