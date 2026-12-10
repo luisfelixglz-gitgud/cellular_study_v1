@@ -717,3 +717,49 @@ falta un backend compartido (Redis, SQLite) detras de la misma interfaz
 
 Tests: `tests/test_session_state.py` (7 de unidad, 4 por HTTP). Con el servidor
 sin encadenar, fallan los dos que miran ATP/toxina y la hormona con retardo.
+
+---
+
+# v2.3.0 — balance cerrado e integrador exacto de ChR2
+
+## Homeostasis: nada se crea ni se destruye en un clip
+
+Antes, `step` descontaba los costes sin presupuesto y borraba el deficit con
+`clip(atp, 0, 1)`; la toxina por encima de 1.0 tambien se recortaba en silencio.
+En 2.000 turnos de regimen duro eso creaba ~4.700 pools de ATP y perdia ~990
+unidades de toxina, y `TurnCost` reportaba gastos que nadie pago.
+
+Ahora cada turno cierra dos balances exactos:
+
+    atp_out   = atp_in   + atp_synthesized - cost.total
+    toxic_out = toxic_in + toxic_influx    - toxic_drained - toxic_overflow
+
+- `cost` es lo PAGADO; `cost_demanded`, lo pedido; `atp_deficit`, la diferencia.
+- Si la demanda supera stock + sintesis, todas las partidas se racionan en la
+  misma proporcion (incluido el drenaje de toxina, que se paga). No hay una
+  prioridad biologica defendible entre bombear iones y detoxificar, y elegir una
+  seria un parametro oculto.
+- `toxic_overflow` registra la carga expulsada por encima de la capacidad.
+- La tension energetica pasa a medirse con la DEMANDA: una celula que no puede
+  pagar esta mas tensionada, no menos.
+
+`atp_deficit`, `toxic_overflow` y `cost_demanded` viven en `HomeostasisResult`;
+todavia no son columnas del parquet (eso exige subir `DATASET_VERSION`).
+
+## ChR2: propagador exacto en vez de Euler
+
+Euler explicito solo es positivo con `dt*k_on < 1`. A 10-50 mW y 0.5 mm,
+`dt*k_on` vale 1-6, y a 300 mW/mm^2 vale ~23: `C` salia negativo, la proyeccion
+al simplex lo ocultaba y la fraccion desensibilizada media salia 0.017 en vez de
+0.31. Como `k_on` es constante a trozos, `x(t+dt) = expm(A dt) x(t)` es exacto;
+solo hay dos matrices y se calculan una vez (`_expm`, escalado y cuadrado, sin
+SciPy). Coste por llamada igual que antes (~7 ms por segundo simulado).
+
+## Criterios de aceptacion (tests/test_acceptance_engine.py, test_session_state.py)
+
+| criterio | test |
+|---|---|
+| 1. balance de ATP y toxina < 1e-9 tras 2.000 turnos | `test_balance_cerrado_2000_turnos_*`, `test_sistema_cerrado_sin_entradas` |
+| 2. ChR2 sin NaN/inf ni divergencia hasta 300 mW/mm^2 (probado hasta 1.000) | `test_chr2_estable_sin_nan_ni_inf`, `test_el_propagador_conserva_la_probabilidad`, `test_convergencia_en_dt_a_300_mw` |
+| 3. el estado se acumula entre turnos de la misma sesion | `test_el_estado_acumula_durante_toda_la_sesion` |
+| 4. sesiones aisladas | `test_dos_sesiones_no_se_interfieren` |

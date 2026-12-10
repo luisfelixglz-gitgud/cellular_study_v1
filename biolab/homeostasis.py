@@ -189,7 +189,12 @@ class HomeostasisState:
 @dataclass(frozen=True)
 class TurnCost:
     """Desglose del gasto de ATP del turno. Auditable: si el ATP se hunde, esto
-    dice por donde se fue."""
+    dice por donde se fue.
+
+    En HomeostasisResult hay dos: `cost` es lo PAGADO (lo que sale del pool, y lo
+    unico que entra en el balance) y `cost_demanded` lo que el turno pidio. Solo
+    difieren cuando no hay ATP para todo; la diferencia es `atp_deficit`.
+    """
 
     ionic: float = 0.0
     synthesis: float = 0.0
@@ -219,6 +224,12 @@ class HomeostasisResult:
     cytokine_gain: float
     survival_penalty: float
     warnings: tuple[str, ...] = ()
+    # Cierre de los balances. Con ellos, por turno y sin redondeos de clip:
+    #   atp_out   = atp_in   + atp_synthesized - cost.total
+    #   toxic_out = toxic_in + toxic_influx    - toxic_drained - toxic_overflow
+    cost_demanded: TurnCost = TurnCost()
+    atp_deficit: float = 0.0       # demanda que no se pudo pagar
+    toxic_overflow: float = 0.0    # carga por encima de la capacidad (1.0), expulsada
 
 
 # ------------------------------------------------------------------ motor
@@ -385,45 +396,67 @@ class CellularHomeostasisEngine:
         # punto fijo quedaba en influx_truncado*(1-tasa) = 0.66: por debajo del
         # umbral de 0.75, asi que la respuesta de peligro era INALCANZABLE a ATP
         # pleno por mucha carga que metiera el jugador.
-        toxic_pre = float(max(0.0, st.toxic_load + influx))
+        toxic_in = float(max(0.0, st.toxic_load))
+        toxic_pre = toxic_in + influx
 
         # --- detoxificacion: limitada por ATP por DOS vias
         #     1) la tasa depende del ATP (saturacion de Michaelis)
         #     2) el bombeo se paga, y no se puede pagar mas de lo que hay
-        atp_availability = st.atp_stock / (st.atp_stock + ATP_K_DETOX)
+        atp_in = float(max(0.0, st.atp_stock))
+        atp_availability = atp_in / (atp_in + ATP_K_DETOX)
         detox_rate = float(DETOX_RATE_MAX * self.antiox_capacity * atp_availability)
-        desired = detox_rate * toxic_pre
-        budget = max(0.0, st.atp_stock) / (C_DETOX * horm.cost_gain + 1e-9)
-        drained = float(min(desired, budget))
-        toxic_out = float(np.clip(toxic_pre - drained, 0.0, 1.0))
+        desired = min(detox_rate * toxic_pre, toxic_pre)
+        budget = atp_in / (C_DETOX * horm.cost_gain + 1e-9)
+        drained_wanted = float(min(desired, budget))
 
-        # --- costes de ATP
-        cost = TurnCost(
+        # --- demanda de ATP del turno
+        demanded = TurnCost(
             ionic=self.ionic_atp_cost(charge_transfer_pc) * horm.cost_gain,
             synthesis=C_SYNTH * max(0.0, residual_magnitude) * horm.cost_gain,
-            detox=C_DETOX * drained * horm.cost_gain,
+            detox=C_DETOX * drained_wanted * horm.cost_gain,
         )
 
-        # --- sintesis: la celula sintetiza A DEMANDA, hasta su capacidad.
-        #     Los costes se descuentan PRIMERO y la sintesis rellena el deficit
-        #     resultante. Mi primera version multiplicaba la capacidad por
-        #     (1 - atp_stock) antes de gastar: con el pool lleno la sintesis valia
-        #     exactamente 0, asi que el turno 1 gastaba sin ingreso y CUALQUIER
-        #     jugada colapsaba. Una celula llena no deja de fosforilar; mantiene el
-        #     pool porque la sintesis iguala al consumo.
+        # --- capacidad de sintesis. Se evalua con la toxina que quedaria tras el
+        #     drenaje deseado: es la carga con la que la mitocondria trabaja.
         capacity = float(
             ATP_SYNTH_MAX
             * self.mito_capacity
             * horm.atp_synth_gain
-            * max(0.0, 1.0 - TOXIC_SYNTH_PENALTY * toxic_out)
+            * max(0.0, 1.0 - TOXIC_SYNTH_PENALTY * min(1.0, toxic_pre - drained_wanted))
         )
-        # La senal anabolica sube la GANANCIA del control, no solo el techo de
-        # capacidad: mientras la capacidad no sea el limite, tocar solo el techo no
-        # mueve el equilibrio y la hormona no hace nada observable.
+        # La celula sintetiza A DEMANDA, hasta su capacidad: repone una fraccion
+        # `gain` del deficit que dejaria la demanda. Una celula llena no deja de
+        # fosforilar; mantiene el pool porque la sintesis iguala al consumo.
+        # La senal anabolica sube la GANANCIA del control, no solo el techo.
         gain = float(np.clip(ATP_SYNTH_GAIN * horm.atp_synth_gain, 0.0, 0.98))
-        atp_mid = st.atp_stock - cost.total
+        atp_mid = atp_in - demanded.total
         synth = float(min(capacity, gain * max(0.0, 1.0 - atp_mid)))
-        atp_out = float(np.clip(atp_mid + synth, 0.0, 1.0))
+
+        # --- pago. Se paga como mucho lo que hay (stock + lo sintetizado). Si no
+        #     llega, TODAS las partidas se racionan en la misma proporcion: no hay
+        #     prioridad biologica defendible entre bombear iones y detoxificar, y
+        #     una prioridad arbitraria seria un parametro oculto. Antes el deficit
+        #     se borraba con clip(atp, 0, 1): el ATP salia de la nada y el TurnCost
+        #     reportaba un gasto que nadie pago.
+        available = atp_in + synth
+        if demanded.total > available and demanded.total > 0.0:
+            ratio = available / demanded.total
+        else:
+            ratio = 1.0
+        drained = drained_wanted * ratio
+        cost = TurnCost(
+            ionic=demanded.ionic * ratio,
+            synthesis=demanded.synthesis * ratio,
+            detox=C_DETOX * drained * horm.cost_gain,
+        )
+        deficit = float(max(0.0, demanded.total - cost.total))
+        # max(0, .) solo absorbe redondeo de 1 ulp cuando ratio < 1
+        atp_out = float(max(0.0, atp_in + synth - cost.total))
+
+        # --- toxina: lo que pasa de la capacidad no se borra, se contabiliza
+        toxic_raw = toxic_pre - drained
+        overflow = float(max(0.0, toxic_raw - 1.0))
+        toxic_out = float(toxic_raw - overflow)
 
         # --- banderas
         cdr = bool(toxic_out > CDR_THRESHOLD)
@@ -441,7 +474,9 @@ class CellularHomeostasisEngine:
             # recortaba, y la columna del parquet contradecia a la serie
             surv_pen = max(surv_pen, COLLAPSE_SURVIVAL_PENALTY)
 
-        strain = float(cost.total / (capacity + 1e-9))
+        # la tension es de DEMANDA: una celula que no puede pagar esta mas
+        # tensionada, no menos
+        strain = float(demanded.total / (capacity + 1e-9))
         atten = self.attenuation(atp_out, toxic_out, horm.receptor_sensitivity, strain)
 
         warns = list(self._warnings)
@@ -452,10 +487,17 @@ class CellularHomeostasisEngine:
             )
         if cdr:
             warns.append(f"respuesta de peligro celular activa (toxic={toxic_out:.3f})")
-        if desired > budget + 1e-12:
+        if desired > budget + 1e-12 or ratio < 1.0:
             warns.append(
                 "detoxificacion limitada por ATP: no hay energia para bombear toda la carga"
             )
+        if deficit > 0.0:
+            warns.append(
+                f"deficit de ATP: se pidieron {demanded.total:.3f} pools y solo se "
+                f"pagaron {cost.total:.3f}; todas las partidas racionadas a {ratio:.2f}"
+            )
+        if overflow > 0.0:
+            warns.append(f"carga toxica por encima de la capacidad: {overflow:.3f} expulsada")
 
         return HomeostasisResult(
             state_in=state,
@@ -478,6 +520,9 @@ class CellularHomeostasisEngine:
             cytokine_gain=cyt_gain,
             survival_penalty=surv_pen,
             warnings=tuple(dict.fromkeys(warns)),
+            cost_demanded=demanded,
+            atp_deficit=deficit,
+            toxic_overflow=overflow,
         )
 
 

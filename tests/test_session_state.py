@@ -175,3 +175,56 @@ def test_turno_sin_predecesor_parte_fresco_y_avisa(client, tmp_path):
     assert body["homeostasis_carried"] is False
     assert "turno 4" in body["homeostasis_warning"]
     assert _rows(tmp_path)[0]["atp_initial"] == 1.0
+
+
+def test_dos_sesiones_no_se_interfieren(client, tmp_path):
+    """Criterio 4. La sesion A intercalada con B debe dar exactamente las mismas
+    filas que A sola: si B tocara el estado de A, la segunda fila de A
+    cambiaria."""
+    leve = [_DRUG]
+    dura = [_OPTO, {**_DRUG, "intensity": 1.0}]
+
+    def estado(sid, turn):
+        st, _ = HOMEOSTASIS_STORE.start_state(sid, turn + 1)
+        return st
+
+    # A sola
+    HOMEOSTASIS_STORE.clear()
+    sid_solo = str(uuid4())
+    solo = []
+    for t in (1, 2, 3):
+        assert client.post("/commit_solution_v2",
+                           json=_payload(sid_solo, t, leve)).status_code == 200
+        solo.append(estado(sid_solo, t))
+
+    # A intercalada con B, que gasta mucho mas
+    HOMEOSTASIS_STORE.clear()
+    sid_a, sid_b = str(uuid4()), str(uuid4())
+    mix_a, mix_b = [], []
+    for t in (1, 2, 3):
+        assert client.post("/commit_solution_v2", json=_payload(sid_b, t, dura)).status_code == 200
+        assert client.post("/commit_solution_v2", json=_payload(sid_a, t, leve)).status_code == 200
+        mix_a.append(estado(sid_a, t))
+        mix_b.append(estado(sid_b, t))
+
+    # A no nota a B: mismo estado celular turno a turno
+    for s, m in zip(solo, mix_a):
+        assert (m.atp_stock, m.toxic_load, m.turn) == (s.atp_stock, s.toxic_load, s.turn)
+    # y B de verdad era distinta: si no, el test no probaria nada
+    assert mix_b[-1].toxic_load > mix_a[-1].toxic_load
+    assert mix_b[-1].atp_stock != mix_a[-1].atp_stock
+
+
+def test_el_estado_acumula_durante_toda_la_sesion(client, tmp_path):
+    """Criterio 3, mas alla de dos turnos: cada turno parte exactamente de donde
+    termino el anterior, sin reinicios, durante 6 turnos seguidos."""
+    sid = str(uuid4())
+    for t in range(1, 7):
+        r = client.post("/commit_solution_v2", json=_payload(sid, t, [_OPTO, _DRUG]))
+        assert r.status_code == 200
+        assert r.json()["homeostasis_carried"] is (t > 1)
+    by_turn = {r["turns_used"]: r for r in _rows(tmp_path)}
+    for t in range(2, 7):
+        assert by_turn[t]["atp_initial"] == pytest.approx(by_turn[t - 1]["atp_final"])
+        assert by_turn[t]["toxic_load_initial"] == pytest.approx(by_turn[t - 1]["toxic_load_final"])
+    assert by_turn[6]["toxic_load_initial"] > by_turn[2]["toxic_load_initial"]
