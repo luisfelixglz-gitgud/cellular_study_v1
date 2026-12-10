@@ -18,7 +18,7 @@ Decisiones:
   expirada o corrupta) NO se inventa: se parte de una celula fresca y se avisa.
 - Dos backends con la misma interfaz:
   * SqliteStateStore (por defecto): sobrevive a reinicios y lo comparten varios
-    workers. WAL + busy_timeout 5 s: sin busy_timeout, con 8 hilos y 2 procesos
+    workers. WAL + synchronous=NORMAL + busy_timeout 5 s: sin busy_timeout, con 8 hilos y 2 procesos
     escribiendo, se perdia el 71% de las escrituras ("database is locked").
   * SessionStateStore: en memoria y por proceso, para tests y desarrollo.
 """
@@ -212,6 +212,12 @@ class SqliteStateStore:
     def _connect(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=self.busy_timeout_ms / 1000.0)
         c.execute(f"PRAGMA busy_timeout={int(self.busy_timeout_ms)}")
+        # NORMAL en WAL: el commit no hace fsync (solo el checkpoint). La base no se
+        # corrompe; tras un corte de luz o caida del SO puede perderse el ultimo
+        # turno guardado, y el siguiente parte de celula fresca con aviso. Con FULL,
+        # en Windows cada commit hace FlushFileBuffers, el lock de escritura dura
+        # mas y con 10 escritores concurrentes alguno superaba busy_timeout.
+        c.execute("PRAGMA synchronous=NORMAL")
         return c
 
     def _run(self, fn):

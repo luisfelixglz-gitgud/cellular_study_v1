@@ -154,6 +154,13 @@ def test_aislamiento_por_origen_y_principal(db):
     assert len(st) == 4
 
 
+def test_conexion_wal_con_synchronous_normal(db):
+    st = SqliteStateStore(db)
+    with closing(st._connect()) as c:
+        assert c.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        assert c.execute("PRAGMA synchronous").fetchone()[0] == 1  # 1 = NORMAL
+
+
 # ------------------------------------------------------------ s5: concurrencia
 N_WRITES = 150
 
