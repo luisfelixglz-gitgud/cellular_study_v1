@@ -199,8 +199,9 @@ def test_reglas_opticas_solo_afectan_a_filas_opticas():
 
 def test_el_schema_crece_solo_en_las_columnas_fisicas():
     from biolab.dataset import SAMPLING_FIELDS
-    # 40 base + opticas + fisiologia + muestreo + is_clean + reject_reason
-    assert len(SOLUTION_SCHEMA) == (40 + len(OPTICS_FIELDS) + len(PHYSIOLOGY_FIELDS)
+    # 40 base + 3 de la accion (turn_kind, turn_duration_s, cell_density; v2.2.0)
+    # + opticas + fisiologia + muestreo + is_clean + reject_reason
+    assert len(SOLUTION_SCHEMA) == (40 + 3 + len(OPTICS_FIELDS) + len(PHYSIOLOGY_FIELDS)
                                     + len(SAMPLING_FIELDS) + 2)
     for f in ("dataset_split", "cell_type", "partition_date", "combo_key", "verified"):
         assert f in SOLUTION_SCHEMA.names       # particionado y puerta intactos

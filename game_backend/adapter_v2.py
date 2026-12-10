@@ -243,8 +243,10 @@ def _apply_physiology(delta: Dict[str, float], res: HomeostasisResult) -> Dict[s
 
 def _arm_step(engine: CellularHomeostasisEngine, state: HomeostasisState,
               delta: Dict[str, float], charge: float, phototox: float,
-              chem: float, doses: List[HormoneDose]) -> HomeostasisResult:
-    """Un turno de homeostasis para un brazo, desde el estado comun de partida."""
+              chem: float, doses: List[HormoneDose], action: PlayerActionV2) -> HomeostasisResult:
+    """Un turno de homeostasis para un brazo, desde el estado comun de partida.
+    Todos los brazos viven la MISMA duracion de turno: si no, el residual mediria
+    la diferencia de tiempo y no la epistasis."""
     return engine.step(
         state,
         residual_magnitude=float(sum(abs(v) for v in delta.values())),
@@ -252,6 +254,28 @@ def _arm_step(engine: CellularHomeostasisEngine, state: HomeostasisState,
         phototoxicity=phototox,
         chemical_burden=chem,
         new_doses=doses,
+        turn_duration_s=action.turn_duration_s,
+        cell_density=action.context.cell_density,
+    )
+
+
+def physiology_only_step(action: PlayerActionV2,
+                         state: HomeostasisState | None = None) -> HomeostasisResult:
+    """Turno sin perturbacion transcripcional: descanso (turn_kind=rest) o solo
+    dosis hormonales. Avanza la fisiologia sin residual ni muestreo, asi que no
+    necesita backend de inferencia y no puede caer a ninguno.
+
+    Solo el descanso suma idle_turns; un turno solo hormonal lo pone a 0 porque
+    la dosis ES un estimulo, aunque no tenga efecto transcripcional directo."""
+    engine = _homeostasis_engine(action.context.baseline_id)
+    state0 = state if state is not None else HomeostasisState(turn=max(0, action.turn - 1))
+    return engine.step(
+        state0,
+        residual_magnitude=0.0,
+        new_doses=_hormone_doses(action),
+        turn_duration_s=action.turn_duration_s,
+        rest=action.turn_kind == "rest",
+        cell_density=action.context.cell_density,
     )
 
 
@@ -323,6 +347,7 @@ def residuals_from_legacy(
                 phototox=ro.response.phototoxicity_index if ro else 0.0,
                 chem=pert.intensity if pert.mode is PerturbMode.LIGAND else 0.0,
                 doses=doses,
+                action=action,
             )
             arm_results.append(res)
             arm_atten.append(res.transcriptional_attenuation)
@@ -340,6 +365,7 @@ def residuals_from_legacy(
             phototox=combine_phototoxicity(r.response.phototoxicity_index for r in readouts.values()),
             chem=_chemical_burden(action),
             doses=doses,
+            action=action,
         )
         combo_atten = combo_result.transcriptional_attenuation
 
@@ -426,6 +452,9 @@ def physiology_readout(res: HomeostasisResult | None) -> PhysiologyReadout | Non
         synthesis_capacity=res.synthesis_capacity,
         cytokine_gain=res.cytokine_gain,
         survival_penalty=res.survival_penalty,
+        idle_turns=res.state_out.idle_turns,
+        cell_density=res.state_out.cell_density,
+        elapsed_s=res.state_out.elapsed_s,
     )
 
 
@@ -505,6 +534,9 @@ def resolve_turn_v2_with_state(
 ) -> Tuple[SimulationState, BossEncounter, HomeostasisState | None]:
     """Como `resolve_turn_v2`, y devuelve tambien el HomeostasisState de salida
     del COMBO (lo que la celula vivio de verdad), o None sin capa fisiologica."""
+    parts, _ = _legacy_parts(action)
+    if not parts:
+        return _resolve_physiology_only(action, state=state, with_physiology=with_physiology)
     residuals, physio, smp = residuals_from_legacy(
         action, state=state, with_physiology=with_physiology, sampler=sampler
     )
@@ -568,6 +600,34 @@ def resolve_turn_v2_with_state(
         ),
     )
     return sim, encounter, (physio.state_out if physio is not None else None)
+
+
+def _resolve_physiology_only(
+    action: PlayerActionV2, *, state: HomeostasisState | None, with_physiology: bool,
+) -> Tuple[SimulationState, BossEncounter, HomeostasisState | None]:
+    """Descanso o turno solo hormonal: sin residual, sin forecast, sin boss.
+
+    Antes este caso lanzaba ValueError y el endpoint lo convertia en 503
+    ("configuracion de inferencia invalida"), asi que un turno solo hormonal
+    era imposible y idle_turns no podia medirse."""
+    if not with_physiology:
+        raise ValueError("un turno sin perturbacion transcripcional solo tiene sentido "
+                         "con la capa fisiologica activa")
+    res = physiology_only_step(action, state)
+    kind = "descanso" if action.turn_kind == "rest" else "solo hormonal"
+    sim = SimulationState(
+        action_id=action.action_id,
+        status="ok",
+        physiology=physiology_readout(res),
+        provenance=Provenance(
+            cell_model="none", embed_model="none", forecast_model="none",
+            network_release="none", compute_ms=0, deterministic=True,
+        ),
+        warnings=[f"turno {kind}: solo avanza la fisiologia; sin residual ni epistasis"]
+        + list(res.warnings),
+    )
+    encounter = trigger_boss_encounter([], [])
+    return sim, encounter, res.state_out
 
 
 def homeostasis_state_after(action: PlayerActionV2,

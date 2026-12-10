@@ -11,7 +11,7 @@ Endpoints:
   - POST /commit_discovery: Persists stabilized player trajectories into
     shared_data/player_datasets.parquet.
   - POST /commit_solution_v2: Ruta v2. Delega en game_backend.adapter_v2 y
-    escribe el SOLUTION_SCHEMA de biolab.dataset (90 columnas, particionado).
+    escribe el SOLUTION_SCHEMA de biolab.dataset (95 columnas, particionado).
     Convive con los endpoints legados sin tocarlos: ni comparten modelo de
     peticion, ni esquema, ni fichero de salida.
 """
@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from biolab.config import load_settings
 from biolab.contracts import PlayerAction as PlayerActionV2
 from biolab.dataset import SOLUTION_SCHEMA, build_row, write_solutions
-from biolab.inference import InferenceUnavailable
+from biolab.inference import InferenceConfigError, InferenceUnavailable
 from game_backend.session_state import SessionStateStore
 
 # ---------------------------------------------------------------------------
@@ -660,10 +660,16 @@ async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolution
         )
     except InferenceUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ValueError as exc:                      # modos excluyentes, backend desconocido
+    except InferenceConfigError as exc:            # modos excluyentes, backend desconocido
         raise HTTPException(
             status_code=503, detail=f"configuracion de inferencia invalida: {exc}"
         ) from exc
+    except ValueError as exc:
+        # Peticion valida en el contrato pero incoherente para el motor. Antes
+        # cualquier ValueError salia como 503 "configuracion invalida", incluido un
+        # turno solo hormonal: el cliente leia un fallo del servidor donde habia
+        # un problema de la peticion.
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     # Se guarda en cuanto el turno se resuelve, antes de escribir la fila: la
     # celula vivio el turno aunque la fila no pase el filtro de limpieza.

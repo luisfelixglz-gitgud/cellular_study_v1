@@ -46,6 +46,14 @@
           "description": "id del perfil de referencia en el atlas del servidor",
           "title": "Baseline Id",
           "type": "string"
+        },
+        "cell_density": {
+          "default": 0.5,
+          "description": "confluencia, fraccion en (0, 1]",
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Cell Density",
+          "type": "number"
         }
       },
       "required": [
@@ -53,6 +61,47 @@
         "baseline_id"
       ],
       "title": "CellContext",
+      "type": "object"
+    },
+    "EndocrineParams": {
+      "description": "Modulador endocrino. El retardo es el parametro interesante: un eje que\ncorrige con k turnos de desfase sobrepasa el objetivo y oscila.",
+      "properties": {
+        "hormone": {
+          "enum": [
+            "cortisol",
+            "insulin",
+            "t3"
+          ],
+          "title": "Hormone",
+          "type": "string"
+        },
+        "level": {
+          "default": 1.0,
+          "exclusiveMinimum": 0.0,
+          "maximum": 1.0,
+          "title": "Level",
+          "type": "number"
+        },
+        "delay_turns": {
+          "anyOf": [
+            {
+              "maximum": 12,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None = retardo por defecto de la hormona (cortisol 2, insulina 1, T3 4)",
+          "title": "Delay Turns"
+        }
+      },
+      "required": [
+        "hormone"
+      ],
+      "title": "EndocrineParams",
       "type": "object"
     },
     "OpticalParams": {
@@ -142,7 +191,8 @@
         "amplify",
         "ligand",
         "optogenetic",
-        "mechano_bioluminescent"
+        "mechano_bioluminescent",
+        "endocrine"
       ],
       "title": "PerturbMode",
       "type": "string"
@@ -202,6 +252,18 @@
           ],
           "default": null,
           "description": "obligatorio en modos opticos; el gen es el que cuelga del promotor"
+        },
+        "endocrine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndocrineParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "obligatorio en mode=endocrine; el gen es el receptor diana"
         }
       },
       "required": [
@@ -235,23 +297,41 @@
     },
     "player_id": {
       "description": "seudonimo estable; nunca PII",
+      "maxLength": 128,
+      "minLength": 1,
       "title": "Player Id",
       "type": "string"
     },
     "turn": {
-      "minimum": 0,
+      "maximum": 10000,
+      "minimum": 1,
       "title": "Turn",
       "type": "integer"
     },
     "context": {
       "$ref": "#/$defs/CellContext"
     },
+    "turn_kind": {
+      "default": "action",
+      "enum": [
+        "action",
+        "rest"
+      ],
+      "title": "Turn Kind",
+      "type": "string"
+    },
+    "turn_duration_s": {
+      "default": 1.0,
+      "exclusiveMinimum": 0.0,
+      "maximum": 3600.0,
+      "title": "Turn Duration S",
+      "type": "number"
+    },
     "perturbations": {
       "items": {
         "$ref": "#/$defs/Perturbation"
       },
       "maxItems": 3,
-      "minItems": 1,
       "title": "Perturbations",
       "type": "array"
     },
@@ -278,6 +358,8 @@
       "type": "integer"
     },
     "client_version": {
+      "maxLength": 64,
+      "minLength": 1,
       "title": "Client Version",
       "type": "string"
     }
@@ -287,7 +369,6 @@
     "player_id",
     "turn",
     "context",
-    "perturbations",
     "rng_seed",
     "client_version"
   ],
