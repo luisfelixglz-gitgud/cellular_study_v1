@@ -23,23 +23,25 @@ dataset. SIGMA_EFF esta calibrada para que tau_on ~ 2 ms a 1 mW/mm^2 (ver
 test_photon_physics.py). Todas viven en OPSINS / TISSUE_OPTICS: cambialas ahi,
 no en las formulas.
 """
+
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, Mapping
+from typing import Literal
 
 import numpy as np
 
 # ------------------------------------------------------------------ constantes
-H_PLANCK = 6.62607015e-34      # J*s
-C_LIGHT = 2.99792458e8         # m/s
-DT = 1.0e-4                    # 0.1 ms, paso de integracion exigido
-V_REST = -70.0                 # mV
-C_MEM = 100.0                  # pF
-G_LEAK = 5.0                   # nS  -> R_in = 200 MOhm
-SPIKE_THRESHOLD = -50.0        # mV, umbral nominal de disparo
-Q_RATE_HALF_PC_S = 60.0        # pC/s de media saturacion del empuje de activacion
-RHO_C_TISSUE = 3.78e-3         # J/(mm^3*K), densidad*calor especifico
+H_PLANCK = 6.62607015e-34  # J*s
+C_LIGHT = 2.99792458e8  # m/s
+DT = 1.0e-4  # 0.1 ms, paso de integracion exigido
+V_REST = -70.0  # mV
+C_MEM = 100.0  # pF
+G_LEAK = 5.0  # nS  -> R_in = 200 MOhm
+SPIKE_THRESHOLD = -50.0  # mV, umbral nominal de disparo
+Q_RATE_HALF_PC_S = 60.0  # pC/s de media saturacion del empuje de activacion
+RHO_C_TISSUE = 3.78e-3  # J/(mm^3*K), densidad*calor especifico
 
 
 @dataclass(frozen=True)
@@ -69,12 +71,12 @@ class Opsin:
     name: str
     lambda_peak_nm: float
     fwhm_nm: float
-    sigma_eff_mm2: float    # seccion eficaz efectiva (absorcion x rendimiento)
-    k_off: float            # 1/s, O -> C: cierre del canal en oscuridad (tau_off)
-    k_desens: float         # 1/s, O -> D: inactivacion, rama lenta
-    k_recover: float        # 1/s, D -> C en oscuridad
-    g_max_ns: float         # conductancia maxima de toda la poblacion de canales
-    e_rev_mv: float         # potencial de inversion: >V_REST despolariza
+    sigma_eff_mm2: float  # seccion eficaz efectiva (absorcion x rendimiento)
+    k_off: float  # 1/s, O -> C: cierre del canal en oscuridad (tau_off)
+    k_desens: float  # 1/s, O -> D: inactivacion, rama lenta
+    k_recover: float  # 1/s, D -> C en oscuridad
+    g_max_ns: float  # conductancia maxima de toda la poblacion de canales
+    e_rev_mv: float  # potencial de inversion: >V_REST despolariza
     permeant: Literal["cation", "anion"]
 
 
@@ -101,11 +103,11 @@ DEFAULT_OPSIN = "chr2_h134r"
 
 # --- bioluminiscencia: luciferina-luciferasa con compuerta mecanosensible
 BL_LAMBDA_NM = 475.0
-BL_KM_UM = 25.0              # Km aparente de la luciferasa por luciferina
-BL_VMAX_PHOTONS_S = 1.0e6    # fotones/s/celula a saturacion (orden luciferasa real)
-BL_SHEAR_K50 = 10.0          # dyn/cm^2, media activacion de la compuerta tipo Piezo1
+BL_KM_UM = 25.0  # Km aparente de la luciferasa por luciferina
+BL_VMAX_PHOTONS_S = 1.0e6  # fotones/s/celula a saturacion (orden luciferasa real)
+BL_SHEAR_K50 = 10.0  # dyn/cm^2, media activacion de la compuerta tipo Piezo1
 BL_SHEAR_HILL = 2.5
-BL_EMITTER_DENSITY = 1.0e5   # celulas emisoras/mm^3
+BL_EMITTER_DENSITY = 1.0e5  # celulas emisoras/mm^3
 
 
 # ------------------------------------------------------- 1. transporte optico
@@ -163,7 +165,7 @@ def photon_flux(irradiance_mw_mm2: float, wavelength_nm: float) -> float:
     """fotones/(s*mm^2) a partir de mW/mm^2."""
     if irradiance_mw_mm2 <= 0.0:
         return 0.0
-    e_photon = H_PLANCK * C_LIGHT / (wavelength_nm * 1e-9)   # J
+    e_photon = H_PLANCK * C_LIGHT / (wavelength_nm * 1e-9)  # J
     return float((irradiance_mw_mm2 * 1e-3) / e_photon)
 
 
@@ -179,22 +181,22 @@ def action_spectrum(wavelength_nm: float, opsin: Opsin) -> float:
 @dataclass(frozen=True)
 class OpsinResponse:
     opsin: str
-    irradiance_mw_mm2: float          # en el plano celular, tras el tejido
+    irradiance_mw_mm2: float  # en el plano celular, tras el tejido
     photon_flux: float
     spectral_efficiency: float
-    peak_current_pa: float            # negativa = entrante (despolarizante)
-    steady_current_pa: float          # media del ultimo 20% del tren
-    charge_transfer_pc: float         # pC, integral de |I| dt -> "dosis electrica"
-    duration_s: float                 # ventana integrada, para normalizar la carga
+    peak_current_pa: float  # negativa = entrante (despolarizante)
+    steady_current_pa: float  # media del ultimo 20% del tren
+    charge_transfer_pc: float  # pC, integral de |I| dt -> "dosis electrica"
+    duration_s: float  # ventana integrada, para normalizar la carga
     peak_open_fraction: float
     mean_desensitized_fraction: float
-    peak_depolarization_mv: float     # max(Vm) - V_REST (signo conservado)
+    peak_depolarization_mv: float  # max(Vm) - V_REST (signo conservado)
     spike_threshold_crossed: bool
-    phototoxicity_index: float        # [0,1]
+    phototoxicity_index: float  # [0,1]
     thermal_delta_k: float
     radiant_exposure_j_mm2: float
     n_steps: int
-    e_rev_mv: float                   # potencial de inversion de la opsina usada
+    e_rev_mv: float  # potencial de inversion de la opsina usada
 
     @property
     def is_hyperpolarizing(self) -> bool:
@@ -230,7 +232,7 @@ def _expm(m: np.ndarray) -> np.ndarray:
     """
     norm = float(np.abs(m).sum(axis=1).max())
     squarings = max(0, int(np.ceil(np.log2(norm / 0.5)))) if norm > 0.5 else 0
-    a = m / (2.0 ** squarings)
+    a = m / (2.0**squarings)
     result = np.eye(m.shape[0])
     term = np.eye(m.shape[0])
     for k in range(1, 19):
@@ -243,11 +245,13 @@ def _expm(m: np.ndarray) -> np.ndarray:
 
 def _propagator(op: Opsin, k_on: float, dt: float) -> np.ndarray:
     """expm(A*dt) del sistema C/O/D con k_on fijo. Columnas de A suman 0."""
-    a = np.array([
-        [-k_on, op.k_off, op.k_recover],
-        [k_on, -op.k_off - op.k_desens, 0.0],
-        [0.0, op.k_desens, -op.k_recover],
-    ])
+    a = np.array(
+        [
+            [-k_on, op.k_off, op.k_recover],
+            [k_on, -op.k_off - op.k_desens, 0.0],
+            [0.0, op.k_desens, -op.k_recover],
+        ]
+    )
     p = _expm(a * dt)
     # A es un generador (columnas suman 0, fuera de la diagonal >= 0): exp(A dt)
     # es estocastica por columnas. Se limpia el redondeo de ~1e-16 para que la
@@ -330,8 +334,7 @@ def simulate_chr2(
     # floats de Python y no indexado de ndarray: el bucle es escalar y el acceso
     # a elementos de NumPy lo hace ~3x mas lento
     propagators = {
-        float(k): tuple(float(x) for x in _propagator(op, float(k), dt).ravel())
-        for k in np.unique(k_on_series)
+        float(k): tuple(float(x) for x in _propagator(op, float(k), dt).ravel()) for k in np.unique(k_on_series)
     }
     k_list = k_on_series.tolist()
     for i in range(n):
@@ -346,7 +349,7 @@ def simulate_chr2(
         i_photo = op.g_max_ns * o * (vm - op.e_rev_mv)
         # C dV/dt = -g_leak(V - V_rest) - I_photo   [pF, nS*mV=pA]
         dv = (-G_LEAK * (vm - V_REST) - i_photo) / C_MEM
-        vm += dv * dt * 1e3      # dt en s -> ms para pF/nS
+        vm += dv * dt * 1e3  # dt en s -> ms para pF/nS
 
         o_trace[i], d_trace[i], i_trace[i], v_trace[i] = o, d, i_photo, vm
 
@@ -357,14 +360,14 @@ def simulate_chr2(
 
     # --- fototoxicidad: tres contribuciones independientes
     duty_eff = float(np.mean(k_on_series > 0.0))
-    exposure = irradiance_mw_mm2 * 1e-3 * duration_s * duty_eff      # J/mm^2
+    exposure = irradiance_mw_mm2 * 1e-3 * duration_s * duty_eff  # J/mm^2
     mu_a = _interp_optics(wavelength_nm).mu_a
     thermal_k = mu_a * (irradiance_mw_mm2 * 1e-3 * duty_eff) * duration_s / RHO_C_TISSUE
     dose_term = exposure * _blue_penalty(wavelength_nm)
     tox = (
-        0.55 * (dose_term / (dose_term + 0.02))        # dosis radiante ponderada
-        + 0.30 * float(np.mean(d_trace))               # tiempo en desensibilizado
-        + 0.15 * (thermal_k / (thermal_k + 1.0))       # carga termica
+        0.55 * (dose_term / (dose_term + 0.02))  # dosis radiante ponderada
+        + 0.30 * float(np.mean(d_trace))  # tiempo en desensibilizado
+        + 0.15 * (thermal_k / (thermal_k + 1.0))  # carga termica
     )
 
     return OpsinResponse(
@@ -397,7 +400,7 @@ class BioluminescentEmission:
     substrate_saturation: float
     wavelength_nm: float
     activates_opsin: bool
-    deficit_log10: float       # log10(I_necesaria / I_emitida); 0 = justo al umbral
+    deficit_log10: float  # log10(I_necesaria / I_emitida); 0 = justo al umbral
 
 
 def bioluminescent_emission(
@@ -436,8 +439,8 @@ def bioluminescent_emission(
 
     e_photon = H_PLANCK * C_LIGHT / (BL_LAMBDA_NM * 1e-9)
     mu = mu_effective(BL_LAMBDA_NM)
-    i_local_w = v * e_photon * emitter_density_mm3 / mu       # W/mm^2
-    i_local = i_local_w * 1e3                                 # mW/mm^2
+    i_local_w = v * e_photon * emitter_density_mm3 / mu  # W/mm^2
+    i_local = i_local_w * 1e3  # mW/mm^2
 
     spec = action_spectrum(BL_LAMBDA_NM, OPSINS[opsin_name])
     needed = half_activation_mw_mm2 / max(spec, 1e-6)
@@ -463,7 +466,7 @@ class PhotobiologyReadout:
     opsin: str
     wavelength_nm: float
     effective_irradiance_mw_mm2: float
-    total_irradiance_mw_mm2: float      # externa + bioluminiscente
+    total_irradiance_mw_mm2: float  # externa + bioluminiscente
     response: OpsinResponse
     emission: BioluminescentEmission | None
     warnings: tuple[str, ...]
@@ -497,9 +500,9 @@ class PhotobiologyReadout:
             "bl_irradiance_mw_mm2": None if e is None else float(e.local_irradiance_mw_mm2),
             "bl_mechano_open_fraction": None if e is None else float(e.mechano_open_fraction),
             "bl_activates_opsin": None if e is None else bool(e.activates_opsin),
-            "bl_deficit_log10": None if e is None else (
-                None if not np.isfinite(e.deficit_log10) else float(e.deficit_log10)
-            ),
+            "bl_deficit_log10": None
+            if e is None
+            else (None if not np.isfinite(e.deficit_log10) else float(e.deficit_log10)),
         }
 
 
@@ -526,9 +529,7 @@ def solve_photobiology(
     emission: BioluminescentEmission | None = None
 
     if modality == "mechano_bioluminescent":
-        emission = bioluminescent_emission(
-            mechano_shear_stress, luciferin_conc, opsin_name=opsin_name
-        )
+        emission = bioluminescent_emission(mechano_shear_stress, luciferin_conc, opsin_name=opsin_name)
         i_ext = 0.0
         i_total = emission.local_irradiance_mw_mm2
         lam = BL_LAMBDA_NM
@@ -543,15 +544,15 @@ def solve_photobiology(
         i_ext = effective_irradiance(power_mw, wavelength_nm, tissue_depth_mm)
         emission = (
             bioluminescent_emission(mechano_shear_stress, luciferin_conc, opsin_name=opsin_name)
-            if (mechano_shear_stress > 0.0 and luciferin_conc > 0.0) else None
+            if (mechano_shear_stress > 0.0 and luciferin_conc > 0.0)
+            else None
         )
         i_total = i_ext + (emission.local_irradiance_mw_mm2 if emission else 0.0)
         lam = wavelength_nm
         spec = action_spectrum(wavelength_nm, OPSINS[opsin_name])
         if spec < 0.1:
             warnings.append(
-                f"lambda={wavelength_nm:.0f} nm fuera del espectro de accion de {opsin_name} "
-                f"(eficiencia {spec:.2%})"
+                f"lambda={wavelength_nm:.0f} nm fuera del espectro de accion de {opsin_name} (eficiencia {spec:.2%})"
             )
         if tissue_depth_mm > 1.0 and wavelength_nm < 550.0:
             warnings.append(
@@ -559,15 +560,11 @@ def solve_photobiology(
                 "considera una opsina de desplazamiento rojo"
             )
 
-    response = simulate_chr2(
-        i_total, lam, pulse_hz, duty_cycle, duration_s, opsin_name=opsin_name
-    )
+    response = simulate_chr2(i_total, lam, pulse_hz, duty_cycle, duration_s, opsin_name=opsin_name)
     if response.phototoxicity_index > 0.6:
         warnings.append(f"fototoxicidad alta: {response.phototoxicity_index:.2f}")
     if response.mean_desensitized_fraction > 0.5:
-        warnings.append(
-            "opsina mayoritariamente desensibilizada: baja el duty_cycle o la frecuencia"
-        )
+        warnings.append("opsina mayoritariamente desensibilizada: baja el duty_cycle o la frecuencia")
 
     return PhotobiologyReadout(
         modality=modality,
@@ -583,11 +580,25 @@ def solve_photobiology(
 
 # nombres de las columnas fisicas, en orden; lo importa biolab/dataset.py
 OPTICS_COLUMNS: tuple[str, ...] = (
-    "opt_modality", "opt_opsin", "opt_wavelength_nm", "opt_irradiance_eff_mw_mm2",
-    "opt_irradiance_total_mw_mm2", "opt_spectral_efficiency", "opt_peak_current_pa",
-    "opt_charge_transfer_pc", "opt_delta_vm_mv", "opt_hyperpolarizing", "opt_spike_crossed",
-    "opt_peak_open_fraction", "opt_desens_fraction", "opt_phototoxicity",
-    "opt_thermal_delta_k", "opt_activation_drive", "bl_photons_per_cell_s",
-    "bl_irradiance_mw_mm2", "bl_mechano_open_fraction", "bl_activates_opsin",
+    "opt_modality",
+    "opt_opsin",
+    "opt_wavelength_nm",
+    "opt_irradiance_eff_mw_mm2",
+    "opt_irradiance_total_mw_mm2",
+    "opt_spectral_efficiency",
+    "opt_peak_current_pa",
+    "opt_charge_transfer_pc",
+    "opt_delta_vm_mv",
+    "opt_hyperpolarizing",
+    "opt_spike_crossed",
+    "opt_peak_open_fraction",
+    "opt_desens_fraction",
+    "opt_phototoxicity",
+    "opt_thermal_delta_k",
+    "opt_activation_drive",
+    "bl_photons_per_cell_s",
+    "bl_irradiance_mw_mm2",
+    "bl_mechano_open_fraction",
+    "bl_activates_opsin",
     "bl_deficit_log10",
 )

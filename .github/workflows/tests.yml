@@ -26,6 +26,7 @@ jobs:
       # --locked falla si pyproject.toml y uv.lock no coinciden.
       - run: uv sync --locked --only-group dev --python 3.12
       - run: uv run --no-sync ruff check --output-format=github .
+      - run: uv run --no-sync ruff format --check --diff .
 
   pytest:
     runs-on: ubuntu-latest

@@ -13,6 +13,7 @@ Dos propiedades se prueban aqui y en ningun otro sitio:
 Tambien se prueba que los endpoints legados siguen intactos, porque el valor de
 esta ruta esta en convivir, no en sustituir.
 """
+
 from __future__ import annotations
 
 import importlib.util
@@ -28,8 +29,12 @@ from game_backend.server import PLAYER_DATASETS_PATH, app
 TORCH_PRESENTE = importlib.util.find_spec("torch") is not None
 
 ENV_KEYS = (
-    "INFERENCE_BACKEND", "SYNTHETIC_SMOKE_TEST", "BIOLAB_DATASET_DIR",
-    "BIOLAB_PLAYER_SALT", "CELLGEMMA_MODEL_ID", "CELLGEMMA_DEVICE",
+    "INFERENCE_BACKEND",
+    "SYNTHETIC_SMOKE_TEST",
+    "BIOLAB_DATASET_DIR",
+    "BIOLAB_PLAYER_SALT",
+    "CELLGEMMA_MODEL_ID",
+    "CELLGEMMA_DEVICE",
 )
 
 
@@ -64,14 +69,21 @@ def _action(**kw) -> dict:
         "context": {"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
         "perturbations": [
             {
-                "gene_symbol": "NFKB1", "mode": "optogenetic", "intensity": 1.0,
+                "gene_symbol": "NFKB1",
+                "mode": "optogenetic",
+                "intensity": 1.0,
                 "optics": {
-                    "wavelength_nm": 470.0, "power_mw": 15.0, "pulse_hz": 20.0,
-                    "duty_cycle": 0.25, "tissue_depth_mm": 0.5,
+                    "wavelength_nm": 470.0,
+                    "power_mw": 15.0,
+                    "pulse_hz": 20.0,
+                    "duty_cycle": 0.25,
+                    "tissue_depth_mm": 0.5,
                 },
             },
             {
-                "gene_symbol": "NR3C1", "mode": "endocrine", "intensity": 1.0,
+                "gene_symbol": "NR3C1",
+                "mode": "endocrine",
+                "intensity": 1.0,
                 "endocrine": {"hormone": "cortisol", "level": 1.0, "delay_turns": 0},
             },
         ],
@@ -150,8 +162,7 @@ def test_en_produccion_el_modo_smoke_no_escribe_nada(client, smoke_env):
 def test_el_veredicto_no_depende_de_outcome_ni_de_reward(client, smoke_env):
     """La regla del muestreo es la PRIMERA y manda sobre todo lo demas: una
     partida perfecta y verificada sigue fuera si las replicas no son reales."""
-    r = client.post("/commit_solution_v2",
-                    json=_payload(outcome_label="solved", reward=1.0, verified=True))
+    r = client.post("/commit_solution_v2", json=_payload(outcome_label="solved", reward=1.0, verified=True))
     assert r.json()["reject_reason"] == "synthetic_smoke_test"
 
 
@@ -174,6 +185,7 @@ def test_el_contrato_dice_que_solo_el_cientifico_admite_limpio():
     """La propiedad estructural, sin depender del entorno."""
     assert CellGemmaSampler.admits_clean is True
     from biolab.inference import SyntheticSmokeSampler
+
     assert SyntheticSmokeSampler.admits_clean is False
 
 
@@ -186,8 +198,10 @@ def test_el_503_propaga_el_motivo_verbatim(client, monkeypatch, tmp_path):
     monkeypatch.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "ds"))
     import game_backend.adapter_v2 as av
 
-    motivo = ("backend cellgemma pedido pero falta una dependencia: marcador. "
-              "NO se cae al surrogate: eso contaminaria el dataset.")
+    motivo = (
+        "backend cellgemma pedido pero falta una dependencia: marcador. "
+        "NO se cae al surrogate: eso contaminaria el dataset."
+    )
 
     def explota(*a, **kw):
         raise InferenceUnavailable(motivo)
@@ -197,8 +211,7 @@ def test_el_503_propaga_el_motivo_verbatim(client, monkeypatch, tmp_path):
     assert r.status_code == 503
     assert r.json()["detail"] == motivo
     # y nada se escribio
-    assert not (tmp_path / "ds").exists() or \
-        list((tmp_path / "ds").rglob("*.parquet")) == []
+    assert not (tmp_path / "ds").exists() or list((tmp_path / "ds").rglob("*.parquet")) == []
 
 
 @pytest.mark.skipif(
@@ -220,9 +233,8 @@ def test_el_modo_cientifico_sin_gpu_devuelve_503_real(client, monkeypatch, tmp_p
     assert r.status_code == 503, f"esperaba 503, salio {r.status_code}: {r.text}"
     detalle = r.json()["detail"].lower()
     assert "dependencia" in detalle
-    assert "surrogate" in detalle          # dice explicitamente que no degrada
-    assert not (tmp_path / "ds").exists() or \
-        list((tmp_path / "ds").rglob("*.parquet")) == []
+    assert "surrogate" in detalle  # dice explicitamente que no degrada
+    assert not (tmp_path / "ds").exists() or list((tmp_path / "ds").rglob("*.parquet")) == []
 
 
 def test_los_modos_excluyentes_devuelven_503(client, monkeypatch, tmp_path):
@@ -279,15 +291,18 @@ def test_el_contrato_legado_de_simulate_turn_sigue_intacto(client):
     que la ruta v2 no comparte."""
     assert client.get("/health").status_code == 200
     legado = {
-        "session_id": "s-legacy", "cell_line": "HEK293T",
-        "action_type": "perturbation", "target": "TP53", "dosage": 0.5,
-        "turn": 1, "horizon": 8,
+        "session_id": "s-legacy",
+        "cell_line": "HEK293T",
+        "action_type": "perturbation",
+        "target": "TP53",
+        "dosage": 0.5,
+        "turn": 1,
+        "horizon": 8,
     }
     r = client.post("/simulate_turn", json=legado)
     assert r.status_code == 200, r.text
     cuerpo = r.json()
-    for clave in ("anomaly_score", "residual_vector", "upregulated_deg",
-                  "downregulated_deg", "timesfm_projection"):
+    for clave in ("anomaly_score", "residual_vector", "upregulated_deg", "downregulated_deg", "timesfm_projection"):
         assert clave in cuerpo, f"falta {clave}: {list(cuerpo)}"
     # su propio esquema, intacto: nada de la procedencia v2
     for intrusa in ("is_clean", "reject_reason", "snr_provenance", "admits_clean"):
@@ -296,6 +311,5 @@ def test_el_contrato_legado_de_simulate_turn_sigue_intacto(client):
 
 def test_las_cuatro_rutas_coexisten(client):
     rutas = {r.path for r in app.routes if hasattr(r, "path")}
-    for esperada in ("/simulate_turn", "/evaluate_boss", "/commit_discovery",
-                     "/commit_solution_v2", "/health"):
+    for esperada in ("/simulate_turn", "/evaluate_boss", "/commit_discovery", "/commit_solution_v2", "/health"):
         assert esperada in rutas, esperada

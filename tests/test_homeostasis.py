@@ -1,4 +1,5 @@
 """Tests de la capa fisiologica: conservacion, acoplamiento, retardo y colapso."""
+
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -8,17 +9,33 @@ import pyarrow as pa
 import pytest
 
 from biolab.contracts import (
-    CellContext, EndocrineParams, OpticalParams, PerturbMode, Perturbation, PlayerAction,
+    CellContext,
+    EndocrineParams,
+    OpticalParams,
+    Perturbation,
+    PerturbMode,
+    PlayerAction,
 )
 from biolab.dataset import PHYSIOLOGY_FIELDS, SOLUTION_SCHEMA, build_row, is_clean
 from biolab.homeostasis import (
-    ATP_COLLAPSE, ATP_POOL_MOLECULES, ATTENUATION_FLOOR, CDR_THRESHOLD,
-    ELEMENTARY_CHARGE, HORMONES, PHYSIOLOGY_GENES, STRAIN_FREE,
-    TOXIC_COLLAPSE, CellularHomeostasisEngine, HomeostasisState, HormoneDose,
+    ATP_COLLAPSE,
+    ATP_POOL_MOLECULES,
+    ATTENUATION_FLOOR,
+    CDR_THRESHOLD,
+    ELEMENTARY_CHARGE,
+    HORMONES,
+    PHYSIOLOGY_GENES,
+    STRAIN_FREE,
+    TOXIC_COLLAPSE,
+    CellularHomeostasisEngine,
+    HomeostasisState,
+    HormoneDose,
     ensure_physiology_genes,
 )
 from game_backend.adapter_v2 import (
-    homeostasis_state_after, residuals_from_legacy, resolve_turn_v2,
+    homeostasis_state_after,
+    residuals_from_legacy,
+    resolve_turn_v2,
 )
 
 PROFILE_PATH = Path(__file__).resolve().parents[1] / "shared_data" / "basal_profiles.json"
@@ -45,7 +62,7 @@ def test_el_source_tiene_los_genes_que_la_fisiologia_necesita(profile):
 
 def test_extender_el_panel_es_idempotente():
     antes = json.loads(PROFILE_PATH.read_text(encoding="utf-8"))
-    assert ensure_physiology_genes(PROFILE_PATH) == ()      # ya estan
+    assert ensure_physiology_genes(PROFILE_PATH) == ()  # ya estan
     assert json.loads(PROFILE_PATH.read_text(encoding="utf-8")) == antes
 
 
@@ -69,7 +86,7 @@ def test_el_coste_ionico_sale_de_la_estequiometria(engine):
     q_pc = 100.0
     esperado = (q_pc * 1e-12 / ELEMENTARY_CHARGE) / 3.0 / ATP_POOL_MOLECULES
     assert engine.ionic_atp_cost(q_pc) == pytest.approx(esperado, rel=1e-12)
-    assert 0.15 < engine.ionic_atp_cost(100.0) < 0.30     # ~21% del pool
+    assert 0.15 < engine.ionic_atp_cost(100.0) < 0.30  # ~21% del pool
 
 
 def test_coste_ionico_lineal_y_nulo_sin_carga(engine):
@@ -99,8 +116,7 @@ def test_un_pool_lleno_sigue_sintetizando(engine):
     """El bug que mataba todo: multiplicar la capacidad por (1-atp) hacia que una
     celula llena no sintetizara nada, asi que el turno 1 gastaba sin ingreso y
     cualquier jugada colapsaba."""
-    r = engine.step(HomeostasisState(atp_stock=1.0), residual_magnitude=100.0,
-                    charge_transfer_pc=100.0)
+    r = engine.step(HomeostasisState(atp_stock=1.0), residual_magnitude=100.0, charge_transfer_pc=100.0)
     assert r.atp_synthesized > 0.0
     assert r.state_out.atp_stock > ATP_COLLAPSE
 
@@ -120,10 +136,8 @@ def test_reposo_recarga_hacia_el_maximo_sin_llegar_de_golpe(engine):
 
 # ------------------------------------------------- acoplamiento ATP <-> detox
 def test_sin_atp_no_hay_detoxificacion(engine):
-    pobre = engine.step(HomeostasisState(atp_stock=0.02, toxic_load=0.5),
-                        residual_magnitude=0.0)
-    rico = engine.step(HomeostasisState(atp_stock=1.0, toxic_load=0.5),
-                       residual_magnitude=0.0)
+    pobre = engine.step(HomeostasisState(atp_stock=0.02, toxic_load=0.5), residual_magnitude=0.0)
+    rico = engine.step(HomeostasisState(atp_stock=1.0, toxic_load=0.5), residual_magnitude=0.0)
     assert pobre.detox_rate < rico.detox_rate
     assert pobre.toxic_drained < rico.toxic_drained
 
@@ -141,35 +155,30 @@ def test_la_toxicidad_frena_la_sintesis(engine):
 
 
 def test_el_desglose_de_coste_suma(engine):
-    r = engine.step(HomeostasisState(toxic_load=0.6), residual_magnitude=50.0,
-                    charge_transfer_pc=120.0)
+    r = engine.step(HomeostasisState(toxic_load=0.6), residual_magnitude=50.0, charge_transfer_pc=120.0)
     assert r.cost.total == pytest.approx(r.cost.ionic + r.cost.synthesis + r.cost.detox)
     assert r.cost.ionic > 0 and r.cost.synthesis > 0 and r.cost.detox > 0
 
 
 # --------------------------------------------------------- banderas y colapso
 def test_respuesta_de_peligro_en_el_umbral(engine):
-    bajo = engine.step(HomeostasisState(toxic_load=0.60), residual_magnitude=0.0,
-                       chemical_burden=0.0)
+    bajo = engine.step(HomeostasisState(toxic_load=0.60), residual_magnitude=0.0, chemical_burden=0.0)
     assert not bajo.state_out.cell_danger_response
-    alto = engine.step(HomeostasisState(toxic_load=0.70), residual_magnitude=0.0,
-                       chemical_burden=4.0)
+    alto = engine.step(HomeostasisState(toxic_load=0.70), residual_magnitude=0.0, chemical_burden=4.0)
     assert alto.state_out.toxic_load > CDR_THRESHOLD
     assert alto.state_out.cell_danger_response
     assert alto.cytokine_gain > 1.0 and alto.survival_penalty > 0.0
 
 
 def test_colapso_por_atp(engine):
-    r = engine.step(HomeostasisState(atp_stock=0.3), residual_magnitude=50.0,
-                    charge_transfer_pc=5000.0)
+    r = engine.step(HomeostasisState(atp_stock=0.3), residual_magnitude=50.0, charge_transfer_pc=5000.0)
     assert r.state_out.atp_stock < ATP_COLLAPSE
     assert r.state_out.homeostatic_collapse
     assert r.transcriptional_attenuation < 0.3
 
 
 def test_colapso_por_toxicidad(engine):
-    r = engine.step(HomeostasisState(atp_stock=0.05, toxic_load=0.88),
-                    residual_magnitude=0.0, chemical_burden=3.0)
+    r = engine.step(HomeostasisState(atp_stock=0.05, toxic_load=0.88), residual_magnitude=0.0, chemical_burden=3.0)
     assert r.state_out.toxic_load > TOXIC_COLLAPSE
     assert r.state_out.homeostatic_collapse
 
@@ -177,25 +186,27 @@ def test_colapso_por_toxicidad(engine):
 def test_la_penalizacion_de_supervivencia_refleja_el_colapso(engine):
     """survival_penalty reportaba 0.00 mientras el umbral del forecast si se
     recortaba: la columna del parquet contradecia a la serie."""
-    r = engine.step(HomeostasisState(atp_stock=0.25), residual_magnitude=20.0,
-                    charge_transfer_pc=4000.0)
+    r = engine.step(HomeostasisState(atp_stock=0.25), residual_magnitude=20.0, charge_transfer_pc=4000.0)
     assert r.state_out.homeostatic_collapse and r.survival_penalty > 0.0
 
 
 def test_la_atenuacion_nunca_borra_el_vector(engine):
-    r = engine.step(HomeostasisState(atp_stock=0.01, toxic_load=1.0),
-                    residual_magnitude=200.0, charge_transfer_pc=10000.0)
+    r = engine.step(
+        HomeostasisState(atp_stock=0.01, toxic_load=1.0), residual_magnitude=200.0, charge_transfer_pc=10000.0
+    )
     assert r.transcriptional_attenuation >= ATTENUATION_FLOOR * 0.99
 
 
 # ---------------------------------------------------- tension energetica (flujo)
 def test_el_equilibrio_depende_del_gasto(engine):
     """atp* = 1 - coste*(1-g)/g: a mas gasto sostenido, menos margen."""
+
     def equilibrio(mag, charge):
         st = HomeostasisState()
         for _ in range(25):
             st = engine.step(st, residual_magnitude=mag, charge_transfer_pc=charge).state_out
         return st.atp_stock
+
     barato, caro = equilibrio(10.0, 0.0), equilibrio(60.0, 200.0)
     assert barato > caro
     assert 0.0 < caro < 1.0
@@ -258,7 +269,8 @@ def test_el_cortisol_amortigua_la_respuesta_de_peligro(engine):
     control = engine.step(base, residual_magnitude=0.0, chemical_burden=4.0)
     tratado = engine.step(
         base.with_dose(HormoneDose("cortisol", 1.0, applied_turn=0, delay_turns=0)),
-        residual_magnitude=0.0, chemical_burden=4.0,
+        residual_magnitude=0.0,
+        chemical_burden=4.0,
     )
     assert control.state_out.cell_danger_response and tratado.state_out.cell_danger_response
     assert tratado.cytokine_gain < control.cytokine_gain
@@ -276,34 +288,40 @@ def test_el_retardo_produce_oscilacion(engine):
     traj = []
     for t in range(24):
         doses = [HormoneDose("insulin", 0.9, applied_turn=t + 1, delay_turns=3)] if t % 6 == 0 else []
-        st = engine.step(st, residual_magnitude=30.0, charge_transfer_pc=250.0,
-                         chemical_burden=0.7, new_doses=doses).state_out
+        st = engine.step(
+            st, residual_magnitude=30.0, charge_transfer_pc=250.0, chemical_burden=0.7, new_doses=doses
+        ).state_out
         traj.append(st.atp_stock)
     d = np.diff(traj)
     cambios = int(np.sum(np.diff(np.sign(d[np.abs(d) > 1e-4])) != 0))
-    assert max(traj) - min(traj) > 0.2       # amplitud real
-    assert cambios > 6                        # alterna, no es monotono
+    assert max(traj) - min(traj) > 0.2  # amplitud real
+    assert cambios > 6  # alterna, no es monotono
 
 
 # ------------------------------------------------- integracion en el adapter
 def _act(perts, turn=1):
     return PlayerAction(
-        session_id=uuid4(), player_id="p", turn=turn, rng_seed=5, client_version="t",
+        session_id=uuid4(),
+        player_id="p",
+        turn=turn,
+        rng_seed=5,
+        client_version="t",
         context=CellContext(cell_type="CL:0000057", baseline_id="HEK293T"),
-        perturbations=perts, horizon_steps=8, n_samples=8,
+        perturbations=perts,
+        horizon_steps=8,
+        n_samples=8,
     )
 
 
 def _opto(power=10.0, **kw):
-    base = dict(opsin="chr2_h134r", wavelength_nm=470.0, power_mw=power,
-                pulse_hz=20.0, duty_cycle=0.25, tissue_depth_mm=0.5)
-    return Perturbation(gene_symbol="NFKB1", mode=PerturbMode.OPTOGENETIC,
-                        optics=OpticalParams(**{**base, **kw}))
+    base = dict(
+        opsin="chr2_h134r", wavelength_nm=470.0, power_mw=power, pulse_hz=20.0, duty_cycle=0.25, tissue_depth_mm=0.5
+    )
+    return Perturbation(gene_symbol="NFKB1", mode=PerturbMode.OPTOGENETIC, optics=OpticalParams(**{**base, **kw}))
 
 
 def _drug(i=0.6):
-    return Perturbation(gene_symbol="MTOR", mode=PerturbMode.LIGAND,
-                        chembl_id="CHEMBL1431", intensity=i)
+    return Perturbation(gene_symbol="MTOR", mode=PerturbMode.LIGAND, chembl_id="CHEMBL1431", intensity=i)
 
 
 def _ko(g="TP53"):
@@ -326,8 +344,7 @@ def test_la_carga_ionica_amplifica_la_epistasis_fisiologica():
     simple -- pero es mucho menor. Mi premisa inicial (que seria exactamente
     cero) era falsa: Sum|delta| difiere entre brazos aunque no haya opsina.
     """
-    solo_genes = [_ko("TP53"), Perturbation(gene_symbol="MYC", mode=PerturbMode.AMPLIFY,
-                                            intensity=0.8)]
+    solo_genes = [_ko("TP53"), Perturbation(gene_symbol="MYC", mode=PerturbMode.AMPLIFY, intensity=0.8)]
     con_luz = [_opto(power=50.0, duty_cycle=0.5), _drug()]
 
     def ratio(perts):
@@ -362,8 +379,15 @@ def test_la_perturbacion_endocrina_no_va_al_motor_de_expresion():
     """Su efecto llega con k turnos de retardo: enviarla al motor como una
     perturbacion del receptor inventaria una respuesta directa que no tiene."""
     from game_backend.adapter_v2 import _legacy_parts
-    a = _act([_ko(), Perturbation(gene_symbol="NR3C1", mode=PerturbMode.ENDOCRINE,
-                                  endocrine=EndocrineParams(hormone="cortisol"))])
+
+    a = _act(
+        [
+            _ko(),
+            Perturbation(
+                gene_symbol="NR3C1", mode=PerturbMode.ENDOCRINE, endocrine=EndocrineParams(hormone="cortisol")
+            ),
+        ]
+    )
     parts, _ = _legacy_parts(a)
     assert [p[1] for p in parts] == ["TP53"]
 
@@ -378,8 +402,15 @@ def test_el_readout_llega_al_estado():
 
 
 def test_el_turno_endocrino_reporta_pendiente_y_activo():
-    a = _act([_ko(), Perturbation(gene_symbol="NR3C1", mode=PerturbMode.ENDOCRINE,
-                                  endocrine=EndocrineParams(hormone="t3", delay_turns=4))], turn=1)
+    a = _act(
+        [
+            _ko(),
+            Perturbation(
+                gene_symbol="NR3C1", mode=PerturbMode.ENDOCRINE, endocrine=EndocrineParams(hormone="t3", delay_turns=4)
+            ),
+        ],
+        turn=1,
+    )
     st, _ = resolve_turn_v2(a)
     assert st.physiology.hormones_pending == ["t3"]
     assert st.physiology.hormones_active == []
@@ -395,14 +426,13 @@ def test_la_partida_encadena_el_estado():
         nuevo = homeostasis_state_after(a, state)
         assert nuevo.turn == state.turn + 1
         state = nuevo
-    assert state.toxic_load > 0.0           # la toxicidad acumula entre turnos
+    assert state.toxic_load > 0.0  # la toxicidad acumula entre turnos
     assert len(set(np.round(atps, 6))) > 1  # el estado importa
 
 
 def test_el_colapso_recorta_el_umbral_de_supervivencia():
     suave, _ = resolve_turn_v2(_act([_opto(power=5.0), _drug(0.3)]))
-    duro, _ = resolve_turn_v2(_act([_opto(power=200.0, duty_cycle=1.0, pulse_hz=0.0,
-                                          duration_s=10.0), _drug(1.0)]))
+    duro, _ = resolve_turn_v2(_act([_opto(power=200.0, duty_cycle=1.0, pulse_hz=0.0, duration_s=10.0), _drug(1.0)]))
     assert duro.physiology.homeostatic_collapse
     assert duro.physiology.survival_penalty > suave.physiology.survival_penalty
 
@@ -420,8 +450,16 @@ def test_las_columnas_fisiologicas_validan():
 
 
 def test_las_hormonas_viajan_como_lista():
-    a = _act([_ko(), Perturbation(gene_symbol="NR3C1", mode=PerturbMode.ENDOCRINE,
-                                  endocrine=EndocrineParams(hormone="cortisol", delay_turns=2))])
+    a = _act(
+        [
+            _ko(),
+            Perturbation(
+                gene_symbol="NR3C1",
+                mode=PerturbMode.ENDOCRINE,
+                endocrine=EndocrineParams(hormone="cortisol", delay_turns=2),
+            ),
+        ]
+    )
     st, enc = resolve_turn_v2(a)
     row = build_row(a, st, enc, outcome_label="solved", reward=1.0, verified=True)
     tbl = pa.Table.from_pylist([row], schema=SOLUTION_SCHEMA)
@@ -429,11 +467,19 @@ def test_las_hormonas_viajan_como_lista():
 
 
 def test_la_puerta_rechaza_el_colapso():
-    base = dict(outcome_label="solved", verified=True, snr_median=3.0,
-                residual_top=[{"gene_symbol": "A"}], n_samples=8, opt_modality=None,
-                atp_final=0.8, homeostatic_collapse=False,
-                transcriptional_attenuation=0.9,
-                admits_clean=True, snr_provenance="empirical")
+    base = dict(
+        outcome_label="solved",
+        verified=True,
+        snr_median=3.0,
+        residual_top=[{"gene_symbol": "A"}],
+        n_samples=8,
+        opt_modality=None,
+        atp_final=0.8,
+        homeostatic_collapse=False,
+        transcriptional_attenuation=0.9,
+        admits_clean=True,
+        snr_provenance="empirical",
+    )
     assert is_clean(base) == (True, "ok")
     assert is_clean({**base, "homeostatic_collapse": True})[1] == "colapso_homeostatico"
     assert is_clean({**base, "transcriptional_attenuation": 0.1})[1] == "respuesta_demasiado_atenuada"

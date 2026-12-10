@@ -7,16 +7,28 @@ from biolab.dataset import SPLITS, assign_split
 
 
 def gr(sym, res, z, snr=5.0, deg=0.3, cl=0):
-    return GeneResidual(gene_symbol=sym, delta_combo=1.0 + res, delta_additive=1.0,
-                        residual=res, robust_z=z, snr=snr, network_degree=deg, embed_cluster=cl)
+    return GeneResidual(
+        gene_symbol=sym,
+        delta_combo=1.0 + res,
+        delta_additive=1.0,
+        residual=res,
+        robust_z=z,
+        snr=snr,
+        network_degree=deg,
+        embed_cluster=cl,
+    )
 
 
 def fc(med, spread, thr, direction="below", h=12):
     m = np.linspace(med[0], med[1], h)
     s = np.linspace(spread[0], spread[1], h)
-    return Forecast(series_id="viability", history=[1.0] * 8,
-                    quantiles=[[float(a - b), float(a), float(a + b)] for a, b in zip(m, s)],
-                    critical_threshold=thr, threshold_direction=direction)
+    return Forecast(
+        series_id="viability",
+        history=[1.0] * 8,
+        quantiles=[[float(a - b), float(a), float(a + b)] for a, b in zip(m, s, strict=True)],
+        critical_threshold=thr,
+        threshold_direction=direction,
+    )
 
 
 # ---- escala robusta
@@ -28,7 +40,7 @@ def test_mad_normal():
 def test_mad_colapsa_en_vector_esparso_y_usa_soporte():
     v = np.zeros(20)
     v[[0, 3, 7, 11]] = [2.4, 6.2, 2.6, -3.2]
-    assert robust_scale(v) > 0.0            # no divide por cero
+    assert robust_scale(v) > 0.0  # no divide por cero
     assert np.isfinite(robust_z(v)).all()
 
 
@@ -78,15 +90,23 @@ def test_ruido_no_dispara():
 
 
 def test_epistasis_fuerte_dispara_y_es_determinista():
-    res = [gr("A", 3.0, 9.0, deg=0.9, cl=0), gr("B", -2.5, -7.0, deg=0.2, cl=1),
-           gr("C", 2.0, 6.0, deg=0.5, cl=2), gr("D", 1.5, 5.0, deg=0.1, cl=3),
-           gr("E", 1.0, 4.0, deg=0.4, cl=4)]
+    res = [
+        gr("A", 3.0, 9.0, deg=0.9, cl=0),
+        gr("B", -2.5, -7.0, deg=0.2, cl=1),
+        gr("C", 2.0, 6.0, deg=0.5, cl=2),
+        gr("D", 1.5, 5.0, deg=0.1, cl=3),
+        gr("E", 1.0, 4.0, deg=0.4, cl=4),
+    ]
     f = fc((0.95, 0.50), (0.02, 0.15), thr=0.40)
     a = trigger_boss_encounter(res, f)
     b = trigger_boss_encounter(res, f)
     assert a.triggered and a.boss is not None
-    assert (a.boss.hp, a.boss.attack, a.boss.defense, a.boss.speed) == \
-           (b.boss.hp, b.boss.attack, b.boss.defense, b.boss.speed)
+    assert (a.boss.hp, a.boss.attack, a.boss.defense, a.boss.speed) == (
+        b.boss.hp,
+        b.boss.attack,
+        b.boss.defense,
+        b.boss.speed,
+    )
     assert a.boss.weak_point != a.boss.core_gene
     assert 1 <= a.boss.phases <= 4
     assert len(a.boss.minions) == 4
@@ -114,8 +134,9 @@ def test_colapso_dispara_aunque_sea_aditivo():
 
 # ---- dataset
 def test_split_determinista_y_sin_fuga_por_orden():
-    assert assign_split("TP53:silence_full:1.00+MYC:amplify:0.70") == \
-           assign_split("MYC:amplify:0.70+TP53:silence_full:1.00")
+    assert assign_split("TP53:silence_full:1.00+MYC:amplify:0.70") == assign_split(
+        "MYC:amplify:0.70+TP53:silence_full:1.00"
+    )
 
 
 def test_split_distribucion_razonable():

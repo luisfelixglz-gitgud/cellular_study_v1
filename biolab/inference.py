@@ -22,15 +22,17 @@ Los dos modos son excluyentes y se valida al construir el sampler, no al usarlo:
 un error de configuracion tiene que aparecer al arrancar el servidor, no en la
 fila 40.000 del parquet.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import os
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Literal, Mapping, Sequence
+from typing import Literal
 
 import numpy as np
 
@@ -62,7 +64,7 @@ class ReplicateSet:
     def n(self) -> int:
         return len(self.deltas)
 
-    def mean(self) -> Dict[str, float]:
+    def mean(self) -> dict[str, float]:
         genes = list(self.deltas[0])
         return {g: float(np.mean([d[g] for d in self.deltas])) for g in genes}
 
@@ -129,10 +131,10 @@ class SyntheticSmokeSampler(ReplicateSampler):
         if n_samples < 1:
             raise ValueError("n_samples debe ser >= 1")
         rng = np.random.default_rng(rng_seed)
-        out: List[Mapping[str, float]] = []
+        out: list[Mapping[str, float]] = []
         for _ in range(n_samples):
             jitter = rng.normal(0.0, self.JITTER, size=len(parts))
-            nudged = [(a, t, max(0.0, d + float(j))) for (a, t, d), j in zip(parts, jitter)]
+            nudged = [(a, t, max(0.0, d + float(j))) for (a, t, d), j in zip(parts, jitter, strict=True)]
             out.append(self._delta_fn(cell_line, nudged))
         return ReplicateSet(tuple(out), self.backend, self.snr_provenance)
 
@@ -162,22 +164,24 @@ def load_string_context(genes: Sequence[str], settings: Settings | None = None) 
 
         resp = httpx.get(
             st.string_api_url,
-            params={"identifiers": "\r".join(genes), "species": 9606,
-                    "caller_identity": "BioLab_InSilico"},
+            params={"identifiers": "\r".join(genes), "species": 9606, "caller_identity": "BioLab_InSilico"},
             timeout=20.0,
         )
         resp.raise_for_status()
         ctx = {
             "edges": [
-                {"a": e.get("preferredName_A", ""), "b": e.get("preferredName_B", ""),
-                 "score": float(e.get("score", 0.0))}
+                {
+                    "a": e.get("preferredName_A", ""),
+                    "b": e.get("preferredName_B", ""),
+                    "score": float(e.get("score", 0.0)),
+                }
                 for e in resp.json()
             ],
             "source": "string-db",
         }
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(ctx), encoding="utf-8")
-    except Exception as exc:                       # red caida, rate limit, DNS
+    except Exception as exc:  # red caida, rate limit, DNS
         ctx["error"] = f"{type(exc).__name__}: {exc}"
     return ctx
 
@@ -216,6 +220,7 @@ class CellGemmaSampler(ReplicateSampler):
             return self.settings.device
         try:
             import torch
+
             return "cuda" if torch.cuda.is_available() else "cpu"
         except Exception:
             return "cpu"
@@ -240,6 +245,7 @@ class CellGemmaSampler(ReplicateSampler):
         if self.settings.load_4bit:
             try:
                 from transformers import BitsAndBytesConfig
+
                 quant = BitsAndBytesConfig(
                     load_in_4bit=True,
                     bnb_4bit_quant_type="nf4",
@@ -327,7 +333,7 @@ class CellGemmaSampler(ReplicateSampler):
         prompt = self.build_prompt(cell_line, parts, genes, ppi)
         ids = self._tokenizer(prompt, return_tensors="pt").to(self._model.device)
 
-        deltas: List[Mapping[str, float]] = []
+        deltas: list[Mapping[str, float]] = []
         for m in range(n_samples):
             # una semilla por replica, derivada de rng_seed: reproducible y
             # distinta en cada replica, que es lo que hace el muestreo util
@@ -339,17 +345,16 @@ class CellGemmaSampler(ReplicateSampler):
                     temperature=self.settings.temperature,
                     max_new_tokens=8 * len(genes),
                 )
-            text = self._tokenizer.decode(out[0][ids["input_ids"].shape[-1]:],
-                                          skip_special_tokens=True)
+            text = self._tokenizer.decode(out[0][ids["input_ids"].shape[-1] :], skip_special_tokens=True)
             deltas.append(self._parse(text, genes))
         return ReplicateSet(tuple(deltas), self.backend, self.snr_provenance)
 
     @staticmethod
-    def _parse(text: str, genes: Sequence[str]) -> Dict[str, float]:
+    def _parse(text: str, genes: Sequence[str]) -> dict[str, float]:
         """Parseo estricto: una replica mal formada se descarta con error, no se
         rellena con ceros. Rellenar introduciria un sesgo hacia 'sin efecto' que
         bajaria la varianza y subiria el SNR de forma artificial."""
-        vals: List[float] = []
+        vals: list[float] = []
         for tok in text.replace("\n", ",").split(","):
             tok = tok.strip()
             if not tok:
@@ -365,7 +370,7 @@ class CellGemmaSampler(ReplicateSampler):
                 f"replica mal formada: {len(vals)} valores para {len(genes)} genes. "
                 "No se rellena con ceros: sesgaria la varianza a la baja."
             )
-        return dict(zip(genes, vals))
+        return dict(zip(genes, vals, strict=True))
 
 
 # ------------------------------------------------------------------ fabrica
@@ -384,9 +389,9 @@ def get_sampler(delta_fn, settings: Settings | None = None) -> ReplicateSampler:
         return CellGemmaSampler(st)
     # surrogate sin smoke test: el camino historico, SNR aproximado por |z|
     sampler = SyntheticSmokeSampler(delta_fn)
-    sampler.backend = "surrogate"              # type: ignore[misc]
-    sampler.snr_provenance = "approximated"    # type: ignore[misc]
-    sampler.admits_clean = False               # type: ignore[misc]
+    sampler.backend = "surrogate"  # type: ignore[misc]
+    sampler.snr_provenance = "approximated"  # type: ignore[misc]
+    sampler.admits_clean = False  # type: ignore[misc]
     return sampler
 
 

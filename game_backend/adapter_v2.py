@@ -15,34 +15,59 @@ coste amortizado por turno tiende a 1 inferencia.
 Uso:
     state, encounter = resolve_turn_v2(action_v2)
 """
+
 from __future__ import annotations
 
 import hashlib
 import math
+from collections.abc import Iterable, Mapping
 from functools import lru_cache
-from typing import Dict, Iterable, List, Mapping, Tuple
 
 import numpy as np
 
 from biolab.boss import (
-    BossEncounter, robust_z, score_epistasis, score_instability, trigger_boss_encounter,
-)
-from biolab.contracts import (
-    Forecast, GeneResidual, OPTICAL_MODES, OpticsReadout, PerturbMode,
-    PhysiologyReadout, PlayerAction as PlayerActionV2, Perturbation, Provenance,
-    SamplingReadout, SimulationState, SYSTEMIC_MODES,
+    BossEncounter,
+    robust_z,
+    score_epistasis,
+    score_instability,
+    trigger_boss_encounter,
 )
 from biolab.config import Settings
-from biolab.inference import (
-    ReplicateSampler, get_sampler, replicate_snr,
+from biolab.contracts import (
+    OPTICAL_MODES,
+    SYSTEMIC_MODES,
+    Forecast,
+    GeneResidual,
+    OpticsReadout,
+    Perturbation,
+    PerturbMode,
+    PhysiologyReadout,
+    Provenance,
+    SamplingReadout,
+    SimulationState,
+)
+from biolab.contracts import (
+    PlayerAction as PlayerActionV2,
 )
 from biolab.homeostasis import (
-    CYTOKINE_GENES, CellularHomeostasisEngine, HORMONES, HomeostasisResult,
-    HomeostasisState, HormoneDose, ensure_physiology_genes,
+    CYTOKINE_GENES,
+    HORMONES,
+    CellularHomeostasisEngine,
+    HomeostasisResult,
+    HomeostasisState,
+    HormoneDose,
+    ensure_physiology_genes,
+)
+from biolab.inference import (
+    ReplicateSampler,
+    get_sampler,
+    replicate_snr,
 )
 from biolab.photobiology import PhotobiologyReadout, solve_photobiology
 from game_backend.server import (  # motor existente, sin tocarlo
     PlayerAction as LegacyAction,
+)
+from game_backend.server import (
     QuantizedCellGemmaEngine,
     TimesFMProjector,
     load_basal_profile,
@@ -95,9 +120,16 @@ def _solve_optics_cached(modality: str, key: tuple) -> PhotobiologyReadout:
     continuo da 0% de aciertos y la cache solo gasta memoria."""
     opsin, lam, power, hz, duty, depth, shear, luc, dur = key
     return solve_photobiology(
-        modality=modality, wavelength_nm=lam, power_mw=power, pulse_hz=hz,
-        duty_cycle=duty, tissue_depth_mm=depth, mechano_shear_stress=shear,
-        luciferin_conc=luc, opsin_name=opsin, duration_s=dur,
+        modality=modality,
+        wavelength_nm=lam,
+        power_mw=power,
+        pulse_hz=hz,
+        duty_cycle=duty,
+        tissue_depth_mm=depth,
+        mechano_shear_stress=shear,
+        luciferin_conc=luc,
+        opsin_name=opsin,
+        duration_s=dur,
     )
 
 
@@ -108,7 +140,7 @@ def solve_optics(p: Perturbation) -> PhotobiologyReadout:
     return _solve_optics_cached(p.mode.value, p.optics.cache_key())
 
 
-def _surrogate_delta(cell_line: str, parts: List[Tuple[str, str, float]]) -> Dict[str, float]:
+def _surrogate_delta(cell_line: str, parts: list[tuple[str, str, float]]) -> dict[str, float]:
     """Delta determinista del motor legado. Es lo que el sampler envuelve: en modo
     smoke lo llama M veces con la semilla movida un epsilon; en modo cientifico no
     se usa en absoluto."""
@@ -131,14 +163,13 @@ def _homeostasis_engine(cell_line: str) -> CellularHomeostasisEngine:
     return CellularHomeostasisEngine(load_basal_profile(cell_line))
 
 
-def _hormone_doses(action: PlayerActionV2) -> List[HormoneDose]:
-    out: List[HormoneDose] = []
+def _hormone_doses(action: PlayerActionV2) -> list[HormoneDose]:
+    out: list[HormoneDose] = []
     for p in action.perturbations:
         if p.mode in SYSTEMIC_MODES and p.endocrine is not None:
             e = p.endocrine
             delay = e.delay_turns if e.delay_turns is not None else HORMONES[e.hormone].default_delay_turns
-            out.append(HormoneDose(hormone=e.hormone, level=e.level,
-                                   applied_turn=action.turn, delay_turns=delay))
+            out.append(HormoneDose(hormone=e.hormone, level=e.level, applied_turn=action.turn, delay_turns=delay))
     return out
 
 
@@ -148,7 +179,7 @@ def _chemical_burden(action: PlayerActionV2) -> float:
     return float(sum(p.intensity for p in action.perturbations if p.mode is PerturbMode.LIGAND))
 
 
-def _legacy_parts(action: PlayerActionV2) -> Tuple[List[Tuple[str, str, float]], Dict[str, PhotobiologyReadout]]:
+def _legacy_parts(action: PlayerActionV2) -> tuple[list[tuple[str, str, float]], dict[str, PhotobiologyReadout]]:
     """Traduce cada perturbacion a (action_type, target, dosage) para el motor
     legado. En las opticas la dosis NO la elige el jugador: la calcula la fisica.
 
@@ -158,11 +189,11 @@ def _legacy_parts(action: PlayerActionV2) -> Tuple[List[Tuple[str, str, float]],
     potencia NO duplica la dosis: ahi esta la fuente fisica de epistasis con un
     farmaco que mueva la excitabilidad -- dos efectos que se suman en el papel y
     no en la membrana."""
-    parts: List[Tuple[str, str, float]] = []
-    readouts: Dict[str, PhotobiologyReadout] = {}
+    parts: list[tuple[str, str, float]] = []
+    readouts: dict[str, PhotobiologyReadout] = {}
     for p in action.perturbations:
         if p.mode in SYSTEMIC_MODES:
-            continue          # su efecto entra por la capa fisiologica, no por aqui
+            continue  # su efecto entra por la capa fisiologica, no por aqui
         if p.mode in OPTICAL_MODES:
             ro = solve_optics(p)
             readouts[p.gene_symbol] = ro
@@ -195,7 +226,7 @@ def combine_phototoxicity(indices: Iterable[float]) -> float:
     return 1.0 - survive
 
 
-def photo_stress_gain(readouts: Dict[str, PhotobiologyReadout]) -> float:
+def photo_stress_gain(readouts: dict[str, PhotobiologyReadout]) -> float:
     """Ganancia de estres por fototoxicidad, aplicada por IGUAL al efecto simple
     y al combo. Si se aplicara solo al combo, inventaria epistasis donde no la
     hay: el residual mediria el artefacto del acoplamiento, no biologia."""
@@ -206,16 +237,17 @@ def photo_stress_gain(readouts: Dict[str, PhotobiologyReadout]) -> float:
 
 
 @lru_cache(maxsize=8192)
-def _delta_single(cell_line: str, action_type: str, target: str, dosage: float) -> Tuple[Tuple[str, float], ...]:
+def _delta_single(cell_line: str, action_type: str, target: str, dosage: float) -> tuple[tuple[str, float], ...]:
     """delta de un efecto simple frente al basal. Memoizado: es la pieza reutilizable."""
     basal = load_basal_profile(cell_line)
-    legacy = LegacyAction(session_id="internal", cell_line=cell_line,
-                          action_type=action_type, target=target, dosage=dosage)
+    legacy = LegacyAction(
+        session_id="internal", cell_line=cell_line, action_type=action_type, target=target, dosage=dosage
+    )
     pred = _ENGINE.infer(basal, legacy)
     return tuple((g, pred[g] - basal[g]) for g in basal)
 
 
-def _delta_combo(cell_line: str, parts: List[Tuple[str, str, float]]) -> Dict[str, float]:
+def _delta_combo(cell_line: str, parts: list[tuple[str, str, float]]) -> dict[str, float]:
     """delta del combo. El motor actual es de un solo target, asi que se compone
     en el espacio LATENTE aplicando las intervenciones en secuencia sobre el
     perfil ya perturbado -> la composicion secuencial introduce la no linealidad
@@ -224,13 +256,14 @@ def _delta_combo(cell_line: str, parts: List[Tuple[str, str, float]]) -> Dict[st
     basal = load_basal_profile(cell_line)
     profile = dict(basal)
     for action_type, target, dosage in parts:
-        legacy = LegacyAction(session_id="internal", cell_line=cell_line,
-                              action_type=action_type, target=target, dosage=dosage)
+        legacy = LegacyAction(
+            session_id="internal", cell_line=cell_line, action_type=action_type, target=target, dosage=dosage
+        )
         profile = _ENGINE.infer(profile, legacy)
     return {g: profile[g] - basal[g] for g in basal}
 
 
-def _apply_physiology(delta: Dict[str, float], res: HomeostasisResult) -> Dict[str, float]:
+def _apply_physiology(delta: dict[str, float], res: HomeostasisResult) -> dict[str, float]:
     """Atenua la respuesta transcripcional y amplifica citocinas si hay respuesta
     de peligro celular. Se aplica a UN brazo con SU propio estado energetico."""
     out = {g: v * res.transcriptional_attenuation for g, v in delta.items()}
@@ -241,9 +274,16 @@ def _apply_physiology(delta: Dict[str, float], res: HomeostasisResult) -> Dict[s
     return out
 
 
-def _arm_step(engine: CellularHomeostasisEngine, state: HomeostasisState,
-              delta: Dict[str, float], charge: float, phototox: float,
-              chem: float, doses: List[HormoneDose], action: PlayerActionV2) -> HomeostasisResult:
+def _arm_step(
+    engine: CellularHomeostasisEngine,
+    state: HomeostasisState,
+    delta: dict[str, float],
+    charge: float,
+    phototox: float,
+    chem: float,
+    doses: list[HormoneDose],
+    action: PlayerActionV2,
+) -> HomeostasisResult:
     """Un turno de homeostasis para un brazo, desde el estado comun de partida.
     Todos los brazos viven la MISMA duracion de turno: si no, el residual mediria
     la diferencia de tiempo y no la epistasis."""
@@ -259,8 +299,7 @@ def _arm_step(engine: CellularHomeostasisEngine, state: HomeostasisState,
     )
 
 
-def physiology_only_step(action: PlayerActionV2,
-                         state: HomeostasisState | None = None) -> HomeostasisResult:
+def physiology_only_step(action: PlayerActionV2, state: HomeostasisState | None = None) -> HomeostasisResult:
     """Turno sin perturbacion transcripcional: descanso (turn_kind=rest) o solo
     dosis hormonales. Avanza la fisiologia sin residual ni muestreo, asi que no
     necesita backend de inferencia y no puede caer a ninguno.
@@ -286,7 +325,7 @@ def residuals_from_legacy(
     state: HomeostasisState | None = None,
     with_physiology: bool = True,
     sampler: ReplicateSampler | None = None,
-) -> Tuple[List[GeneResidual], HomeostasisResult | None, ReplicateSampler]:
+) -> tuple[list[GeneResidual], HomeostasisResult | None, ReplicateSampler]:
     """Residual r = delta(combo) - sum delta(simples) sobre M REPLICAS.
 
     Dos cosas pasan aqui y conviene no confundirlas.
@@ -327,22 +366,21 @@ def residuals_from_legacy(
         smp.sample_delta(cell_line, [part], n_samples=m, rng_seed=action.rng_seed + 1000 * i)
         for i, part in enumerate(parts)
     ]
-    combo_set = (
-        smp.sample_delta(cell_line, parts, n_samples=m, rng_seed=action.rng_seed)
-        if len(parts) > 1 else None
-    )
+    combo_set = smp.sample_delta(cell_line, parts, n_samples=m, rng_seed=action.rng_seed) if len(parts) > 1 else None
 
     genes = list(single_sets[0].deltas[0])
 
     # --- fisiologia por brazo, sobre la media de las replicas
-    arm_atten: List[float] = []
-    arm_results: List[HomeostasisResult] = []
-    for rs, pert in zip(single_sets, active):
+    arm_atten: list[float] = []
+    arm_results: list[HomeostasisResult] = []
+    for rs, pert in zip(single_sets, active, strict=True):
         mean = rs.mean()
         if with_physiology:
             ro = readouts.get(pert.gene_symbol)
             res = _arm_step(
-                engine, state0, mean,
+                engine,
+                state0,
+                mean,
                 charge=abs(ro.response.charge_transfer_pc) if ro else 0.0,
                 phototox=ro.response.phototoxicity_index if ro else 0.0,
                 chem=pert.intensity if pert.mode is PerturbMode.LIGAND else 0.0,
@@ -359,7 +397,8 @@ def residuals_from_legacy(
     if with_physiology:
         combo_mean = combo_set.mean() if combo_set is not None else None
         combo_result = _arm_step(
-            engine, state0,
+            engine,
+            state0,
             combo_mean if combo_mean is not None else single_sets[0].mean(),
             charge=float(sum(abs(r.response.charge_transfer_pc) for r in readouts.values())),
             phototox=combine_phototoxicity(r.response.phototoxicity_index for r in readouts.values()),
@@ -369,8 +408,7 @@ def residuals_from_legacy(
         )
         combo_atten = combo_result.transcriptional_attenuation
 
-    def _mod(delta: Mapping[str, float], res: HomeostasisResult | None,
-             atten: float) -> Dict[str, float]:
+    def _mod(delta: Mapping[str, float], res: HomeostasisResult | None, atten: float) -> dict[str, float]:
         out = {g: delta[g] * atten for g in genes}
         if res is not None and res.cytokine_gain != 1.0:
             for g in CYTOKINE_GENES:
@@ -385,8 +423,7 @@ def residuals_from_legacy(
     gain = 1.0 if with_physiology else photo_stress_gain(readouts)
     for k in range(m):
         add_k = np.zeros(len(genes))
-        for rs, res, atten in zip(single_sets, arm_results or [None] * len(single_sets),
-                                  arm_atten):
+        for rs, res, atten in zip(single_sets, arm_results or [None] * len(single_sets), arm_atten, strict=True):
             d = _mod(rs.deltas[k], res, atten)
             add_k += np.array([d[g] for g in genes]) * gain
         if combo_set is not None:
@@ -414,7 +451,7 @@ def residuals_from_legacy(
             residual=float(r[i]),
             robust_z=float(z[i]),
             snr=float(snr[i]),
-            network_degree=0.0,     # lo rellena el paso PPI (STRING) aguas abajo
+            network_degree=0.0,  # lo rellena el paso PPI (STRING) aguas abajo
             embed_cluster=_stable_cluster(g),
         )
         for i, g in enumerate(genes)
@@ -458,7 +495,7 @@ def physiology_readout(res: HomeostasisResult | None) -> PhysiologyReadout | Non
     )
 
 
-def optics_readout(readouts: Dict[str, PhotobiologyReadout]) -> OpticsReadout | None:
+def optics_readout(readouts: dict[str, PhotobiologyReadout]) -> OpticsReadout | None:
     """Colapsa las lecturas fisicas del turno a una sola, la MAS AGRESIVA
     (mayor empuje de activacion). Con dos perturbaciones opticas simultaneas el
     HUD necesita una cifra; el detalle por gen ya va en el parquet."""
@@ -467,7 +504,9 @@ def optics_readout(readouts: Dict[str, PhotobiologyReadout]) -> OpticsReadout | 
     ro = max(readouts.values(), key=lambda r: r.activation_drive)
     r, e = ro.response, ro.emission
     return OpticsReadout(
-        modality=ro.modality, opsin=ro.opsin, wavelength_nm=ro.wavelength_nm,
+        modality=ro.modality,
+        opsin=ro.opsin,
+        wavelength_nm=ro.wavelength_nm,
         irradiance_eff_mw_mm2=ro.effective_irradiance_mw_mm2,
         irradiance_total_mw_mm2=ro.total_irradiance_mw_mm2,
         spectral_efficiency=r.spectral_efficiency,
@@ -486,8 +525,9 @@ def optics_readout(readouts: Dict[str, PhotobiologyReadout]) -> OpticsReadout | 
     )
 
 
-def forecast_from_legacy(action: PlayerActionV2, anomaly_now: float, history: List[float],
-                         *, critical_threshold: float | None = None) -> Forecast:
+def forecast_from_legacy(
+    action: PlayerActionV2, anomaly_now: float, history: list[float], *, critical_threshold: float | None = None
+) -> Forecast:
     """El umbral critico NO puede ser la constante 2.5 del server legado: ahi
     anomaly_score es la norma de ~20 deltas y vale del orden de 30, asi que 2.5
     marca inestable cualquier jugada -- el mismo defecto de umbral absoluto sobre
@@ -495,27 +535,30 @@ def forecast_from_legacy(action: PlayerActionV2, anomaly_now: float, history: Li
     de la serie: por defecto 1.5x la norma ADITIVA, o sea "el combo no vuelve a
     lo que los efectos simples por si solos ya habrian causado"."""
     proj = TimesFMProjector.project(anomaly_now, history, action.horizon_steps)
-    quantiles = [[lo, mid, hi] for lo, mid, hi in zip(proj.p10, proj.p50, proj.p90)]
-    hist = (history + [anomaly_now])
+    quantiles = [[lo, mid, hi] for lo, mid, hi in zip(proj.p10, proj.p50, proj.p90, strict=True)]
+    hist = history + [anomaly_now]
     if len(hist) < 8:
-        hist = [hist[0]] * (8 - len(hist)) + hist     # padding por la izquierda
+        hist = [hist[0]] * (8 - len(hist)) + hist  # padding por la izquierda
     return Forecast(
         series_id="anomaly_score",
         history=[float(x) for x in hist],
         quantiles=quantiles,
         critical_threshold=2.5 if critical_threshold is None else float(critical_threshold),
-        threshold_direction="above",   # aqui el peligro es que la anomalia CREZCA
-        absorbing=False,               # el score de anomalia revierte: el riesgo
-                                       # es no haber recuperado al final, no estar
-                                       # alto ahora
+        threshold_direction="above",  # aqui el peligro es que la anomalia CREZCA
+        absorbing=False,  # el score de anomalia revierte: el riesgo
+        # es no haber recuperado al final, no estar
+        # alto ahora
     )
 
 
-def resolve_turn_v2(action: PlayerActionV2, history: List[float] | None = None,
-                    *, state: HomeostasisState | None = None,
-                    with_physiology: bool = True,
-                    sampler: ReplicateSampler | None = None,
-                    ) -> Tuple[SimulationState, BossEncounter]:
+def resolve_turn_v2(
+    action: PlayerActionV2,
+    history: list[float] | None = None,
+    *,
+    state: HomeostasisState | None = None,
+    with_physiology: bool = True,
+    sampler: ReplicateSampler | None = None,
+) -> tuple[SimulationState, BossEncounter]:
     """Resuelve un turno completo. `state` es el estado homeostatico de partida:
     pasalo entre turnos para que la partida tenga memoria fisiologica. Si ademas
     necesitas el estado de salida, usa `resolve_turn_v2_with_state`: evita
@@ -527,11 +570,13 @@ def resolve_turn_v2(action: PlayerActionV2, history: List[float] | None = None,
 
 
 def resolve_turn_v2_with_state(
-    action: PlayerActionV2, history: List[float] | None = None,
-    *, state: HomeostasisState | None = None,
+    action: PlayerActionV2,
+    history: list[float] | None = None,
+    *,
+    state: HomeostasisState | None = None,
     with_physiology: bool = True,
     sampler: ReplicateSampler | None = None,
-) -> Tuple[SimulationState, BossEncounter, HomeostasisState | None]:
+) -> tuple[SimulationState, BossEncounter, HomeostasisState | None]:
     """Como `resolve_turn_v2`, y devuelve tambien el HomeostasisState de salida
     del COMBO (lo que la celula vivio de verdad), o None sin capa fisiologica."""
     parts, _ = _legacy_parts(action)
@@ -540,7 +585,7 @@ def resolve_turn_v2_with_state(
     residuals, physio, smp = residuals_from_legacy(
         action, state=state, with_physiology=with_physiology, sampler=sampler
     )
-    _, readouts = _legacy_parts(action)        # memoizado: no recalcula fisica
+    _, readouts = _legacy_parts(action)  # memoizado: no recalcula fisica
     optics = optics_readout(readouts)
 
     physiology = physiology_readout(physio)
@@ -553,15 +598,11 @@ def resolve_turn_v2_with_state(
     # la fototoxicidad ya entra en el balance como ROS que alimenta toxic_load, y
     # recortar tambien por ella aqui la contaria dos veces.
     if physiology is not None:
-        penalty = physiology.survival_penalty   # ya incluye el suelo por colapso
+        penalty = physiology.survival_penalty  # ya incluye el suelo por colapso
         if penalty > 0.0:
-            fc = fc.model_copy(update={
-                "critical_threshold": fc.critical_threshold * (1.0 - penalty)
-            })
+            fc = fc.model_copy(update={"critical_threshold": fc.critical_threshold * (1.0 - penalty)})
     elif optics is not None and optics.phototoxicity > 0.0:
-        fc = fc.model_copy(update={
-            "critical_threshold": fc.critical_threshold * (1.0 - 0.4 * optics.phototoxicity)
-        })
+        fc = fc.model_copy(update={"critical_threshold": fc.critical_threshold * (1.0 - 0.4 * optics.phototoxicity)})
 
     ep = score_epistasis(residuals)
     inst = score_instability([fc])
@@ -593,8 +634,7 @@ def resolve_turn_v2_with_state(
         ),
         warnings=(
             ["snr aproximado: motor determinista, no hay n_samples reales"]
-            + (["combo_order=1: no hay contrafactual, epistasis no medible"]
-               if len(action.perturbations) == 1 else [])
+            + (["combo_order=1: no hay contrafactual, epistasis no medible"] if len(action.perturbations) == 1 else [])
             + [f"[{g}] {w}" for g, ro in readouts.items() for w in ro.warnings]
             + (list(physio.warnings) if physio is not None else [])
         ),
@@ -603,16 +643,18 @@ def resolve_turn_v2_with_state(
 
 
 def _resolve_physiology_only(
-    action: PlayerActionV2, *, state: HomeostasisState | None, with_physiology: bool,
-) -> Tuple[SimulationState, BossEncounter, HomeostasisState | None]:
+    action: PlayerActionV2,
+    *,
+    state: HomeostasisState | None,
+    with_physiology: bool,
+) -> tuple[SimulationState, BossEncounter, HomeostasisState | None]:
     """Descanso o turno solo hormonal: sin residual, sin forecast, sin boss.
 
     Antes este caso lanzaba ValueError y el endpoint lo convertia en 503
     ("configuracion de inferencia invalida"), asi que un turno solo hormonal
     era imposible y idle_turns no podia medirse."""
     if not with_physiology:
-        raise ValueError("un turno sin perturbacion transcripcional solo tiene sentido "
-                         "con la capa fisiologica activa")
+        raise ValueError("un turno sin perturbacion transcripcional solo tiene sentido con la capa fisiologica activa")
     res = physiology_only_step(action, state)
     kind = "descanso" if action.turn_kind == "rest" else "solo hormonal"
     sim = SimulationState(
@@ -620,18 +662,20 @@ def _resolve_physiology_only(
         status="ok",
         physiology=physiology_readout(res),
         provenance=Provenance(
-            cell_model="none", embed_model="none", forecast_model="none",
-            network_release="none", compute_ms=0, deterministic=True,
+            cell_model="none",
+            embed_model="none",
+            forecast_model="none",
+            network_release="none",
+            compute_ms=0,
+            deterministic=True,
         ),
-        warnings=[f"turno {kind}: solo avanza la fisiologia; sin residual ni epistasis"]
-        + list(res.warnings),
+        warnings=[f"turno {kind}: solo avanza la fisiologia; sin residual ni epistasis"] + list(res.warnings),
     )
     encounter = trigger_boss_encounter([], [])
     return sim, encounter, res.state_out
 
 
-def homeostasis_state_after(action: PlayerActionV2,
-                            state: HomeostasisState | None = None) -> HomeostasisState:
+def homeostasis_state_after(action: PlayerActionV2, state: HomeostasisState | None = None) -> HomeostasisState:
     """Estado homeostatico tras el turno, para encadenar la partida.
 
     El estado del COMBO es el que persiste: es lo que la celula vivio de verdad.

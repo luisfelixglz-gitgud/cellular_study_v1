@@ -27,6 +27,7 @@ CELLGEMMA_DEVICE      "cuda" | "cpu" | "auto"            (def. auto)
 STRING_API_URL        endpoint de la red PPI             (def. el publico)
 STRING_CACHE_DIR      cache del contexto PPI             (def. <cache>/string)
 """
+
 from __future__ import annotations
 
 import os
@@ -85,8 +86,9 @@ class Settings:
     device: str = field(default_factory=lambda: os.environ.get("CELLGEMMA_DEVICE", "auto").strip())
 
     # --- red PPI
-    string_api_url: str = field(default_factory=lambda: os.environ.get(
-        "STRING_API_URL", "https://string-db.org/api/json/network").strip())
+    string_api_url: str = field(
+        default_factory=lambda: os.environ.get("STRING_API_URL", "https://string-db.org/api/json/network").strip()
+    )
 
     # --- privacidad
     player_salt: str | None = field(default_factory=lambda: os.environ.get("BIOLAB_PLAYER_SALT") or None)
@@ -118,9 +120,7 @@ class Settings:
         if self.backend not in ("cellgemma", "surrogate"):
             problems.append(f"INFERENCE_BACKEND={self.backend!r} no reconocido")
         if self.backend == "cellgemma" and self.synthetic_smoke_test:
-            problems.append(
-                "INFERENCE_BACKEND=cellgemma y SYNTHETIC_SMOKE_TEST=1 son excluyentes"
-            )
+            problems.append("INFERENCE_BACKEND=cellgemma y SYNTHETIC_SMOKE_TEST=1 son excluyentes")
         if not 0.0 < self.temperature <= 2.0:
             problems.append(f"CELLGEMMA_TEMPERATURE={self.temperature} fuera de (0, 2]")
         if self.n_genes < 1:

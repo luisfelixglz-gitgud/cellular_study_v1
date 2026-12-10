@@ -2,17 +2,28 @@
 MONOTONIAS, no valores exactos: las constantes son de orden correcto, no un
 ajuste, y fijar decimales convertiria cada recalibracion en 40 tests rotos.
 """
+
 from uuid import uuid4
 
 import numpy as np
 import pytest
 
 from biolab.contracts import (
-    CellContext, OpticalParams, PerturbMode, Perturbation, PlayerAction,
+    CellContext,
+    OpticalParams,
+    Perturbation,
+    PerturbMode,
+    PlayerAction,
 )
 from biolab.photobiology import (
-    DT, OPSINS, action_spectrum, bioluminescent_emission,
-    effective_irradiance, mu_effective, photon_flux, simulate_chr2,
+    DT,
+    OPSINS,
+    action_spectrum,
+    bioluminescent_emission,
+    effective_irradiance,
+    mu_effective,
+    photon_flux,
+    simulate_chr2,
     solve_photobiology,
 )
 
@@ -58,7 +69,7 @@ def test_flujo_fotonico_orden_correcto():
 def test_espectro_de_accion_separa_opsinas():
     chr2, chrim = OPSINS["chr2_h134r"], OPSINS["chrimson"]
     assert action_spectrum(470, chr2) > 0.95
-    assert action_spectrum(625, chr2) < 0.05       # azul-opsina es ciega al rojo
+    assert action_spectrum(625, chr2) < 0.05  # azul-opsina es ciega al rojo
     assert action_spectrum(625, chrim) > 0.95
     assert action_spectrum(470, chrim) < 0.05
 
@@ -92,8 +103,9 @@ def test_meseta_entre_el_20_y_el_45_por_ciento_del_pico():
 def test_duty_cycle_bajo_protege_de_la_desensibilizacion():
     """La mecanica central del juego: el mismo estimulo troceado desensibiliza
     menos. Si esto deja de cumplirse, pulse_hz y duty_cycle son decorativos."""
-    desens = [simulate_chr2(1.0, 470, 20, d, duration_s=1.0).mean_desensitized_fraction
-              for d in (0.02, 0.05, 0.25, 0.75, 1.0)]
+    desens = [
+        simulate_chr2(1.0, 470, 20, d, duration_s=1.0).mean_desensitized_fraction for d in (0.02, 0.05, 0.25, 0.75, 1.0)
+    ]
     assert desens == sorted(desens)
     assert desens[0] < 0.5 * desens[-1]
 
@@ -101,23 +113,23 @@ def test_duty_cycle_bajo_protege_de_la_desensibilizacion():
 def test_dosis_respuesta_monotona_y_saturante():
     """La saturacion es la fuente FISICA de epistasis con farmacos: dos efectos
     que se suman en el papel no se suman en la membrana."""
-    drives = [simulate_chr2(i, 470, 0, 1.0, duration_s=0.1).activation_drive
-              for i in (0.001, 0.01, 0.1, 1.0, 10.0, 100.0)]
+    drives = [
+        simulate_chr2(i, 470, 0, 1.0, duration_s=0.1).activation_drive for i in (0.001, 0.01, 0.1, 1.0, 10.0, 100.0)
+    ]
     assert drives == sorted(drives)
-    assert drives[-1] - drives[-2] < 0.1 * (drives[2] - drives[1])   # satura
+    assert drives[-1] - drives[-2] < 0.1 * (drives[2] - drives[1])  # satura
 
 
 def test_el_empuje_no_depende_de_la_duracion():
     """activation_drive es densidad de carga: alargar la ventana no debe inflar
     la dosis (el bug que lo dejaba en 0.998 para todo protocolo)."""
-    d = [simulate_chr2(1.0, 470, 20, 0.25, duration_s=t).activation_drive
-         for t in (0.2, 0.5, 1.0, 2.0)]
+    d = [simulate_chr2(1.0, 470, 20, 0.25, duration_s=t).activation_drive for t in (0.2, 0.5, 1.0, 2.0)]
     assert max(d) - min(d) < 0.08
 
 
 def test_corriente_cationica_es_entrante_y_despolariza():
     r = simulate_chr2(1.0, 470, 0, 1.0, duration_s=0.1)
-    assert r.peak_current_pa < 0            # entrante
+    assert r.peak_current_pa < 0  # entrante
     assert r.peak_depolarization_mv > 0
     assert not r.is_hyperpolarizing
 
@@ -126,7 +138,7 @@ def test_opsina_inhibitoria_hiperpolariza():
     r = simulate_chr2(5.0, 580, 0, 1.0, duration_s=0.2, opsin_name="nphr_580")
     assert r.is_hyperpolarizing
     assert r.peak_depolarization_mv < 0
-    assert r.peak_current_pa > 0            # saliente
+    assert r.peak_current_pa > 0  # saliente
 
 
 def test_irradiancia_nula_no_abre_nada():
@@ -183,7 +195,7 @@ def test_compuerta_mecanica_es_sigmoide_creciente():
 
 
 def test_saturacion_por_sustrato_michaelis_menten():
-    e25 = bioluminescent_emission(50.0, 25.0)       # [Luc] = Km
+    e25 = bioluminescent_emission(50.0, 25.0)  # [Luc] = Km
     assert e25.substrate_saturation == pytest.approx(0.5, abs=0.01)
 
 
@@ -192,7 +204,7 @@ def test_la_emision_es_subumbral_con_parametros_realistas():
     (1e6 fotones/s/celula) y densidad de emisor realista, la irradiancia local
     queda 3-4 ordenes por debajo de la media activacion de ChR2. El mecanismo
     exige amplificar; NO se maquillan las constantes para que funcione."""
-    e = bioluminescent_emission(100.0, 1000.0)      # estres y sustrato saturantes
+    e = bioluminescent_emission(100.0, 1000.0)  # estres y sustrato saturantes
     assert not e.activates_opsin
     assert 2.5 < e.deficit_log10 < 5.0
 
@@ -207,9 +219,14 @@ def test_amplificando_el_emisor_si_activa():
 # ------------------------------------------------------------ fachada
 def test_modalidad_mecano_ignora_el_laser():
     ro = solve_photobiology(
-        modality="mechano_bioluminescent", wavelength_nm=470, power_mw=50,
-        pulse_hz=0, duty_cycle=1.0, tissue_depth_mm=5.0,
-        mechano_shear_stress=40, luciferin_conc=500,
+        modality="mechano_bioluminescent",
+        wavelength_nm=470,
+        power_mw=50,
+        pulse_hz=0,
+        duty_cycle=1.0,
+        tissue_depth_mm=5.0,
+        mechano_shear_stress=40,
+        luciferin_conc=500,
     )
     assert ro.effective_irradiance_mw_mm2 == 0.0
     assert ro.wavelength_nm == 475.0
@@ -218,25 +235,33 @@ def test_modalidad_mecano_ignora_el_laser():
 
 def test_avisa_de_lambda_fuera_del_espectro():
     ro = solve_photobiology(
-        modality="optogenetic", wavelength_nm=625, power_mw=10, pulse_hz=0,
-        duty_cycle=1.0, tissue_depth_mm=0.2, opsin_name="chr2_h134r",
+        modality="optogenetic",
+        wavelength_nm=625,
+        power_mw=10,
+        pulse_hz=0,
+        duty_cycle=1.0,
+        tissue_depth_mm=0.2,
+        opsin_name="chr2_h134r",
     )
     assert any("espectro de accion" in w for w in ro.warnings)
 
 
 def test_avisa_de_azul_en_profundidad():
-    ro = solve_photobiology(modality="optogenetic", wavelength_nm=470, power_mw=10,
-                            pulse_hz=0, duty_cycle=1.0, tissue_depth_mm=2.0)
+    ro = solve_photobiology(
+        modality="optogenetic", wavelength_nm=470, power_mw=10, pulse_hz=0, duty_cycle=1.0, tissue_depth_mm=2.0
+    )
     assert any("desplazamiento rojo" in w for w in ro.warnings)
 
 
 def test_columnas_del_parquet_completas_y_estables():
     from biolab.photobiology import OPTICS_COLUMNS
-    ro = solve_photobiology(modality="optogenetic", wavelength_nm=470, power_mw=10,
-                            pulse_hz=20, duty_cycle=0.25, tissue_depth_mm=0.5)
+
+    ro = solve_photobiology(
+        modality="optogenetic", wavelength_nm=470, power_mw=10, pulse_hz=20, duty_cycle=0.25, tissue_depth_mm=0.5
+    )
     cols = ro.to_columns()
     assert set(cols) == set(OPTICS_COLUMNS)
-    assert cols["bl_photons_per_cell_s"] is None      # sin bioluminiscencia
+    assert cols["bl_photons_per_cell_s"] is None  # sin bioluminiscencia
 
 
 # ------------------------------------------------- contrato: validacion
@@ -251,33 +276,39 @@ def test_modo_optico_exige_optics():
 
 def test_optogenetic_exige_potencia():
     with pytest.raises(ValueError, match="power_mw"):
-        Perturbation(gene_symbol="FOS", mode=PerturbMode.OPTOGENETIC,
-                     optics=OpticalParams(power_mw=0.0))
+        Perturbation(gene_symbol="FOS", mode=PerturbMode.OPTOGENETIC, optics=OpticalParams(power_mw=0.0))
 
 
 def test_mecano_exige_estres_y_luciferina():
     with pytest.raises(ValueError, match="luciferin_conc"):
-        Perturbation(gene_symbol="FOS", mode=PerturbMode.MECHANO_BIOLUMINESCENT,
-                     optics=OpticalParams(luciferin_conc=100.0))
+        Perturbation(
+            gene_symbol="FOS", mode=PerturbMode.MECHANO_BIOLUMINESCENT, optics=OpticalParams(luciferin_conc=100.0)
+        )
 
 
 def test_modo_no_optico_rechaza_optics():
     with pytest.raises(ValueError, match="no admite optics"):
-        Perturbation(gene_symbol="FOS", mode=PerturbMode.AMPLIFY,
-                     optics=OpticalParams(power_mw=1.0))
+        Perturbation(gene_symbol="FOS", mode=PerturbMode.AMPLIFY, optics=OpticalParams(power_mw=1.0))
 
 
 def test_combo_key_distingue_protocolos_opticos():
     """Dos potencias distintas sobre el mismo gen son experimentos distintos.
     Si colapsaran en la misma clave irian al mismo split y el dataset tendria
     fuga entre train y test."""
+
     def mk(power):
         return PlayerAction(
-            session_id=uuid4(), player_id="p", turn=1, context=_ctx(), rng_seed=1,
+            session_id=uuid4(),
+            player_id="p",
+            turn=1,
+            context=_ctx(),
+            rng_seed=1,
             client_version="t",
-            perturbations=[Perturbation(gene_symbol="FOS", mode=PerturbMode.OPTOGENETIC,
-                                        optics=OpticalParams(power_mw=power))],
+            perturbations=[
+                Perturbation(gene_symbol="FOS", mode=PerturbMode.OPTOGENETIC, optics=OpticalParams(power_mw=power))
+            ],
         )
+
     assert mk(5.0).combo_key() != mk(10.0).combo_key()
     assert mk(5.0).combo_key() == mk(5.0).combo_key()
 

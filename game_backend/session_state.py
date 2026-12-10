@@ -18,11 +18,11 @@ Decisiones:
   proceso con varios workers (uvicorn --workers N) NO comparte este almacen; para
   eso hace falta un backend externo (Redis, SQLite) detras de la misma interfaz.
 """
+
 from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from typing import Optional, Tuple
 
 from biolab.homeostasis import HomeostasisState
 
@@ -38,10 +38,10 @@ class SessionStateStore:
             raise ValueError("max_sessions y turns_kept deben ser >= 1")
         self._max_sessions = max_sessions
         self._turns_kept = turns_kept
-        self._data: "OrderedDict[str, OrderedDict[int, HomeostasisState]]" = OrderedDict()
+        self._data: OrderedDict[str, OrderedDict[int, HomeostasisState]] = OrderedDict()
         self._lock = threading.Lock()
 
-    def start_state(self, session_id: str, turn: int) -> Tuple[Optional[HomeostasisState], Optional[str]]:
+    def start_state(self, session_id: str, turn: int) -> tuple[HomeostasisState | None, str | None]:
         """Estado de partida del turno `turn` y, si no lo hay, el motivo.
 
         Devuelve (None, None) en el turno 1: una celula fresca es lo correcto.

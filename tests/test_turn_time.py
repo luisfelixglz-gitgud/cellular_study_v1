@@ -7,18 +7,25 @@
 4. Balances cerrados con subpasos.
 5. cell_density neutra; idle_turns solo cuenta descansos.
 """
+
 from __future__ import annotations
 
 import json
 import math
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
 
 import scripts.gen_homeostasis_golden as gen
 from biolab.homeostasis import (
-    MAX_TURN_DURATION_S, CellularHomeostasisEngine, HomeostasisState, HormoneDose,
-    _fraction_over, _substeps, ensure_physiology_genes,
+    MAX_TURN_DURATION_S,
+    CellularHomeostasisEngine,
+    HomeostasisState,
+    HormoneDose,
+    _fraction_over,
+    _substeps,
+    ensure_physiology_genes,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -56,18 +63,23 @@ def test_dt_1_reproduce_main_bit_a_bit(profiles, explicit):
         c = g["case"]
         eng = gen.build_engine(c["profile"], profiles)
         kw = {"turn_duration_s": 1.0} if explicit else {}
-        res = eng.step(gen.state_from(c), **c["inputs"],
-                       new_doses=[HormoneDose(*d) for d in c["new_doses"]], **kw)
+        res = eng.step(gen.state_from(c), **c["inputs"], new_doses=[HormoneDose(*d) for d in c["new_doses"]], **kw)
         assert gen.serialize(res) == g["expected"]
 
 
 # ------------------------------------------------------------ 2. continuidad
 def _outputs(engine, dt, **inputs):
-    st = HomeostasisState(turn=3, atp_stock=0.55, toxic_load=0.6,
-                          doses=(HormoneDose("cortisol", 0.7, 2, 0),))
+    st = HomeostasisState(turn=3, atp_stock=0.55, toxic_load=0.6, doses=(HormoneDose("cortisol", 0.7, 2, 0),))
     r = engine.step(st, turn_duration_s=dt, **inputs)
-    return (r.state_out.atp_stock, r.state_out.toxic_load, r.atp_synthesized, r.cost.total,
-            r.toxic_drained, r.energetic_strain, r.transcriptional_attenuation)
+    return (
+        r.state_out.atp_stock,
+        r.state_out.toxic_load,
+        r.atp_synthesized,
+        r.cost.total,
+        r.toxic_drained,
+        r.energetic_strain,
+        r.transcriptional_attenuation,
+    )
 
 
 INPUTS = [
@@ -86,7 +98,7 @@ def test_continuidad_en_los_enteros(engine, inputs, k):
     for eps in (1e-3, 1e-6):
         for dt in (k - eps, k + eps):
             near = _outputs(engine, dt, **inputs)
-            for a, b in zip(at, near):
+            for a, b in zip(at, near, strict=True):
                 assert abs(a - b) <= 50 * eps, (k, dt, a, b)
 
 
@@ -95,7 +107,7 @@ def test_salto_medido_en_1(engine):
     for inputs in INPUTS:
         a = _outputs(engine, 1.0, **inputs)
         b = _outputs(engine, 1.001, **inputs)
-        assert max(abs(x - y) for x, y in zip(a, b)) < 2e-3
+        assert max(abs(x - y) for x, y in zip(a, b, strict=True)) < 2e-3
 
 
 # ------------------------------------------------- 3. integracion exacta lineal
@@ -105,8 +117,7 @@ def test_fraccion_exponencial_compone():
         assert math.isclose(whole, f, rel_tol=1e-14)
         half = _fraction_over(f, 0.5)
         assert math.isclose(1 - (1 - half) ** 2, f, rel_tol=1e-12)
-        assert math.isclose(1 - (1 - _fraction_over(f, 0.3)) * (1 - _fraction_over(f, 0.7)), f,
-                            rel_tol=1e-12)
+        assert math.isclose(1 - (1 - _fraction_over(f, 0.3)) * (1 - _fraction_over(f, 0.7)), f, rel_tol=1e-12)
     assert _fraction_over(1.0, 0.5) == 1.0 and _fraction_over(0.0, 0.5) == 0.0
 
 
@@ -169,11 +180,10 @@ def test_balance_2000_turnos_con_dt_variable(engine):
         dt = (0.25, 1.0, 3.5, 1.0)[i % 4]
         inputs = INPUTS[i % 3]
         r = engine.step(st, turn_duration_s=dt, **inputs)
-        err_atp = max(err_atp, abs(r.state_out.atp_stock
-                                   - (st.atp_stock + r.atp_synthesized - r.cost.total)))
-        err_tox = max(err_tox, abs(r.state_out.toxic_load
-                                   - (st.toxic_load + r.toxic_influx - r.toxic_drained
-                                      - r.toxic_overflow)))
+        err_atp = max(err_atp, abs(r.state_out.atp_stock - (st.atp_stock + r.atp_synthesized - r.cost.total)))
+        err_tox = max(
+            err_tox, abs(r.state_out.toxic_load - (st.toxic_load + r.toxic_influx - r.toxic_drained - r.toxic_overflow))
+        )
         st = r.state_out
     assert err_atp < 1e-9 and err_tox < 1e-9
 
@@ -210,12 +220,17 @@ def test_idle_turns_solo_cuenta_descansos(engine):
     assert st.idle_turns == 0
 
 
-@pytest.mark.parametrize("bad", [
-    {"residual_magnitude": 1.0}, {"residual_magnitude": 0.0, "charge_transfer_pc": 1.0},
-    {"residual_magnitude": 0.0, "phototoxicity": 0.1}, {"residual_magnitude": 0.0, "chemical_burden": 1.0},
-    {"residual_magnitude": 0.0, "boss_damage": 0.1},
-    {"residual_magnitude": 0.0, "new_doses": [HormoneDose("t3", 0.5, 1, 4)]},
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"residual_magnitude": 1.0},
+        {"residual_magnitude": 0.0, "charge_transfer_pc": 1.0},
+        {"residual_magnitude": 0.0, "phototoxicity": 0.1},
+        {"residual_magnitude": 0.0, "chemical_burden": 1.0},
+        {"residual_magnitude": 0.0, "boss_damage": 0.1},
+        {"residual_magnitude": 0.0, "new_doses": [HormoneDose("t3", 0.5, 1, 4)]},
+    ],
+)
 def test_descanso_con_estimulo_falla(engine, bad):
     with pytest.raises(ValueError, match="descanso"):
         engine.step(HomeostasisState(), rest=True, **bad)
@@ -230,6 +245,6 @@ def test_descanso_recupera(engine):
         st = engine.step(st, residual_magnitude=0.0, rest=True).state_out
         atp.append(st.atp_stock)
         tox.append(st.toxic_load)
-    assert all(b >= a - 1e-12 for a, b in zip(atp, atp[1:]))
-    assert all(b <= a + 1e-12 for a, b in zip(tox, tox[1:]))
+    assert all(b >= a - 1e-12 for a, b in pairwise(atp))
+    assert all(b <= a + 1e-12 for a, b in pairwise(tox))
     assert st.idle_turns == 10

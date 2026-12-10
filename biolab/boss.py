@@ -44,25 +44,27 @@ Severidad del encuentro: S = 1 - (1-E_norm)*(1-I)  (OR probabilistico).
 Se dispara boss si S >= S_TRIGGER y al menos MIN_SIG_GENES genes significativos,
 o si I >= I_HARD (colapso poblacional inminente, aunque sea aditivo).
 """
+
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, asdict
-from typing import Literal, Sequence
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
+from typing import Literal
 
 import numpy as np
 
 from .contracts import Forecast, GeneResidual
 
 # ---- umbrales (calibrar con el nulo empirico del atlas, no a ojo) ----
-Z_CRIT = 3.5            # z robusto minimo para llamar a un gen epistatico
-SNR_MIN = 2.0           # senal/ruido minimo entre muestras estocasticas
-MIN_SIG_GENES = 3       # un solo gen raro es casi siempre artefacto
-E_SAT = 1.0             # E=1 -> mitad de la escala de epistasis normalizada
-GAMMA = 0.93            # descuento por paso del horizonte
-LAMBDA_W = 0.5          # peso del critical slowing down
-S_TRIGGER = 0.60        # severidad minima para el encuentro
-I_HARD = 0.90           # inestabilidad que dispara por si sola
+Z_CRIT = 3.5  # z robusto minimo para llamar a un gen epistatico
+SNR_MIN = 2.0  # senal/ruido minimo entre muestras estocasticas
+MIN_SIG_GENES = 3  # un solo gen raro es casi siempre artefacto
+E_SAT = 1.0  # E=1 -> mitad de la escala de epistasis normalizada
+GAMMA = 0.93  # descuento por paso del horizonte
+LAMBDA_W = 0.5  # peso del critical slowing down
+S_TRIGGER = 0.60  # severidad minima para el encuentro
+I_HARD = 0.90  # inestabilidad que dispara por si sola
 Z90 = 1.2815515655446004  # cuantil 0.9 de la normal estandar
 
 ELEMENTS = ("kinase", "transcription", "metabolic", "structural", "signaling", "immune")
@@ -116,11 +118,11 @@ def robust_z(values: np.ndarray) -> np.ndarray:
 # ------------------------------------------------------------- eje A: epistasis
 @dataclass(frozen=True)
 class EpistasisReport:
-    e_raw: float          # ||r|| / ||aditivo||
-    e_norm: float         # [0,1]
+    e_raw: float  # ||r|| / ||aditivo||
+    e_norm: float  # [0,1]
     n_significant: int
-    top: tuple[GeneResidual, ...]   # hasta 5, ordenados por |z| * sqrt(snr)
-    sign_balance: float   # (#up - #down)/n_sig en [-1,1]; marca el tipo de boss
+    top: tuple[GeneResidual, ...]  # hasta 5, ordenados por |z| * sqrt(snr)
+    sign_balance: float  # (#up - #down)/n_sig en [-1,1]; marca el tipo de boss
 
 
 def _rank_key(g: GeneResidual) -> float:
@@ -150,10 +152,10 @@ def score_epistasis(residual_degs: Sequence[GeneResidual]) -> EpistasisReport:
 # ---------------------------------------------------------- eje B: inestabilidad
 @dataclass(frozen=True)
 class InstabilityReport:
-    p_cross: float          # max_t p_t, sin descuento: riesgo de cruzar el umbral
-    urgency: float          # max_t p_t*gamma^t: lo mismo, penalizado por lejania
-    widening: float         # critical slowing down ya ponderado por proximidad [0,1]
-    i_norm: float           # [0,1]
+    p_cross: float  # max_t p_t, sin descuento: riesgo de cruzar el umbral
+    urgency: float  # max_t p_t*gamma^t: lo mismo, penalizado por lejania
+    widening: float  # critical slowing down ya ponderado por proximidad [0,1]
+    i_norm: float  # [0,1]
     t_critical: int | None  # primer paso con p_t >= 0.5 (None si no llega)
     worst_series: str | None
 
@@ -167,8 +169,7 @@ def _series_instability(f: Forecast) -> tuple[float, float, float, int | None]:
     sigma = np.maximum((hi - lo) / (2.0 * Z90), 1e-6)
 
     zs = (f.critical_threshold - med) / sigma
-    p = np.array([_phi(z) for z in zs]) if f.threshold_direction == "below" else \
-        np.array([1.0 - _phi(z) for z in zs])
+    p = np.array([_phi(z) for z in zs]) if f.threshold_direction == "below" else np.array([1.0 - _phi(z) for z in zs])
 
     disc = GAMMA ** np.arange(len(p), dtype=float)
     if len(p) == 0:
@@ -177,7 +178,7 @@ def _series_instability(f: Forecast) -> tuple[float, float, float, int | None]:
         p_cross = float(np.max(p))
         urgency = float(np.max(p * disc))
     else:
-        p_cross = float(p[-1])            # no recuperarse al final del horizonte
+        p_cross = float(p[-1])  # no recuperarse al final del horizonte
         urgency = float(p[-1] * disc[-1])
 
     # pendiente de la anchura del fan, normalizada por su propia media:
@@ -188,7 +189,7 @@ def _series_instability(f: Forecast) -> tuple[float, float, float, int | None]:
         slope = float(np.polyfit(t, width, 1)[0])
         scale = float(np.mean(width)) + 1e-9
         widening = max(0.0, slope / scale)
-        widening = widening / (widening + 0.10)   # 10%/paso -> 0.5
+        widening = widening / (widening + 0.10)  # 10%/paso -> 0.5
         # ponderacion por proximidad: la varianza solo importa si puede alcanzar
         # el umbral. Sin esto, un fan diminuto que se duplica marcaba inestable.
         gap = abs(f.critical_threshold - float(med[-1]))
@@ -214,8 +215,7 @@ def score_instability(forecasts: Sequence[Forecast]) -> InstabilityReport:
         if best is None or cand[0] > best[0]:
             best = cand
     i, p, u, w, tc, sid = best
-    return InstabilityReport(p_cross=p, urgency=u, widening=w, i_norm=min(i, 1.0),
-                             t_critical=tc, worst_series=sid)
+    return InstabilityReport(p_cross=p, urgency=u, widening=w, i_norm=min(i, 1.0), t_critical=tc, worst_series=sid)
 
 
 # --------------------------------------------------------------- boss
@@ -225,7 +225,7 @@ class BossMinion:
     role: Literal["attacker", "tank", "support"]
     hp: int
     power: int
-    link_strength: float    # score PPI con el nucleo; define si muere con el nucleo
+    link_strength: float  # score PPI con el nucleo; define si muere con el nucleo
 
 
 @dataclass
@@ -238,7 +238,7 @@ class Boss:
     phases: int
     element: str
     core_gene: str
-    weak_point: str                 # gen periferico: el nodo explotable
+    weak_point: str  # gen periferico: el nodo explotable
     resist_elements: tuple[str, ...]
     minions: list[BossMinion] = field(default_factory=list)
     lore: str = ""
@@ -266,7 +266,7 @@ def _scale(x: float, lo: int, hi: int) -> int:
 def _build_boss(ep: EpistasisReport, inst: InstabilityReport, severity: float, horizon: int) -> Boss:
     top = ep.top
     core = top[0]
-    mass = sum(abs(g.residual) for g in top)          # cuanta senal no lineal hay
+    mass = sum(abs(g.residual) for g in top)  # cuanta senal no lineal hay
     hubness = float(np.mean([g.network_degree for g in top]))
 
     # HP: masa del residual amplificada por la no linealidad global
@@ -319,9 +319,18 @@ def _build_boss(ep: EpistasisReport, inst: InstabilityReport, severity: float, h
         f"(riesgo {inst.p_cross:.0%}). Vector de ataque: {weak.gene_symbol}."
     )
     return Boss(
-        name=name, hp=hp, attack=atk, defense=dfn, speed=spd, phases=phases,
-        element=element, core_gene=core.gene_symbol, weak_point=weak.gene_symbol,
-        resist_elements=resist, minions=minions, lore=lore,
+        name=name,
+        hp=hp,
+        attack=atk,
+        defense=dfn,
+        speed=spd,
+        phases=phases,
+        element=element,
+        core_gene=core.gene_symbol,
+        weak_point=weak.gene_symbol,
+        resist_elements=resist,
+        minions=minions,
+        lore=lore,
     )
 
 
