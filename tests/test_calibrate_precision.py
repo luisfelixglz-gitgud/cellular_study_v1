@@ -1,0 +1,94 @@
+"""Metricas de scripts/calibrate_precision.py, sin GPU ni pesos."""
+
+from __future__ import annotations
+
+import importlib.util
+
+import numpy as np
+import pytest
+
+from biolab.config import REPO_ROOT
+
+_spec = importlib.util.spec_from_file_location("calibrate_precision", REPO_ROOT / "scripts" / "calibrate_precision.py")
+cal = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cal)
+
+
+def test_concordancia_de_signo_solo_sobre_genes_compartidos():
+    a = {"A": 1, "B": -1, "C": 1}
+    b = {"A": 1, "B": 1, "Z": -1}
+    agree, n = cal.sign_agreement(a, b)
+    assert (agree, n) == (0.5, 2)  # A coincide, B no; C y Z no se comparan
+
+
+def test_sin_solape_devuelve_none_no_cero():
+    """Un 0.0 inventado se leeria como 'discrepan del todo'."""
+    assert cal.sign_agreement({"A": 1}, {"B": 1}) == (None, 0)
+    assert cal.jaccard([], []) is None
+
+
+def test_jaccard_del_top_k():
+    assert cal.jaccard(["A", "B", "C"], ["B", "C", "D"]) == pytest.approx(2 / 4)
+    assert cal.jaccard(["A", "B", "C"], ["A", "Z"], k=1) == pytest.approx(1.0)  # solo el primero
+
+
+def test_rango_con_signo_el_primero_pesa_mas():
+    signs, weights = cal.as_signed(["A", "B"], ["C"])
+    assert signs == {"A": 1, "B": 1, "C": -1}
+    assert weights["A"] > weights["B"] > 0 > weights["C"]
+
+
+def test_spearman_identico_es_uno_y_constante_es_none():
+    _s, w = cal.as_signed(["A", "B", "C"], ["D"])
+    rho, p, n = cal.signed_rank_spearman(w, w)
+    assert rho == pytest.approx(1.0) and n == 4 and p is not None
+    plano = {"A": 1.0, "B": 1.0, "C": 1.0}
+    assert cal.signed_rank_spearman(plano, plano) == (None, None, 3)
+    assert cal.signed_rank_spearman({"A": 1.0}, {"A": 1.0}) == (None, None, 1)
+
+
+def test_spearman_de_vectores_ignora_nan_y_constantes():
+    x = np.array([1.0, 2.0, 3.0, np.nan])
+    y = np.array([2.0, 4.0, 6.0, 1.0])
+    rho, _p = cal.vector_spearman(x, y)
+    assert rho == pytest.approx(1.0)
+    assert cal.vector_spearman(np.ones(5), np.arange(5.0)) == (None, None)
+
+
+def test_resumen_hace_wilcoxon_pareado_con_fdr_y_sin_potencia_no_inventa_p():
+    def rows(vals):
+        return [{"sign_agreement": v, "jaccard_topk": v, "rank_spearman_rho": v} for v in vals]
+
+    per_pert = {f"G{i}": {"intra_bf16": rows([0.9]), "intra_nf4": rows([0.88]), "inter": rows([0.6])} for i in range(6)}
+    s = cal.summarize(per_pert)
+    assert s["by_kind"]["intra_bf16"]["sign_agreement"]["median"] == pytest.approx(0.9)
+    assert s["by_kind"]["inter"]["sign_agreement"]["median"] == pytest.approx(0.6)
+    tests = {t["metric"]: t for t in s["tests"]}
+    assert tests["sign_agreement"]["n_pairs"] == 6 and tests["sign_agreement"]["p"] is not None
+    assert tests["sign_agreement"]["q_fdr"] >= tests["sign_agreement"]["p"]
+    # lfc_spearman_rho no se midio (sin decoder): sin p inventado
+    assert tests["lfc_spearman_rho"]["p"] is None
+    assert s["family_size"] == 3
+    assert "no decide" in s["criterion"]
+
+
+def test_pocas_parejas_no_dan_p():
+    per_pert = {"G0": {"intra_bf16": [{"sign_agreement": 0.9}], "intra_nf4": [], "inter": [{"sign_agreement": 0.5}]}}
+    s = cal.summarize(per_pert)
+    assert all(t["p"] is None for t in s["tests"]) and s["family_size"] == 0
+
+
+def test_replicas_por_debajo_de_la_puerta_se_rechazan():
+    with pytest.raises(SystemExit):
+        cal.main(["--replicates", "4", "--dry-run"])
+
+
+def test_dry_run_reporta_el_plan_sin_cargar_nada(tmp_path):
+    out = tmp_path / "p.json"
+    assert cal.main(["--genes", "MYC,TP53", "--dry-run", "--out", str(out)]) == 0
+    import json
+
+    plan = json.loads(out.read_text())["plan"]
+    assert plan["generations"] == 2 * 5 * 2  # 2 genes x 5 replicas x 2 precisiones
+    assert plan["max_new_tokens"] == 8192 and plan["truncated_vs_contract"] is False
+    assert plan["precisions"] == ["bf16", "nf4"]
