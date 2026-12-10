@@ -10,8 +10,13 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 
 import pytest
+
+# El estado de sesion va a SQLite por defecto (<repo>/data/state). Los tests no
+# deben escribir en el repo: una base temporal por ejecucion.
+os.environ.setdefault("BIOLAB_STATE_DB", os.path.join(tempfile.mkdtemp(prefix="biolab-state-"), "sessions.db"))
 
 _UNREACHABLE = "http://127.0.0.1:9/api/json/network"
 

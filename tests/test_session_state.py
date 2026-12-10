@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from biolab.homeostasis import HomeostasisState
-from game_backend.server import HOMEOSTASIS_STORE, app
+from game_backend.server import app, get_state_store
 from game_backend.session_state import SessionStateStore
 
 ENV_KEYS = (
@@ -88,9 +88,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("SYNTHETIC_SMOKE_TEST", "1")
     monkeypatch.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "solutions"))
     monkeypatch.setenv("BIOLAB_PLAYER_SALT", "test-salt")
-    HOMEOSTASIS_STORE.clear()
+    get_state_store().clear()
     yield TestClient(app)
-    HOMEOSTASIS_STORE.clear()
+    get_state_store().clear()
 
 
 def _payload(session_id: str, turn: int, perturbations: list) -> dict:
@@ -193,11 +193,11 @@ def test_dos_sesiones_no_se_interfieren(client, tmp_path):
     dura = [_OPTO, {**_DRUG, "intensity": 1.0}]
 
     def estado(sid, turn):
-        st, _ = HOMEOSTASIS_STORE.start_state(sid, turn + 1)
+        st, _ = get_state_store().start_state(sid, turn + 1)
         return st
 
     # A sola
-    HOMEOSTASIS_STORE.clear()
+    get_state_store().clear()
     sid_solo = str(uuid4())
     solo = []
     for t in (1, 2, 3):
@@ -205,7 +205,7 @@ def test_dos_sesiones_no_se_interfieren(client, tmp_path):
         solo.append(estado(sid_solo, t))
 
     # A intercalada con B, que gasta mucho mas
-    HOMEOSTASIS_STORE.clear()
+    get_state_store().clear()
     sid_a, sid_b = str(uuid4()), str(uuid4())
     mix_a, mix_b = [], []
     for t in (1, 2, 3):

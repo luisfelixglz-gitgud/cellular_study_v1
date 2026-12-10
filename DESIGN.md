@@ -845,3 +845,81 @@ hay constante de inhibicion por contacto calibrada. Hay un test que lo garantiza
 `get_sampler` lanza `InferenceConfigError` (subclase de `ValueError`) y solo eso
 da 503 "configuracion de inferencia invalida". Cualquier otro `ValueError` del
 motor es un problema de la peticion y da 422.
+
+---
+
+# v2.6.0 (PR C) — estado de sesion en SQLite, 409 y origen playtest
+
+`DATASET_VERSION` pasa a 2.3.0: columna `client_origin` (96 en total). Los
+valores numericos no cambian.
+
+## Estado de sesion
+
+- `game_backend/session_state.py`: interfaz `StateBackend` con dos
+  implementaciones. `SqliteStateStore` es la de por defecto
+  (`BIOLAB_STATE_BACKEND=sqlite`); `SessionStateStore` (memoria) queda para
+  desarrollo.
+- Clave `SessionKey(origin, principal, session_id)` + `turn`. Hoy `principal`
+  es siempre `"local"`; la clave ya tiene la forma que necesitara el PR D, asi
+  que la tabla no habra que migrarla.
+- SQLite en WAL con `busy_timeout = 5000 ms`. Regresion s5: 8 hilos + 2
+  procesos, 1500 escrituras, 0 perdidas (con `busy_timeout = 0` el mismo test
+  falla; antes se perdia el 71%).
+- TTL 24 h (`BIOLAB_STATE_TTL_S`). Se valida al ARRANCAR (lifespan de FastAPI):
+  0, negativo, NaN, infinito, no numerico o mas de un ano (error de unidades
+  tipico: milisegundos) tumban el proceso. Las filas caducadas se purgan al
+  abrir la base y no cuentan para el 409.
+- El payload es JSON con `allow_nan=False`: un NaN se rechaza al escribir.
+  Estado corrupto, de otro `STATE_FORMAT_VERSION` o caducado: celula fresca y
+  aviso en `homeostasis_warning`, nunca un 500.
+- Se guardan los 4 ultimos turnos por sesion.
+
+## 409
+
+Reenviar un turno MENOR que el ultimo guardado de la sesion devuelve 409 sin
+escribir nada. Reenviar el MISMO ultimo turno se permite: es un reintento,
+parte del mismo estado t-1 y da la misma fisiologia. Limitacion conocida: la
+comprobacion y el guardado no son atomicos; dos peticiones simultaneas de la
+misma sesion pueden cruzarse.
+
+## Origen playtest (lo que declara el cliente)
+
+- `client_mode: "playtest"` en el cuerpo o `X-Client-Mode: playtest` (sin
+  distinguir mayusculas). Basta una de las dos senales; un valor de cabecera
+  desconocido da 422.
+- Regla cero de `is_clean()`: `client_origin != "science"` →
+  `(False, "external_playtest")`, antes que cualquier otra regla.
+- Doble barrera: las filas de playtest se escriben en
+  `BIOLAB_PLAYTEST_DATASET_DIR` (por defecto `data/playtest`) y nunca en
+  `BIOLAB_DATASET_DIR`; la configuracion rechaza que sean el mismo directorio.
+  Se guardan siempre, con o sin `filter_clean`.
+- El estado de playtest vive en SQLite con su propio `origin`: la misma
+  `session_id` en ciencia y en playtest son dos celulas distintas.
+
+**Limite de seguridad:** hasta el PR D, un cliente que no declara nada cuenta
+como ciencia. Mientras tanto el servidor debe escuchar solo en 127.0.0.1.
+
+---
+
+# Fase siguiente (PRIORIDAD CRITICA antes de abrir a terceros) — PR D
+
+Despliegue previsto: FastAPI y Streamlit en la workstation (RTX 5070), solo en
+127.0.0.1, expuestos a los probadores unicamente con `tailscale serve` (nunca
+Funnel) y ACL de la tailnet. Los probadores no ven el codigo.
+
+El PR C deja hecho lo que depende del contrato (columna `client_origin`, regla
+cero, directorio separado, clave compuesta). Falta que **el origen lo decida el
+servidor y no el cliente**, con denegar por defecto:
+
+| Senal | Origen |
+|---|---|
+| Token de cliente `playtest` (`Authorization: Bearer`), que Streamlit manda en todas sus llamadas | `playtest` |
+| `Tailscale-User-Login` de un usuario distinto del propietario (solo fiable detras de `tailscale serve`, que borra la que mande el cliente) | `playtest` |
+| Token `science`, o local sin token con `BIOLAB_ALLOW_LOCAL_SCIENCE=1` | `science` |
+| Cualquier otra cosa | `playtest` |
+| `client_mode` / `X-Client-Mode` | solo puede bajar a `playtest` (ya implementado) |
+
+Ademas: `principal` real en `SessionKey` (login de Tailscale o id del token) y
+403 si otro principal usa la sesion; semaforo de GPU con 429 y `Retry-After`;
+`/docs` oculto para playtest. Alternativa a valorar: dos instancias (ciencia y
+playtest) si la GPU aguanta dos copias del modelo.

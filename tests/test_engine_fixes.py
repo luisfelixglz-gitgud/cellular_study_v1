@@ -24,7 +24,7 @@ from biolab.homeostasis import (
     HormoneDose,
 )
 from game_backend.adapter_v2 import combine_phototoxicity
-from game_backend.server import HOMEOSTASIS_STORE, app
+from game_backend.server import app, get_state_store
 
 PROFILE = {
     "TP53": 5.0,
@@ -247,7 +247,7 @@ def test_endpoint_devuelve_422_y_no_500(monkeypatch, tmp_path, turn):
     """s2: turn=0 rompia la continuidad sin avisar y turn >= 32_768 daba 500."""
     monkeypatch.setenv("SYNTHETIC_SMOKE_TEST", "1")
     monkeypatch.setenv("BIOLAB_DATASET_DIR", str(tmp_path))
-    HOMEOSTASIS_STORE.clear()
+    get_state_store().clear()
     body = {"action": _action(turn=turn), "outcome_label": "solved", "verified": True, "filter_clean": False}
     r = TestClient(app).post("/commit_solution_v2", json=body)
     assert r.status_code == 422

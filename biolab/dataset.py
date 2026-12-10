@@ -36,7 +36,10 @@ from .contracts import PlayerAction, SimulationState
 # elapsed_s; filas de descanso y solo hormonales (rechazadas como
 # "turno_solo_fisiologia"); combo_key con sufijo @dt solo si turn_duration_s != 1.
 # Con turn_duration_s = 1.0 los valores numericos son los de 2.1.0 bit a bit.
-DATASET_VERSION = "2.2.0"
+# 2.3.0 (PR C): columna client_origin (science | playtest). Las filas de
+# playtest se rechazan con "external_playtest" antes que cualquier otra regla y
+# se escriben en BIOLAB_PLAYTEST_DATASET_DIR. Valores numericos iguales a 2.2.0.
+DATASET_VERSION = "2.3.0"
 SPLITS = (("train", 0.80), ("val", 0.10), ("test", 0.10))
 
 # ------------------------------------------------------------------ schema
@@ -192,6 +195,8 @@ SOLUTION_SCHEMA = pa.schema(
         # --- tiempo y cultivo (v2.2.0). turn_kind/turn_duration_s/cell_density salen
         # de la accion y nunca son nulas; idle_turns/elapsed_s salen del estado.
         pa.field("turn_kind", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        # --- origen de la partida (v2.3.0): science | playtest
+        pa.field("client_origin", pa.dictionary(pa.int8(), pa.string()), nullable=False),
         pa.field("turn_duration_s", pa.float32(), nullable=False),
         pa.field("cell_density", pa.float32(), nullable=False),  # metadato, sin efecto
         pa.field("idle_turns", pa.int16()),
@@ -407,6 +412,7 @@ def build_row(
     turns_used: int | None = None,
     verifier: str | None = None,
     player_salt: str = "rotate-me",
+    client_origin: str = "science",
 ) -> dict:
     """Aplana una jugada resuelta a una fila del schema. No decide si se guarda."""
     if outcome_label not in {"solved", "partial", "failed"}:
@@ -451,6 +457,7 @@ def build_row(
         "combo_key": action.combo_key(),
         "combo_order": len(action.perturbations),
         "turn_kind": action.turn_kind,
+        "client_origin": client_origin,
         "turn_duration_s": action.turn_duration_s,
         "cell_density": action.context.cell_density,
         "horizon_steps": action.horizon_steps,
@@ -515,6 +522,11 @@ def is_clean(row: dict) -> tuple[bool, str]:
     umbral de SNR la dejaria pasar. El criterio tiene que ser la PROCEDENCIA, no el
     valor.
     """
+    # REGLA CERO: una partida que no es de ciencia no entra, sea cual sea el
+    # backend o la calidad de la jugada. Va antes que todo para que el motivo
+    # registrado sea este y no otro.
+    if row.get("client_origin", "science") != "science":
+        return False, "external_playtest"
     # Va ANTES que la regla de muestreo: un turno sin perturbacion transcripcional
     # no muestrea nada, y etiquetarlo "muestreo_no_cientifico" ocultaria por que
     # se rechaza. Sigue siendo un rechazo duro: nunca entra al dataset.

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from biolab.contracts import PlayerAction
-from game_backend.server import HOMEOSTASIS_STORE, app
+from game_backend.server import app, get_state_store
 
 ENV_KEYS = (
     "INFERENCE_BACKEND",
@@ -91,7 +91,7 @@ def _post(client, action):
 
 def _state(session, last_turn):
     """Estado de salida guardado para `last_turn`."""
-    st, warn = HOMEOSTASIS_STORE.start_state(session, last_turn + 1)
+    st, warn = get_state_store().start_state(session, last_turn + 1)
     assert warn is None, warn
     return st
 
