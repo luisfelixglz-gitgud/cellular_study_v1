@@ -18,10 +18,11 @@ fase · **MEDIA** mejora sin bloqueo. Detalle en `DESIGN.md`.
 Protocolo y criterios Go/No-Go en `RISK_ASSESSMENT_AND_MITIGATION.md`.
 
 - [x] `requirements-gpu.txt`: indice cu128/cu130 para sm_120, `torch>=2.7`,
-      `bitsandbytes>=0.45.3`, orden de instalacion con `--inexact`.
-- [ ] **CRITICA** R0: comprobar en el Hub que `CELLGEMMA_MODEL_ID` existe,
-      aceptar licencia y alinear `build_prompt` con la model card. Humo con
-      `n_samples=2`.
+      `transformers>=4.56`, `bitsandbytes>=0.45.3`, orden con `--inexact`.
+- [x] Puerta `n_samples >= 5` (v2.5.0). Dependabot fuera de la pila GPU.
+- [ ] **CRITICA** R0: `scripts/gpu_first_load.py` en la RTX 5070 (Hub, version
+      de transformers, carga NF4, M=5 a T=0.7). Si falla por formato, alinear
+      `build_prompt` con la model card.
 - [ ] **ALTA** Piloto `n_samples=6`, T=0.7, linajes A549/HEK293T/HeLa/K562,
       enviado con `filter_clean=false`. Reportar mediana/IQR de `snr_median`.
 - [ ] **ALTA** Comparar NF4 contra bf16 en el mismo piloto (Wilcoxon pareado

@@ -42,7 +42,14 @@ from .contracts import PlayerAction, SimulationState
 # 2.4.0 (PR E): con turn_duration_s != 1 la carga ionica y la ROS se reparten
 # sobre la ventana del estimulo; con 1.0 nada cambia. Peticiones con
 # optics.duration_s > turn_duration_s pasan a 422.
-DATASET_VERSION = "2.4.0"
+# 2.5.0: la puerta exige n_samples >= MIN_SAMPLES_CLEAN (5; antes 4). Valores
+# numericos iguales a 2.4.0; cambia solo que filas son is_clean (las de 4
+# muestras pasan a "muestreo_insuficiente"). El contrato sigue aceptando 4..32.
+DATASET_VERSION = "2.5.0"
+# Replicas estocasticas minimas para admitir una fila (regla del proyecto: M >= 5
+# a T=0.7). El contrato de entrada acepta 4 por compatibilidad: esas filas se
+# guardan pero nunca son is_clean.
+MIN_SAMPLES_CLEAN = 5
 SPLITS = (("train", 0.80), ("val", 0.10), ("test", 0.10))
 
 # ------------------------------------------------------------------ schema
@@ -548,7 +555,7 @@ def is_clean(row: dict) -> tuple[bool, str]:
         return False, "snr_bajo"
     if not row["residual_top"]:
         return False, "sin_residuales"
-    if row["n_samples"] < 4:
+    if row["n_samples"] < MIN_SAMPLES_CLEAN:
         return False, "muestreo_insuficiente"
     # regla adicional v1.1.0, aplicable SOLO a filas opticas: una jugada cuyo
     # estimulo nunca alcanzo la opsina no es una solucion, es una sesion a

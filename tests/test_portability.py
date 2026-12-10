@@ -347,6 +347,16 @@ def test_la_primera_regla_es_el_muestreo():
     assert is_clean(_row(admits_clean=False, snr_provenance="approximated")) == (False, "muestreo_no_cientifico")
 
 
+def test_la_puerta_exige_al_menos_cinco_replicas():
+    """Regla del proyecto: M >= 5 a T=0.7. El contrato acepta 4, pero esa fila
+    nunca es limpia (v2.5.0)."""
+    from biolab.dataset import MIN_SAMPLES_CLEAN
+
+    assert MIN_SAMPLES_CLEAN == 5
+    assert is_clean(_row(n_samples=4)) == (False, "muestreo_insuficiente")
+    assert is_clean(_row(n_samples=5)) == (True, "ok")
+
+
 def test_el_muestreo_manda_sobre_todo_lo_demas():
     """Una fila perfecta en todo lo demas sigue fuera si el muestreo no es real."""
     perfecta = _row(
@@ -479,9 +489,19 @@ def test_requirements_gpu_soporta_blackwell_sm120():
     reqs = {ln.split(">=")[0]: ln.split(">=")[1] for ln in gpu.splitlines() if ">=" in ln and not ln.startswith("#")}
     assert reqs["torch"] == "2.7"
     assert reqs["bitsandbytes"] == "0.45.3"
+    assert reqs["transformers"] == "4.56"  # inference.py usa from_pretrained(dtype=...)
     assert "--index-url https://download.pytorch.org/whl/cu128" in gpu
     assert "whl/cu124" not in gpu
     assert "uv sync --locked --inexact" in gpu  # sin --inexact uv desinstala torch
+
+
+def test_dependabot_no_toca_la_pila_gpu():
+    """La pila CUDA/PyTorch se gestiona a mano: Dependabot subia torch a
+    versiones que no existen en el indice cu128."""
+    cfg = (REPO_ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    assert "requirements-gpu.txt" in cfg  # exclude-paths
+    for dep in ("torch", "transformers", "accelerate", "bitsandbytes", "safetensors"):
+        assert f'dependency-name: "{dep}"' in cfg
 
 
 def test_el_dockerfile_no_fija_rutas_del_anfitrion():
