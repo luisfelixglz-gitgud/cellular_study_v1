@@ -276,6 +276,20 @@ def _is_4bit(name: str, ndim: int) -> bool:
     return ndim == 2 and name.endswith(".weight") and not any(k in low for k in ("embed", "norm", "lm_head"))
 
 
+def _local_shards(model_id: str) -> list[Path]:
+    """Los shards que referencia el index, resueltos uno a uno en la cache local.
+    snapshot_download(local_files_only=True) exige el snapshot COMPLETO del repo
+    (README, etc.) y falla con IncompleteSnapshotError aunque los pesos esten."""
+    from huggingface_hub import hf_hub_download
+
+    try:
+        index = Path(hf_hub_download(model_id, "model.safetensors.index.json", local_files_only=True))
+    except Exception:
+        return [Path(hf_hub_download(model_id, "model.safetensors", local_files_only=True))]
+    names = sorted(set(json.loads(index.read_text(encoding="utf-8"))["weight_map"].values()))
+    return [Path(hf_hub_download(model_id, n, local_files_only=True)) for n in names]
+
+
 def memory_plan(rep: Report) -> None:
     """Tamano por grupo de modulos leido de las CABECERAS de los safetensors ya
     descargados (no carga pesos). Bytes en GPU: 0.5/param en lo que bnb cuantiza,
@@ -286,15 +300,18 @@ def memory_plan(rep: Report) -> None:
 
     st = load_settings()
     try:
-        from huggingface_hub import snapshot_download
         from safetensors import safe_open
 
-        snap = Path(snapshot_download(st.model_id, local_files_only=True, allow_patterns=["*.safetensors", "*.json"]))
+        shards = _local_shards(st.model_id)
     except Exception as exc:
-        rep.step("plan", skipped=f"pesos no descargados aun ({type(exc).__name__}); se mide tras la primera carga")
+        rep.step(
+            "plan",
+            skipped=f"pesos no encontrados en la cache local ({type(exc).__name__}: {exc}); se mide tras la descarga",
+        )
         return
+    rep.step("plan", shards=len(shards))
     groups: dict[str, dict] = {}
-    for fn in sorted(snap.glob("*.safetensors")):
+    for fn in shards:
         with safe_open(str(fn), framework="pt") as f:
             for k in f.keys():
                 shape = f.get_slice(k).get_shape()

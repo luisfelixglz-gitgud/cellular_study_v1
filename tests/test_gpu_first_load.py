@@ -113,3 +113,25 @@ def test_grupos_y_heuristica_4bit():
     assert gfl._is_4bit("model.layers.0.mlp.up_proj.weight", 2)
     assert not gfl._is_4bit("model.embed_tokens_per_layer.weight", 2)
     assert not gfl._is_4bit("model.norm.weight", 1)
+
+
+def test_local_shards_lee_el_index_y_no_exige_snapshot_completo(monkeypatch, tmp_path):
+    """Bug real: snapshot_download(local_files_only=True) daba
+    IncompleteSnapshotError con los pesos ya descargados."""
+    import json
+    import types
+
+    (tmp_path / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": {"a": "m-00001.safetensors", "b": "m-00002.safetensors", "c": "m-00001.safetensors"}})
+    )
+    calls = []
+
+    def fake_download(repo, filename, local_files_only):
+        assert local_files_only is True
+        calls.append(filename)
+        return str(tmp_path / filename)
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(hf_hub_download=fake_download))
+    shards = gfl._local_shards("x/y")
+    assert [p.name for p in shards] == ["m-00001.safetensors", "m-00002.safetensors"]
+    assert calls[0] == "model.safetensors.index.json"
