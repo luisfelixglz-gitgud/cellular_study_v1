@@ -59,3 +59,31 @@ Después: primera carga (R0) con `uv run python scripts/gpu_first_load.py`, y lu
 (el contrato admite 4 a 32; la puerta exige ≥ 5, `MIN_SAMPLES_CLEAN`) sobre los
 cuatro linajes, enviado con `filter_clean=false`. Reportar `snr_median` (mediana e IQR) y la tasa del criterio 1
 antes de escalar.
+
+## 4. Diseño de la calibración NF4 frente a bf16 (pendiente de implementar)
+
+Objetivo: decidir si NF4, la única precisión que cabe entera en la RTX 5070, es aceptable para generar filas
+`is_clean`. La guía oficial dice que NF4 no está evaluado (R0b).
+
+**Configuraciones.**
+- **bf16:** `CELLGEMMA_LOAD_4BIT=0` y `CELLGEMMA_CPU_OFFLOAD=embed_tokens_per_layer`. El embedding por capa va a la
+  CPU en bf16 (~5.65 GiB de RAM; sin bnb no se fuerza fp32) y el resto, ~8.8 GiB, a la GPU. Estimado con el plan [2b];
+  falta medirlo. Nunca a disco.
+- **NF4:** la configuración por defecto, todo en la GPU.
+
+**Diseño.**
+- **Perturbaciones:** 10 knockdowns CRISPR en K562 (decoder `k562`, control de `controls_sample.json`). Los genes
+  tienen que estar en `kg_sentences.json`. La lista queda por fijar y debe ir con cita (Replogle/Nadig).
+- **Réplicas:** M = 5 por precisión y por perturbación, con las **mismas semillas** en las dos precisiones (pares).
+- **Nivel 1, salida nativa** (no depende del decoder ni de la tarjeta de decisión): lista `+GEN`/`-GEN`.
+  Métricas: concordancia de signo en los genes compartidos, Jaccard del top-K y Spearman del rango con signo.
+- **Nivel 2, LFC por gen** (requiere el decoder, opción 1 de la tarjeta): Spearman y concordancia de signo del LFC.
+- **Criterio, relativo y no absoluto.** La discrepancia NF4↔bf16 se compara con la discrepancia bf16↔bf16 entre
+  réplicas, que es el suelo de ruido a T=0.7. Prueba: Wilcoxon pareado por perturbación (inter frente a intra) y FDR
+  sobre las métricas. NF4 pasa si la discrepancia inter no supera la intra más un margen
+  **[provisional, sin fuente]**. Un umbral fijo tipo ρ ≥ 0.9 **[provisional, sin fuente]** solo se reporta, no decide.
+- **Línea base `mean_delta_global`.** Para el Go/No-Go "el modelo mejora a la línea base" hace falta la **verdad
+  observada** (LFC medido en Perturb-seq K562). Sin ese dato solo se mide cuánto se separa el modelo de la línea base,
+  no si acierta. Es una dependencia de datos abierta.
+- **Coste.** La guía usa `max_new_tokens` de hasta 8192: 10 × 5 × 2 = 100 generaciones. Se mide el tiempo de la
+  primera antes de lanzar el lote; truncar a top-K cambia la lista, y si se trunca se hace igual en las dos precisiones.
