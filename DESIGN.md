@@ -864,7 +864,16 @@ valores numericos no cambian.
   que la tabla no habra que migrarla.
 - SQLite en WAL con `busy_timeout = 5000 ms`. Regresion s5: 8 hilos + 2
   procesos, 1500 escrituras, 0 perdidas (con `busy_timeout = 0` el mismo test
-  falla; antes se perdia el 71%).
+  falla; antes se perdia el 71%). Corre en Linux y Windows (CI); usa
+  multiprocessing `spawn`, porque `fork` no existe en Windows.
+- `PRAGMA synchronous=NORMAL` (aprobado 2026-12-10). Con el FULL por defecto,
+  en Windows cada commit hace `FlushFileBuffers`; el lock de escritura duraba
+  tanto que s5 perdia 1-3 de 1500 escrituras por `SQLITE_BUSY` (3 de 4 jobs).
+  Trade-off: en WAL, NORMAL no corrompe la base, pero un corte de luz o caida
+  del SO puede deshacer el ultimo commit. Efecto: ese turno no se encuentra y
+  el siguiente parte de celula fresca con aviso (o el 409 ve un turno menos).
+  El Parquet cientifico no depende de esta base. Descartados: `BEGIN IMMEDIATE`
+  (sin mejora medida) y lock por proceso (2-4x mas lento).
 - TTL 24 h (`BIOLAB_STATE_TTL_S`). Se valida al ARRANCAR (lifespan de FastAPI):
   0, negativo, NaN, infinito, no numerico o mas de un ano (error de unidades
   tipico: milisegundos) tumban el proceso. Las filas caducadas se purgan al
