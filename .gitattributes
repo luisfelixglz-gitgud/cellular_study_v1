@@ -1,2 +1,6 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# El repo se clona en Windows y se ejecuta en contenedores Linux y en Codespaces.
+# Sin esto, un Dockerfile o un script con CRLF falla dentro del contenedor: el \r
+# acaba formando parte del nombre del comando y el error ("not found") no dice por que.
+* text=auto eol=lf
+*.png binary
+*.parquet binary

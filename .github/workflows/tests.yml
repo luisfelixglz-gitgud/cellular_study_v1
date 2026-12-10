@@ -1,0 +1,20 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    env:
+      SYNTHETIC_SMOKE_TEST: "1"
+      INFERENCE_BACKEND: surrogate
+      BIOLAB_PLAYER_SALT: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt
+      - run: python -m pytest tests -q
+      # El modo cientifico no se prueba en CI: no hay GPU. Lo que SI se prueba es
+      # que pedirlo sin dependencias falle ruidoso en vez de caer al surrogate.
+      - name: el modo cientifico falla ruidoso sin GPU
+        env: { INFERENCE_BACKEND: cellgemma, SYNTHETIC_SMOKE_TEST: "0" }
+        run: python -m pytest tests/test_portability.py -q -k cientifico
