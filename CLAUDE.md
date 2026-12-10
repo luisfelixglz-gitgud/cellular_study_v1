@@ -64,3 +64,30 @@ copian aquí: se leen de su fuente en el código, que es la única que no caduca
 - Directo al punto técnico, sin saludos ni relleno.
 - Si una instrucción tiene una falla lógica, física o de alcance, se señala con candor y se propone la alternativa más
   simple y verificable.
+- **Procedencia de cada afirmación** sobre CellGemma: `[repo]` medido o leído en este repositorio ·
+  `[paper M.x]` verificado en el informe técnico, con ecuación, tabla o sección · `[docs]` verificado en gemma.ai ·
+  `[hipotesis]` propuesta de diseño sin verificar. Sin etiqueta, es `[repo]`.
+
+## 5. Qué se consulta al propietario, y cómo
+
+El propietario es ingeniero biomédico: domina lo científico, no la mecánica de Git. De eso se derivan tres reglas.
+
+**Qué se le consulta.** Solo lo irreversible o lo que cambia la ciencia: qué filas cuentan como `is_clean`, los
+supuestos biológicos, la exposición de red y los cambios de `DATASET_VERSION`. Las ramas, los conflictos, la CI, los
+ids y el tamaño de un PR se resuelven sin consultarle. Si un PR crece hasta cambiar de alcance, se cierra y se abre
+otro: eso tampoco es una decisión suya.
+
+**Cómo se le presenta.** Una decisión se resume así, en este orden y sin más:
+
+```
+Bloqueado            (solo si lo está; entonces es la primera línea)
+Qué cambia:          una línea
+Qué decides:         una línea
+Si dices sí:         una línea
+Si dices no:         una línea
+Riesgo abierto:      una línea, o "ninguno"
+Respuesta esperada:  la palabra o frase literal que basta
+```
+
+**Cuándo se le interrumpe.** Nunca para informar de progreso: eso va en la lista de tareas del hilo. Solo con un
+resultado, un bloqueo o una decisión.
