@@ -55,6 +55,11 @@ def test_sin_torch_falla_ruidoso_con_codigo_de_entorno(env, monkeypatch):
     ("msg", "needle"),
     [
         ("ModuleNotFoundError: No module named 'torch'", "cu128"),
+        (
+            "InferenceUnavailable: no se pudo cargar 'google/cellgemma-e4b': ValueError: Some modules are "
+            "dispatched on the CPU or the disk. Make sure you have enough GPU RAM to fit the quantized model.",
+            "CELLGEMMA_CPU_OFFLOAD",
+        ),
         ("GatedRepoError: 401 Client Error", "acceso restringido"),
         ("RepositoryNotFoundError: 404", "no existe"),
         ("ValueError: The checkpoint you are trying to load has model type `x`", "arquitectura"),
@@ -65,3 +70,46 @@ def test_sin_torch_falla_ruidoso_con_codigo_de_entorno(env, monkeypatch):
 )
 def test_diagnostico_de_fallos(msg, needle):
     assert needle in gfl.diagnose(RuntimeError(msg))
+
+
+# ------------------------------------------------------------ offload a CPU
+def test_device_map_offload_solo_lo_pedido():
+    from biolab.inference import device_map_from_names
+
+    names = [
+        "model.embed_tokens.weight",
+        "model.embed_tokens_per_layer.weight",
+        "model.layers.0.mlp.up_proj.weight",
+        "model.layers.0.layer_scalar",  # tensor propio en un modulo con hijos
+        "model.layers.0.self_attn.q_proj.weight",
+        "model.norm.weight",
+    ]
+    dmap = device_map_from_names(names, ["embed_tokens_per_layer"])
+    assert dmap["model.embed_tokens_per_layer"] == "cpu"
+    assert dmap["model.embed_tokens"] == 0
+    assert dmap["model.layers.0.layer_scalar"] == 0  # por tensor: no tapa a los hijos
+    assert "model.layers.0" not in dmap
+    assert set(dmap.values()) <= {0, "cpu"}  # nunca disco
+
+
+def test_device_map_patron_sin_coincidencias_falla():
+    from biolab.inference import InferenceConfigError, device_map_from_names
+
+    with pytest.raises(InferenceConfigError):
+        device_map_from_names(["model.norm.weight"], ["embed_tokens_per_leyer"])
+
+
+def test_cpu_offload_vacio_por_defecto_y_lista_por_entorno(monkeypatch):
+    from biolab.config import load_settings
+
+    monkeypatch.delenv("CELLGEMMA_CPU_OFFLOAD", raising=False)
+    assert load_settings().cpu_offload == ()
+    monkeypatch.setenv("CELLGEMMA_CPU_OFFLOAD", " embed_tokens_per_layer , ,altup ")
+    assert load_settings().cpu_offload == ("embed_tokens_per_layer", "altup")
+
+
+def test_grupos_y_heuristica_4bit():
+    assert gfl._group("model.layers.12.mlp.up_proj.weight") == "model.layers.N.mlp.up_proj"
+    assert gfl._is_4bit("model.layers.0.mlp.up_proj.weight", 2)
+    assert not gfl._is_4bit("model.embed_tokens_per_layer.weight", 2)
+    assert not gfl._is_4bit("model.norm.weight", 1)

@@ -28,6 +28,7 @@ CELLGEMMA_LOAD_4BIT   "1" para NF4                       (def. 1)
 CELLGEMMA_TEMPERATURE temperatura de muestreo            (def. 0.7)
 CELLGEMMA_N_GENES     genes del Source a modelar         (def. 1000)
 CELLGEMMA_DEVICE      "cuda" | "cpu" | "auto"            (def. auto)
+CELLGEMMA_CPU_OFFLOAD modulos a CPU, separados por comas (def. vacio = todo en GPU)
 STRING_API_URL        endpoint de la red PPI             (def. el publico)
 STRING_CACHE_DIR      cache del contexto PPI             (def. <cache>/string)
 """
@@ -98,6 +99,15 @@ class Settings:
     temperature: float = field(default_factory=lambda: _float("CELLGEMMA_TEMPERATURE", 0.7))
     n_genes: int = field(default_factory=lambda: _int("CELLGEMMA_N_GENES", 1000))
     device: str = field(default_factory=lambda: os.environ.get("CELLGEMMA_DEVICE", "auto").strip())
+    # Subcadenas de nombre de modulo que se cargan en CPU (fp32) en vez de en GPU.
+    # Vacio por defecto: si el modelo no cabe, la carga FALLA; el offload hay que
+    # pedirlo a sabiendas (cuesta latencia). scripts/gpu_first_load.py dice que
+    # modulos pesan mas.
+    cpu_offload: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            s.strip() for s in os.environ.get("CELLGEMMA_CPU_OFFLOAD", "").split(",") if s.strip()
+        )
+    )
 
     # --- red PPI
     string_api_url: str = field(
@@ -192,6 +202,7 @@ class Settings:
             "temperature": self.temperature,
             "n_genes": self.n_genes,
             "device": self.device,
+            "cpu_offload": list(self.cpu_offload),
             "player_salt_set": self.player_salt is not None,
             "problems": list(self.validate()),
         }

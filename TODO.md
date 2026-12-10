@@ -27,6 +27,9 @@ Protocolo y criterios Go/No-Go en `RISK_ASSESSMENT_AND_MITIGATION.md`.
       enviado con `filter_clean=false`. Reportar mediana/IQR de `snr_median`.
 - [ ] **ALTA** Comparar NF4 contra bf16 en el mismo piloto (Wilcoxon pareado
       por `combo_key`).
+- [ ] **ALTA** Registrar en la fila la configuracion de carga (NF4/bf16,
+      `CELLGEMMA_CPU_OFFLOAD`): hoy no consta y R1 exige comparar NF4 contra
+      bf16. Cambia el esquema: sube `DATASET_VERSION`.
 - [ ] **MEDIA** Definir un control positivo con cita sobre el panel de 29 genes.
 - [ ] **MEDIA** Perfil basal mas amplio con fuente (hoy 29 genes por linaje;
       cambia salidas: sube `DATASET_VERSION`).

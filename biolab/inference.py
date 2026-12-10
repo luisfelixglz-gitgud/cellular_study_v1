@@ -140,6 +140,36 @@ class SyntheticSmokeSampler(ReplicateSampler):
 
 
 # ---------------------------------------------------------- modo cientifico
+def device_map_from_names(names: Sequence[str], cpu_patterns: Sequence[str]) -> dict[str, int | str]:
+    """Mapa de dispositivos completo y sin solapes a partir de nombres de
+    parametros/buffers: cada modulo hoja va a la GPU 0, salvo los que contienen
+    algun patron, que van a "cpu". Un modulo con tensores propios Y submodulos se
+    mapea por tensor, para que su clave no tape la de sus hijos.
+
+    Falla si un patron no coincide con nada: un typo en CELLGEMMA_CPU_OFFLOAD no
+    debe cargar todo en GPU en silencio."""
+    by_module: dict[str, list[str]] = {}
+    for n in names:
+        by_module.setdefault(n.rsplit(".", 1)[0] if "." in n else "", []).append(n)
+    hits = dict.fromkeys(cpu_patterns, 0)
+
+    def place(key: str) -> int | str:
+        matched = [p for p in cpu_patterns if p in key]
+        for p in matched:
+            hits[p] += 1
+        return "cpu" if matched else 0
+
+    dmap: dict[str, int | str] = {}
+    for module, tensors in by_module.items():
+        has_children = any(m != module and (module == "" or m.startswith(module + ".")) for m in by_module)
+        for key in tensors if (has_children or module == "") else [module]:
+            dmap[key] = place(key)
+    missing = [p for p, k in hits.items() if k == 0]
+    if missing:
+        raise InferenceConfigError(f"CELLGEMMA_CPU_OFFLOAD: ningun modulo contiene {missing}")
+    return dmap
+
+
 def _string_context_path(settings: Settings, genes: Sequence[str]) -> Path:
     key = hashlib.sha256("|".join(sorted(genes)).encode()).hexdigest()[:16]
     return settings.string_cache_dir / f"ppi_{key}.json"
@@ -215,6 +245,23 @@ class CellGemmaSampler(ReplicateSampler):
         self._genes: tuple[str, ...] | None = None
 
     # ------------------------------------------------------------- carga
+    def _device_map(self, device: str, auto_cls):
+        """Sin CELLGEMMA_CPU_OFFLOAD: "auto" en GPU (y si no cabe, bitsandbytes
+        falla: ruidoso). Con offload: mapa explicito, cada modulo hoja a la GPU 0
+        salvo los que contienen alguno de los patrones, que van a CPU. Nunca a
+        disco."""
+        if device != "cuda":
+            return None
+        if not self.settings.cpu_offload:
+            return "auto"
+        from accelerate import init_empty_weights
+        from transformers import AutoConfig
+
+        with init_empty_weights():
+            empty = auto_cls.from_config(AutoConfig.from_pretrained(self.settings.model_id))
+        names = [n for n, _ in empty.named_parameters()] + [n for n, _ in empty.named_buffers()]
+        return device_map_from_names(names, self.settings.cpu_offload)
+
     def _resolve_device(self) -> str:
         if self.settings.device != "auto":
             return self.settings.device
@@ -248,6 +295,8 @@ class CellGemmaSampler(ReplicateSampler):
 
                 quant = BitsAndBytesConfig(
                     load_in_4bit=True,
+                    # solo con offload pedido: los modulos en CPU quedan en fp32
+                    llm_int8_enable_fp32_cpu_offload=bool(self.settings.cpu_offload),
                     bnb_4bit_quant_type="nf4",
                     bnb_4bit_use_double_quant=True,
                     bnb_4bit_compute_dtype=torch.bfloat16,
@@ -272,7 +321,7 @@ class CellGemmaSampler(ReplicateSampler):
                 self.settings.model_id,
                 quantization_config=quant,
                 dtype=torch.bfloat16,
-                device_map="auto" if device == "cuda" else None,
+                device_map=self._device_map(device, AutoModelForCausalLM),
             )
             self._model.eval()
         except Exception as exc:

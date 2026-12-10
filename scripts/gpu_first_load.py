@@ -61,6 +61,14 @@ EXIT_ENV, EXIT_HUB, EXIT_LOAD, EXIT_INFER = 2, 3, 4, 5
 
 # Patrones -> causa probable. Se buscan en "Tipo: mensaje" del error.
 DIAGNOSES: tuple[tuple[tuple[str, ...], str], ...] = (
+    # primero los mas especificos: los mensajes largos traen URLs y numeros
+    (
+        ("dispatched on the CPU or the disk",),
+        "el modelo cuantizado no cabe entero en VRAM (lo que bnb no cuantiza, p. ej. embeddings, queda en bf16). "
+        "Mira el plan de memoria [2b] y pide offload a CPU del grupo grande no cuantizado con "
+        "CELLGEMMA_CPU_OFFLOAD=<subcadena del modulo>. Cuesta latencia; nunca se descarga a disco",
+    ),
+    (("CELLGEMMA_CPU_OFFLOAD",), "patron de CELLGEMMA_CPU_OFFLOAD que no coincide con ningun modulo: ver [2b]"),
     (
         ("No module named 'torch'", "torch no ve CUDA"),
         "falta torch con CUDA: uv pip install torch --index-url https://download.pytorch.org/whl/cu128 "
@@ -170,6 +178,7 @@ def check_env(rep: Report) -> int:
         hf_home_from_env=bool(os.environ.get("HF_HOME")),
         model_id=st.model_id,
         load_4bit=st.load_4bit,
+        cpu_offload=list(st.cpu_offload) or "ninguno",
         temperature=st.temperature,
         n_genes_cap=st.n_genes,
     )
@@ -250,6 +259,74 @@ def check_hub(rep: Report) -> int:
     except Exception as exc:
         return rep.fail("hub", exc, EXIT_HUB)
     return 0
+
+
+# --------------------------------------------------------------- paso 2b
+def _group(name: str) -> str:
+    """model.layers.12.mlp.up_proj.weight -> model.layers.N.mlp.up_proj"""
+    import re
+
+    return re.sub(r"\.\d+(?=\.|$)", ".N", name.rsplit(".", 1)[0])
+
+
+def _is_4bit(name: str, ndim: int) -> bool:
+    """Aproximacion de lo que bitsandbytes convierte: los pesos de nn.Linear (2D).
+    Embeddings, normas y lm_head se quedan en su dtype."""
+    low = name.lower()
+    return ndim == 2 and name.endswith(".weight") and not any(k in low for k in ("embed", "norm", "lm_head"))
+
+
+def memory_plan(rep: Report) -> None:
+    """Tamano por grupo de modulos leido de las CABECERAS de los safetensors ya
+    descargados (no carga pesos). Bytes en GPU: 0.5/param en lo que bnb cuantiza,
+    2/param (bf16) en el resto. Es una cota inferior: no cuenta el overhead de bnb
+    (absmax) ni activaciones ni KV cache. Sirve para elegir CELLGEMMA_CPU_OFFLOAD."""
+    print("\n[2b] Plan de memoria (cabeceras safetensors, sin cargar pesos)")
+    from biolab.config import load_settings
+
+    st = load_settings()
+    try:
+        from huggingface_hub import snapshot_download
+        from safetensors import safe_open
+
+        snap = Path(snapshot_download(st.model_id, local_files_only=True, allow_patterns=["*.safetensors", "*.json"]))
+    except Exception as exc:
+        rep.step("plan", skipped=f"pesos no descargados aun ({type(exc).__name__}); se mide tras la primera carga")
+        return
+    groups: dict[str, dict] = {}
+    for fn in sorted(snap.glob("*.safetensors")):
+        with safe_open(str(fn), framework="pt") as f:
+            for k in f.keys():
+                shape = f.get_slice(k).get_shape()
+                n = 1
+                for d in shape:
+                    n *= d
+                q = _is_4bit(k, len(shape))
+                g = groups.setdefault(_group(k), {"params": 0, "gpu_bytes": 0, "quantized": q})
+                g["params"] += n
+                g["gpu_bytes"] += n * (0.5 if q else 2)
+    gib = 1024**3
+    total = sum(g["gpu_bytes"] for g in groups.values())
+    top = sorted(groups.items(), key=lambda kv: -kv[1]["gpu_bytes"])[:8]
+    rep.step(
+        "plan",
+        params_total_b=round(sum(g["params"] for g in groups.values()) / 1e9, 3),
+        est_gpu_gib_no_offload=round(total / gib, 2),
+        top_groups=[
+            f"{name}: {g['params'] / 1e9:.3f} B params, {g['gpu_bytes'] / gib:.2f} GiB en GPU"
+            f"{' (4-bit)' if g['quantized'] else ' (bf16, sin cuantizar)'}"
+            for name, g in top
+        ],
+    )
+    if st.cpu_offload:
+        off = sum(g["gpu_bytes"] for name, g in groups.items() if any(p in name for p in st.cpu_offload))
+        ram = sum(g["params"] * 4 for name, g in groups.items() if any(p in name for p in st.cpu_offload))
+        rep.step(
+            "plan",
+            cpu_offload=list(st.cpu_offload),
+            est_gpu_gib_with_offload=round((total - off) / gib, 2),
+            est_cpu_ram_gib_fp32=round(ram / gib, 2),
+        )
 
 
 # ---------------------------------------------------------------- paso 3
@@ -397,8 +474,11 @@ def main(argv: list[str] | None = None) -> int:
     rep.data["args"] = {k: str(v) for k, v in vars(args).items()}
     try:
         code = check_env(rep) or check_hub(rep)
-        if code or args.dry_run:
+        if code:
             return code
+        memory_plan(rep)
+        if args.dry_run:
+            return 0
         try:
             sampler = load_model(rep)
         except Exception as exc:
