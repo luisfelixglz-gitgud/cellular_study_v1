@@ -1,0 +1,4 @@
+# Commits de solo formato: git blame los salta con
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# PR B: ruff format + autofix I/UP
+600d3ddec8ef1ed7194bdf2dedfa53824d313a3a
