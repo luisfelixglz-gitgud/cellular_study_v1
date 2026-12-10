@@ -222,6 +222,40 @@ def _blue_penalty(wavelength_nm: float) -> float:
     return float(np.exp(-(max(wavelength_nm, 400.0) - 400.0) / 150.0))
 
 
+def _expm(m: np.ndarray) -> np.ndarray:
+    """Exponencial de matriz por escalado y cuadrado con Taylor de grado 18.
+
+    Para las 3x3 de la cinetica basta y evita depender de SciPy. Con la norma
+    escalada por debajo de 0.5, el resto de Taylor de grado 18 es < 1e-23.
+    """
+    norm = float(np.abs(m).sum(axis=1).max())
+    squarings = max(0, int(np.ceil(np.log2(norm / 0.5)))) if norm > 0.5 else 0
+    a = m / (2.0 ** squarings)
+    result = np.eye(m.shape[0])
+    term = np.eye(m.shape[0])
+    for k in range(1, 19):
+        term = term @ a / k
+        result = result + term
+    for _ in range(squarings):
+        result = result @ result
+    return result
+
+
+def _propagator(op: Opsin, k_on: float, dt: float) -> np.ndarray:
+    """expm(A*dt) del sistema C/O/D con k_on fijo. Columnas de A suman 0."""
+    a = np.array([
+        [-k_on, op.k_off, op.k_recover],
+        [k_on, -op.k_off - op.k_desens, 0.0],
+        [0.0, op.k_desens, -op.k_recover],
+    ])
+    p = _expm(a * dt)
+    # A es un generador (columnas suman 0, fuera de la diagonal >= 0): exp(A dt)
+    # es estocastica por columnas. Se limpia el redondeo de ~1e-16 para que la
+    # masa se conserve exacta paso a paso y ninguna fraccion salga negativa.
+    p = np.maximum(p, 0.0)
+    return p / p.sum(axis=0, keepdims=True)
+
+
 def simulate_chr2(
     irradiance_mw_mm2: float,
     wavelength_nm: float,
@@ -232,7 +266,7 @@ def simulate_chr2(
     opsin_name: str = DEFAULT_OPSIN,
     dt: float = DT,
 ) -> OpsinResponse:
-    """Integra C -> O -> D -> C con Euler explicito a dt = 0.1 ms.
+    """Integra C -> O -> D -> C con el propagador EXACTO en pasos de dt = 0.1 ms.
 
         dC/dt = -k_on(t)*C + k_off*O + k_r*D
         dO/dt =  k_on(t)*C - k_off*O - k_d*O
@@ -251,8 +285,18 @@ def simulate_chr2(
     mismo promedio de potencia con duty bajo mantiene mucha menos fraccion
     desensibilizada, que es exactamente la tactica que el juego debe premiar.
 
-    Euler y no Runge-Kutta porque dt*max(k) = 1e-4 * k_on(saturante ~1e4) = 1.0
-    << 1: estable, y el determinismo bit a bit importa mas que el orden del error.
+    Integracion: k_on es constante a trozos (pulso encendido / apagado), asi que
+    en cada paso x(t+dt) = expm(A(k_on)*dt) x(t) es la solucion exacta del
+    sistema lineal, no una aproximacion. Solo hay dos matrices distintas y se
+    calculan una vez. Sustituye a Euler explicito, que solo es positivo con
+    dt*k_on < 1: a 10-50 mW y 0.5 mm de profundidad dt*k_on vale 1-6, C se hacia
+    negativo, la proyeccion al simplex lo ocultaba y la fraccion desensibilizada
+    salia hasta 18 veces menor que la real (a 300 mW/mm^2, 0.017 frente a 0.31).
+    El propagador es estable para cualquier k_on, conserva C+O+D = 1 hasta el
+    redondeo y sigue siendo determinista bit a bit.
+
+    El voltaje si va con Euler: su constante de tiempo minima es
+    C_MEM/(G_LEAK + g_max) ~ 6 ms, 60 veces dt.
     """
     if opsin_name not in OPSINS:
         raise KeyError(f"opsina desconocida: {opsin_name}")
@@ -283,19 +327,20 @@ def simulate_chr2(
     i_trace = np.empty(n)
     v_trace = np.empty(n)
 
+    # floats de Python y no indexado de ndarray: el bucle es escalar y el acceso
+    # a elementos de NumPy lo hace ~3x mas lento
+    propagators = {
+        float(k): tuple(float(x) for x in _propagator(op, float(k), dt).ravel())
+        for k in np.unique(k_on_series)
+    }
+    k_list = k_on_series.tolist()
     for i in range(n):
-        k_on = float(k_on_series[i])
-        dc = -k_on * c + op.k_off * o + op.k_recover * d
-        do = k_on * c - op.k_off * o - op.k_desens * o
-        dd = op.k_desens * o - op.k_recover * d
-        c += dc * dt
-        o += do * dt
-        d += dd * dt
-        # proyeccion al simplex: Euler puede salirse por 1e-15 y acumular
-        c, o, d = max(c, 0.0), max(o, 0.0), max(d, 0.0)
-        s = c + o + d
-        if s > 0.0:
-            c, o, d = c / s, o / s, d / s
+        p00, p01, p02, p10, p11, p12, p20, p21, p22 = propagators[k_list[i]]
+        c, o, d = (
+            p00 * c + p01 * o + p02 * d,
+            p10 * c + p11 * o + p12 * d,
+            p20 * c + p21 * o + p22 * d,
+        )
 
         # I = g*O*(Vm - E_rev); nS*mV = pA, sin factores de conversion
         i_photo = op.g_max_ns * o * (vm - op.e_rev_mv)

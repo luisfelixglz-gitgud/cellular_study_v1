@@ -467,9 +467,23 @@ def resolve_turn_v2(action: PlayerActionV2, history: List[float] | None = None,
                     sampler: ReplicateSampler | None = None,
                     ) -> Tuple[SimulationState, BossEncounter]:
     """Resuelve un turno completo. `state` es el estado homeostatico de partida:
-    pasalo entre turnos para que la partida tenga memoria fisiologica. El estado
-    resultante esta en el HomeostasisResult que physiology_readout resume, y se
-    recupera con `homeostasis_state_after`."""
+    pasalo entre turnos para que la partida tenga memoria fisiologica. Si ademas
+    necesitas el estado de salida, usa `resolve_turn_v2_with_state`: evita
+    resolver el turno dos veces como hace `homeostasis_state_after`."""
+    sim, encounter, _ = resolve_turn_v2_with_state(
+        action, history, state=state, with_physiology=with_physiology, sampler=sampler
+    )
+    return sim, encounter
+
+
+def resolve_turn_v2_with_state(
+    action: PlayerActionV2, history: List[float] | None = None,
+    *, state: HomeostasisState | None = None,
+    with_physiology: bool = True,
+    sampler: ReplicateSampler | None = None,
+) -> Tuple[SimulationState, BossEncounter, HomeostasisState | None]:
+    """Como `resolve_turn_v2`, y devuelve tambien el HomeostasisState de salida
+    del COMBO (lo que la celula vivio de verdad), o None sin capa fisiologica."""
     residuals, physio, smp = residuals_from_legacy(
         action, state=state, with_physiology=with_physiology, sampler=sampler
     )
@@ -500,7 +514,7 @@ def resolve_turn_v2(action: PlayerActionV2, history: List[float] | None = None,
     inst = score_instability([fc])
     encounter = trigger_boss_encounter(residuals, fc)
 
-    state = SimulationState(
+    sim = SimulationState(
         action_id=action.action_id,
         status="degraded" if len(action.perturbations) == 1 else "ok",
         residual_degs=residuals,
@@ -532,7 +546,7 @@ def resolve_turn_v2(action: PlayerActionV2, history: List[float] | None = None,
             + (list(physio.warnings) if physio is not None else [])
         ),
     )
-    return state, encounter
+    return sim, encounter, (physio.state_out if physio is not None else None)
 
 
 def homeostasis_state_after(action: PlayerActionV2,
