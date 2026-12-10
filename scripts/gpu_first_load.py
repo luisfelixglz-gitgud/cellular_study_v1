@@ -24,6 +24,9 @@ fallo imprime el error exacto y una causa probable, y sale con codigo != 0:
   4 carga (OOM, VRAM insuficiente, bitsandbytes)
   5 inferencia (replica mal formada: casi siempre formato de prompt, ver R0)
 
+En Windows torch avisa "triton not found; flop counting will not work": es
+inocuo (triton no tiene rueda oficial para Windows y el proyecto no lo usa).
+
 No escribe en el Parquet. El informe JSON va a data/reports/ (ignorado por Git).
 Sin rutas absolutas: HF_HOME y el resto salen del entorno (biolab/config.py).
 
