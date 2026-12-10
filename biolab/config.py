@@ -139,8 +139,9 @@ class Settings:
             problems.append(f"CELLGEMMA_TEMPERATURE={self.temperature} fuera de (0, 2]")
         if self.state_backend not in ("sqlite", "memory"):
             problems.append(f"BIOLAB_STATE_BACKEND={self.state_backend!r} no reconocido")
-        if self.playtest_dataset_dir == self.dataset_dir:
-            problems.append("BIOLAB_PLAYTEST_DATASET_DIR no puede ser BIOLAB_DATASET_DIR")
+        overlap = self.dataset_dirs_overlap()
+        if overlap:
+            problems.append(overlap)
         if self.n_genes < 1:
             problems.append(f"CELLGEMMA_N_GENES={self.n_genes} debe ser >= 1")
         if self.player_salt is None:
@@ -149,6 +150,20 @@ class Settings:
                 "estables entre despliegues y el dataset no se puede deduplicar por jugador"
             )
         return tuple(problems)
+
+    def dataset_dirs_overlap(self) -> str | None:
+        """Ciencia y playtest no pueden coincidir NI estar uno dentro del otro:
+        pyarrow lee un dataset de forma recursiva, asi que con
+        BIOLAB_PLAYTEST_DATASET_DIR=data/solutions/playtest una lectura del
+        parquet cientifico arrastraria las filas de playtest."""
+        sci = self.dataset_dir.resolve()
+        pt = self.playtest_dataset_dir.resolve()
+        if sci == pt or sci in pt.parents or pt in sci.parents:
+            return (
+                f"BIOLAB_DATASET_DIR ({sci}) y BIOLAB_PLAYTEST_DATASET_DIR ({pt}) "
+                "no pueden coincidir ni estar uno dentro del otro"
+            )
+        return None
 
     def ensure_dirs(self) -> None:
         """Crea solo lo que el proyecto escribe. No toca HF_HOME: eso lo gestiona

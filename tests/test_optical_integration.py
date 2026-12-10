@@ -30,7 +30,7 @@ from game_backend.adapter_v2 import (
 BLUE = dict(opsin="chr2_h134r", wavelength_nm=470.0, power_mw=10.0, pulse_hz=20.0, duty_cycle=0.25, tissue_depth_mm=0.5)
 
 
-def action(perts):
+def action(perts, **kw):
     return PlayerAction(
         session_id=uuid4(),
         player_id="p1",
@@ -41,6 +41,7 @@ def action(perts):
         perturbations=perts,
         horizon_steps=8,
         n_samples=8,
+        **kw,
     )
 
 
@@ -142,7 +143,10 @@ def test_el_turno_mecano_bioluminiscente_reporta_su_deficit():
 
 def test_la_fototoxicidad_estrecha_el_umbral_critico():
     suave, _ = resolve_turn_v2(action([opto(power_mw=1.0), ko()]))
-    duro, _ = resolve_turn_v2(action([opto(power_mw=200.0, duty_cycle=1.0, pulse_hz=0.0, duration_s=10.0), ko()]))
+    # 10 s de estimulo exigen un turno de al menos 10 s (PR E)
+    duro, _ = resolve_turn_v2(
+        action([opto(power_mw=200.0, duty_cycle=1.0, pulse_hz=0.0, duration_s=10.0), ko()], turn_duration_s=10.0)
+    )
     assert duro.optics.phototoxicity > suave.optics.phototoxicity
     # mismo aditivo-ish, umbral mas bajo cuando el tejido ya esta danado
     assert duro.forecasts[0].critical_threshold / duro.optics.phototoxicity > 0

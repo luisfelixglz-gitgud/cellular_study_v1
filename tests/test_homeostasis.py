@@ -299,7 +299,7 @@ def test_el_retardo_produce_oscilacion(engine):
 
 
 # ------------------------------------------------- integracion en el adapter
-def _act(perts, turn=1):
+def _act(perts, turn=1, **kw):
     return PlayerAction(
         session_id=uuid4(),
         player_id="p",
@@ -310,6 +310,7 @@ def _act(perts, turn=1):
         perturbations=perts,
         horizon_steps=8,
         n_samples=8,
+        **kw,
     )
 
 
@@ -431,8 +432,14 @@ def test_la_partida_encadena_el_estado():
 
 
 def test_el_colapso_recorta_el_umbral_de_supervivencia():
-    suave, _ = resolve_turn_v2(_act([_opto(power=5.0), _drug(0.3)]))
-    duro, _ = resolve_turn_v2(_act([_opto(power=200.0, duty_cycle=1.0, pulse_hz=0.0, duration_s=10.0), _drug(1.0)]))
+    # Antes: 10 s de estimulo metidos en un turno de 1 s (ahora 422). Con la
+    # ventana dentro del turno, una celula sana ya no colapsa de un solo golpe
+    # (ATP 0.55); el colapso se reproduce desde una celula ya castigada.
+    castigada = HomeostasisState(atp_stock=0.3, toxic_load=0.7)
+    suave, _ = resolve_turn_v2(_act([_opto(power=5.0), _drug(0.3)]), state=castigada)
+    duro, _ = resolve_turn_v2(
+        _act([_opto(power=200.0, duty_cycle=1.0, pulse_hz=0.0, duration_s=1.0), _drug(1.0)]), state=castigada
+    )
     assert duro.physiology.homeostatic_collapse
     assert duro.physiology.survival_penalty > suave.physiology.survival_penalty
 

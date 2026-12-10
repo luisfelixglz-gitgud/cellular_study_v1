@@ -93,7 +93,13 @@ COLLAPSE_SURVIVAL_PENALTY = 0.25  # suelo de recorte cuando hay colapso homeosta
 # Por debajo de STRAIN_FREE la celula absorbe el gasto sin penalizar la
 # transcripcion; por encima, la respuesta se recorta de forma gradual.
 STRAIN_FREE = 0.50
+# PROVISIONAL, SIN FUENTE (decision del 2026-12-10): suelo numerico para que el
+# vector transcripcional no se borre en colapso; no sale de ningun dato.
 ATTENUATION_FLOOR = 0.02  # suelo del producto de factores limitantes
+# PROVISIONAL, SIN FUENTE (decision del 2026-12-10): peso por debajo del cual una
+# dosis ya disparada deja de actuar y se poda del estado. Corte numerico, no
+# umbral farmacologico.
+DOSE_ACTIVITY_THRESHOLD = 1e-3
 # Ganancia del control de sintesis: la celula repone una FRACCION del deficit por
 # turno, no todo. Con ganancia 1 el pool se rellena entero cada turno, queda
 # clavado en 1.0 y desaparece toda la dinamica del stock -- sin dinamica no hay
@@ -389,7 +395,7 @@ class CellularHomeostasisEngine:
                 continue
             elapsed = turn - d.fire_turn
             w = float(d.level * np.exp(-elapsed / max(spec.decay_turns, 1e-9)))
-            if w < 1e-3:
+            if w < DOSE_ACTIVITY_THRESHOLD:
                 continue
             active.append(d.hormone)
             # varias dosis del mismo eje se acumulan en ocupacion, acotadas a 1
@@ -433,7 +439,7 @@ class CellularHomeostasisEngine:
                 keep.append(d)
                 continue
             w = d.level * math.exp(-(turn - d.fire_turn) / max(spec.decay_turns, 1e-9))
-            if w >= 1e-3:
+            if w >= DOSE_ACTIVITY_THRESHOLD:
                 keep.append(d)
         return tuple(keep)
 
@@ -585,6 +591,7 @@ class CellularHomeostasisEngine:
         boss_damage: float = 0.0,
         new_doses: Iterable[HormoneDose] = (),
         turn_duration_s: float = REFERENCE_TURN_S,
+        stimulus_duration_s: float | None = None,
         rest: bool = False,
         cell_density: float | None = None,
     ) -> HomeostasisResult:
@@ -612,6 +619,12 @@ class CellularHomeostasisEngine:
         )
         if not 0.0 < turn_duration_s <= MAX_TURN_DURATION_S:
             raise ValueError(f"turn_duration_s fuera de (0, {MAX_TURN_DURATION_S:g}]: {turn_duration_s}")
+        if stimulus_duration_s is not None and not (
+            math.isfinite(stimulus_duration_s) and 0.0 < stimulus_duration_s <= turn_duration_s
+        ):
+            raise ValueError(
+                f"stimulus_duration_s debe estar en (0, turn_duration_s={turn_duration_s:g}]: {stimulus_duration_s}"
+            )
         if cell_density is not None and not (math.isfinite(cell_density) and 0.0 < cell_density <= 1.0):
             raise ValueError(f"cell_density fuera de (0, 1]: {cell_density}")
         if rest and (
@@ -626,7 +639,12 @@ class CellularHomeostasisEngine:
 
         horm = self.resolve_hormones(st, turn)
 
-        # --- estimulos del turno: cantidades, entran enteras en el primer subpaso
+        # --- estimulos del turno: son CANTIDADES. Lo quimico, el dano de boss y la
+        #     sintesis proteica entran enteros en el primer subpaso. Lo optico
+        #     (carga ionica y ROS) se reparte sobre la ventana del estimulo,
+        #     proporcional al solape de cada subpaso con [0, stimulus_duration_s]:
+        #     meter 10 s de carga en el primer segundo racionaba un ATP que la
+        #     celula si habria podido pagar a lo largo de la ventana.
         influx = (
             TOXIC_FROM_CHEM * max(0.0, chemical_burden)
             + TOXIC_FROM_ROS * max(0.0, phototoxicity)
@@ -634,20 +652,37 @@ class CellularHomeostasisEngine:
         )
         ionic_cost = self.ionic_atp_cost(charge_transfer_pc) * horm.cost_gain
         synthesis_cost = C_SYNTH * max(0.0, residual_magnitude) * horm.cost_gain
+        substeps = _substeps(turn_duration_s)
+        window = stimulus_duration_s / REFERENCE_TURN_S if stimulus_duration_s is not None else None
 
         subs = []
         atp_s, tox_s = st.atp_stock, st.toxic_load
-        for i, dt in enumerate(_substeps(turn_duration_s)):
+        t0 = 0.0
+        for i, dt in enumerate(substeps):
             first = i == 0
+            if len(substeps) == 1 or window is None:
+                # ruta de main: todo en el primer subpaso
+                sub_influx = influx if first else 0.0
+                sub_ionic = ionic_cost if first else 0.0
+            else:
+                frac = max(0.0, min(t0 + dt, window) - t0) / window
+                sub_ionic = ionic_cost * frac
+                sub_influx = (
+                    (TOXIC_FROM_CHEM * max(0.0, chemical_burden) if first else 0.0)
+                    + TOXIC_FROM_ROS * max(0.0, phototoxicity) * frac
+                    + (TOXIC_FROM_BOSS * max(0.0, boss_damage) if first else 0.0)
+                )
+            t0 += dt
             sub = self._substep(
                 atp_s,
                 tox_s,
                 horm,
-                influx=influx if first else 0.0,
-                ionic_cost=ionic_cost if first else 0.0,
+                influx=sub_influx,
+                ionic_cost=sub_ionic,
                 synthesis_cost=synthesis_cost if first else 0.0,
                 dt=dt,
             )
+            sub["influx"] = sub_influx
             subs.append(sub)
             atp_s, tox_s = sub["atp_out"], sub["toxic_out"]
 
@@ -666,6 +701,7 @@ class CellularHomeostasisEngine:
             drained = math.fsum(x["drained"] for x in subs)
             capacity = math.fsum(x["capacity"] for x in subs)
             deficit = math.fsum(x["deficit"] for x in subs)
+            influx = math.fsum(x["influx"] for x in subs)
             overflow = math.fsum(x["overflow"] for x in subs)
             ratio = min(x["ratio"] for x in subs)
         atp_out, toxic_out = atp_s, tox_s

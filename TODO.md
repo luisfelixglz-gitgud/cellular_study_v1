@@ -10,17 +10,17 @@ fase · **MEDIA** mejora sin bloqueo. Detalle en `DESIGN.md`.
 - [x] PR A' (#10): `turn_duration_s`, `cell_density`, turno de descanso e
       `idle_turns`, solo hormonal sin 503. 2.2.0.
 - [x] PR B (#11): ruff format + I/UP/B.
-- [x] PR C: estado en SQLite, 409, `client_origin` y regla cero de playtest.
-      2.3.0.
+- [x] PR C (#12): estado en SQLite, 409, `client_origin` y regla cero de
+      playtest. 2.3.0.
 
 ## Motor
 
 - [ ] **ALTA** Eje endocrino en segundos: hoy retardo y decaimiento estan en
       turnos de juego. Necesita semividas con fuente por hormona.
-- [ ] **MEDIA** Rechazar `optics.duration_s > turn_duration_s` (hoy se acepta y
-      la carga entera entra en el primer subpaso).
-- [ ] **MEDIA** `ATTENUATION_FLOOR = 0.02` y la poda en 1e-3 no tienen fuente
-      empirica.
+- [x] PR E: `optics.duration_s > turn_duration_s` → 422; carga optica repartida
+      sobre su ventana.
+- [ ] **MEDIA** `ATTENUATION_FLOOR = 0.02` y `DOSE_ACTIVITY_THRESHOLD = 1e-3`:
+      provisionales, sin fuente. Sustituir cuando haya dato.
 - [ ] **MEDIA** `atp_deficit`, `toxic_overflow` y `cost_demanded` como columnas
       del Parquet.
 
