@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # no existe el tag de major v10
         with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
       # --locked falla si pyproject.toml y uv.lock no coinciden.
       - run: uv sync --locked --only-group dev --python 3.12
@@ -44,7 +44,7 @@ jobs:
       BIOLAB_PLAYER_SALT: ci
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2 # no existe el tag de major v10
         with: { version: "${{ env.UV_VERSION }}", enable-cache: true }
       - run: uv sync --locked --python ${{ matrix.python-version }}
       # testpaths en pyproject.toml incluye tests/ y game_backend/ (170 tests).
