@@ -10,6 +10,10 @@ Endpoints:
     associated 3D protein geometry.
   - POST /commit_discovery: Persists stabilized player trajectories into
     shared_data/player_datasets.parquet.
+  - POST /commit_solution_v2: Ruta v2. Delega en game_backend.adapter_v2 y
+    escribe el SOLUTION_SCHEMA de biolab.dataset (90 columnas, particionado).
+    Convive con los endpoints legados sin tocarlos: ni comparten modelo de
+    peticion, ni esquema, ni fichero de salida.
 """
 
 from __future__ import annotations
@@ -27,6 +31,16 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+
+# --- contratos y persistencia v2 -------------------------------------------
+# Seguros a nivel de modulo: el paquete biolab no importa game_backend (solo
+# biolab.inference lo hace, y de forma perezosa). game_backend.adapter_v2 si
+# importa de ESTE modulo, asi que su import va dentro del handler: a nivel de
+# modulo seria un ciclo.
+from biolab.config import load_settings
+from biolab.contracts import PlayerAction as PlayerActionV2
+from biolab.dataset import SOLUTION_SCHEMA, build_row, write_solutions
+from biolab.inference import InferenceUnavailable
 
 # ---------------------------------------------------------------------------
 # Paths & Constants
@@ -206,6 +220,51 @@ def load_basal_profile(cell_line: str) -> Dict[str, float]:
 # ---------------------------------------------------------------------------
 # Quantized CellGemma + ExpressionDecoder Engine
 # ---------------------------------------------------------------------------
+
+
+class CommitSolutionV2Request(BaseModel):
+    """Peticion de la ruta v2. `action` es el PlayerAction v2 completo (optica,
+    endocrino, n_samples, rng_seed); el resto es el veredicto de la partida, que
+    el servidor no puede inferir."""
+
+    action: PlayerActionV2
+    outcome_label: Literal["solved", "partial", "failed"]
+    reward: float = Field(0.0, ge=-1.0, le=1.0)
+    verified: bool = False
+    turns_used: Optional[int] = Field(None, ge=1)
+    verifier: Optional[str] = None
+    filter_clean: bool = Field(
+        True,
+        description=(
+            "True (produccion): solo se escriben filas admitidas. False: se "
+            "escriben tambien las rechazadas, marcadas con is_clean=False y su "
+            "reject_reason, para inspeccionar la tuberia sin contaminar nada."
+        ),
+    )
+
+
+class CommitSolutionV2Response(BaseModel):
+    """El veredicto viaja en la respuesta, no solo en el parquet: el cliente del
+    juego necesita saber si su hallazgo entro al dataset y por que no."""
+
+    is_clean: bool
+    reject_reason: Optional[str]
+    rows_written: int
+    rejected: Dict[str, int]
+    dataset_root: str
+    schema_columns: int
+    # procedencia del muestreo: lo que decide si la fila es valida
+    inference_backend: str
+    snr_provenance: str
+    admits_clean: bool
+    n_replicates: int
+    snr_median: float
+    # lo que el cliente pinta en pantalla
+    boss_triggered: bool
+    boss_severity: float
+    boss_reason: str
+    homeostatic_collapse: Optional[bool] = None
+    cell_danger_response: Optional[bool] = None
 
 
 class QuantizedCellGemmaEngine:
@@ -558,6 +617,72 @@ async def commit_discovery(request: CommitDiscoveryRequest) -> CommitDiscoveryRe
         total_rows=combined_table.num_rows,
         dataset_path=str(PLAYER_DATASETS_PATH),
         message="Stabilized discovery trajectory committed successfully.",
+    )
+
+
+@app.post("/commit_solution_v2", response_model=CommitSolutionV2Response)
+async def commit_solution_v2(request: CommitSolutionV2Request) -> CommitSolutionV2Response:
+    """Resuelve un turno v2 y persiste la fila en el SOLUTION_SCHEMA.
+
+    No toca /simulate_turn ni /commit_discovery: esta ruta tiene su propio modelo
+    de peticion, su propio esquema y su propio fichero de salida
+    (BIOLAB_DATASET_DIR, particionado), de modo que el cliente legado sigue
+    funcionando sin cambios.
+
+    El import de adapter_v2 es perezoso porque adapter_v2 importa de este modulo:
+    a nivel de modulo seria un ciclo. Tambien difiere al primer uso la extension
+    idempotente del panel fisiologico del Source, que adapter_v2 hace al
+    importarse.
+
+    Fallos: un backend mal configurado o una dependencia ausente devuelven 503 con
+    el motivo. NUNCA se degrada a un muestreo sintetico de forma silenciosa: eso
+    contaminaria el dataset con ruido de nuestras propias formulas marcado como
+    dato valido.
+    """
+    from game_backend.adapter_v2 import resolve_turn_v2
+
+    settings = load_settings()
+    try:
+        state, encounter = resolve_turn_v2(request.action)
+    except InferenceUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:                      # modos excluyentes, backend desconocido
+        raise HTTPException(
+            status_code=503, detail=f"configuracion de inferencia invalida: {exc}"
+        ) from exc
+
+    row = build_row(
+        request.action, state, encounter,
+        outcome_label=request.outcome_label,
+        reward=request.reward,
+        verified=request.verified,
+        turns_used=request.turns_used or request.action.turn,
+        verifier=request.verifier,
+        player_salt=settings.player_salt or "rotate-me",
+    )
+    result = write_solutions(
+        [row], settings.dataset_dir, filter_clean=request.filter_clean
+    )
+
+    physiology = state.physiology
+    sampling = state.sampling
+    return CommitSolutionV2Response(
+        is_clean=bool(row["is_clean"]),
+        reject_reason=row["reject_reason"],
+        rows_written=result["written"],
+        rejected=result["rejected"],
+        dataset_root=str(settings.dataset_dir),
+        schema_columns=len(SOLUTION_SCHEMA),
+        inference_backend=sampling.backend if sampling else "unknown",
+        snr_provenance=sampling.snr_provenance if sampling else "approximated",
+        admits_clean=bool(sampling.admits_clean) if sampling else False,
+        n_replicates=sampling.n_replicates if sampling else 1,
+        snr_median=sampling.snr_median if sampling else 0.0,
+        boss_triggered=encounter.triggered,
+        boss_severity=float(encounter.severity),
+        boss_reason=encounter.reason,
+        homeostatic_collapse=physiology.homeostatic_collapse if physiology else None,
+        cell_danger_response=physiology.cell_danger_response if physiology else None,
     )
 
 

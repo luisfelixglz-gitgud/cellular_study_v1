@@ -622,3 +622,63 @@ sin GPU.
 - El presupuesto de 12 GB para NF4 es una **estimación**; la comprobación de VRAM
   aborta con el número en el mensaje en vez de con un OOM opaco, pero el umbral
   (6 GiB) no se ha calibrado contra el modelo real.
+
+---
+
+# v2.1.0 — `POST /commit_solution_v2`
+
+La ruta v2 pasa a vivir en `game_backend/server.py`. **Los endpoints legados no se
+tocan**: `git diff` sobre ese fichero da 125 inserciones y **0 borrados**.
+Convivencia por separacion completa, no por compatibilidad negociada:
+
+| | legado | v2 |
+|---|---|---|
+| modelo de peticion | `PlayerAction` (9 campos) | `PlayerAction` v2 + veredicto |
+| esquema de salida | ad-hoc, 13 columnas | `SOLUTION_SCHEMA`, 90 columnas |
+| fichero | `shared_data/player_datasets.parquet` | `BIOLAB_DATASET_DIR`, particionado |
+
+## El import perezoso no es pereza
+
+`game_backend.adapter_v2` importa **de** `server.py` (`load_basal_profile`,
+`QuantizedCellGemmaEngine`, `TimesFMProjector`). Importarlo a nivel de modulo en
+`server.py` seria un ciclo. Va dentro del handler, y de paso difiere al primer uso
+la extension idempotente del panel fisiologico del Source.
+
+Lo que **si** va a nivel de modulo es `biolab.*`: ese paquete no importa
+`game_backend` (solo `biolab.inference`, y perezosamente), asi que no hay ciclo y
+FastAPI puede usar `PlayerActionV2` como modelo de peticion al decorar.
+
+## Mapeo de errores
+
+| causa | codigo | por que |
+|---|---|---|
+| `InferenceUnavailable` (falta torch, sin VRAM, replica mal formada) | **503** | el servicio no puede dar el modo pedido; el motivo viaja verbatim |
+| `ValueError` (modos excluyentes, backend desconocido) | **503** | configuracion imposible, se para al arrancar la peticion |
+| accion incoherente (modo optico sin optica) | **422** | lo para Pydantic; nunca produce una fila a medias |
+
+**Nunca 200 con un muestreo degradado.** Esa es la unica propiedad que protege el
+dataset, y esta probada por mutacion: al introducir a proposito un respaldo
+silencioso al surrogate en el handler, fallan exactamente los dos tests que la
+vigilan (`test_el_503_propaga_el_motivo_verbatim` y
+`test_el_modo_cientifico_sin_gpu_devuelve_503_real`) y nada mas. Revertida la
+mutacion, 170 en verde.
+
+## Tests: 170 (154 + 16)
+
+`tests/test_endpoint_v2.py` cubre, por HTTP:
+- modo smoke: `is_clean=False`, `reject_reason="synthetic_smoke_test"`, 90 columnas
+  releidas del parquet en disco, y las tres familias de columnas llenas (base,
+  fisica, fisiologica) en una sola peticion
+- `filter_clean=True` (produccion): **cero** filas escritas
+- el veredicto no depende de `outcome_label` ni de `reward`: la regla del muestreo
+  es la primera y manda
+- cada peticion relee el entorno (detecta un singleton de configuracion congelado)
+- rechazo del modo cientifico: uno determinista por inyeccion de la causa (prueba
+  el mapeo a 503 con el texto intacto) y uno **real sin mocks** que pide el backend
+  cientifico de verdad; este ultimo se salta con razon declarada si `torch` esta
+  instalado, porque la suite no ejercita la carga del checkpoint
+- regresion del contrato legado: `/simulate_turn` sigue devolviendo 200 con sus
+  claves propias (`anomaly_score`, `residual_vector`, `upregulated_deg`,
+  `downregulated_deg`, `timesfm_projection`) y **sin** las columnas de procedencia v2
+
+Sin dependencias nuevas: `requirements.txt` sin torch sigue bastando para los 170.
