@@ -185,6 +185,16 @@ class PlayerAction(BaseModel):
             raise ValueError("turn_kind=rest no admite perturbaciones")
         if self.turn_kind == "action" and not self.perturbations:
             raise ValueError("un turno de accion necesita al menos una perturbacion; para descansar usa turn_kind=rest")
+        # El estimulo optico ocurre DENTRO del turno: una ventana de 10 s en un
+        # turno de 1 s es fisicamente incoherente (la carga de 10 s entraria en el
+        # primer subpaso de 1 s). Se rechaza; para estimular mas tiempo, alarga el
+        # turno con turn_duration_s.
+        for p in self.perturbations:
+            if p.optics is not None and p.optics.duration_s > self.turn_duration_s:
+                raise ValueError(
+                    f"{p.gene_symbol}: optics.duration_s={p.optics.duration_s:g} s supera "
+                    f"turn_duration_s={self.turn_duration_s:g} s"
+                )
         genes = [p.gene_symbol for p in self.perturbations]
         if len(genes) != len(set(genes)):
             raise ValueError("gen repetido en perturbations")

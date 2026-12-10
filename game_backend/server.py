@@ -527,7 +527,12 @@ def build_protein_geometry(
 async def _lifespan(_app: FastAPI):
     # Valida el TTL y abre (o crea) la base de estado al ARRANCAR: un TTL de 0,
     # negativo o en milisegundos tumba el proceso aqui, no a mitad de partida.
-    get_state_store()
+    # Lo mismo si ciencia y playtest comparten directorio o uno contiene al otro.
+    st = load_settings()
+    overlap = st.dataset_dirs_overlap()
+    if overlap:
+        raise ValueError(overlap)
+    get_state_store(st)
     yield
 
 
@@ -732,6 +737,9 @@ async def commit_solution_v2(
     from game_backend.adapter_v2 import resolve_turn_v2_with_state
 
     settings = load_settings()
+    overlap = settings.dataset_dirs_overlap()
+    if overlap:
+        raise HTTPException(status_code=503, detail=f"directorios de dataset mal configurados: {overlap}")
     origin = client_origin(request.client_mode, x_client_mode)
     try:
         store = get_state_store(settings)

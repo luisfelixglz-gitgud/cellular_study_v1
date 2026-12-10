@@ -39,7 +39,10 @@ from .contracts import PlayerAction, SimulationState
 # 2.3.0 (PR C): columna client_origin (science | playtest). Las filas de
 # playtest se rechazan con "external_playtest" antes que cualquier otra regla y
 # se escriben en BIOLAB_PLAYTEST_DATASET_DIR. Valores numericos iguales a 2.2.0.
-DATASET_VERSION = "2.3.0"
+# 2.4.0 (PR E): con turn_duration_s != 1 la carga ionica y la ROS se reparten
+# sobre la ventana del estimulo; con 1.0 nada cambia. Peticiones con
+# optics.duration_s > turn_duration_s pasan a 422.
+DATASET_VERSION = "2.4.0"
 SPLITS = (("train", 0.80), ("val", 0.10), ("test", 0.10))
 
 # ------------------------------------------------------------------ schema

@@ -923,3 +923,43 @@ Ademas: `principal` real en `SessionKey` (login de Tailscale o id del token) y
 403 si otro principal usa la sesion; semaforo de GPU con 429 y `Retry-After`;
 `/docs` oculto para playtest. Alternativa a valorar: dos instancias (ciencia y
 playtest) si la GPU aguanta dos copias del modelo.
+
+---
+
+# v2.7.0 (PR E) — decisiones del 2026-12-10, puntos 2 a 4
+
+- **Estimulo mas largo que el turno → 422.** `optics.duration_s >
+  turn_duration_s` es fisicamente incoherente (la carga de toda la ventana
+  entraria en el primer subpaso de 1 s). Para estimular mas tiempo se alarga
+  el turno.
+- **La carga optica se reparte sobre su ventana.** Al exigir la ventana dentro
+  del turno aparecio el artefacto: con un turno de 10 s y 10 s de estimulo, los
+  1467 pC entraban enteros en el primer subpaso de 1 s y se racionaba un ATP que
+  la celula si podia pagar a lo largo de la ventana. Ahora la carga ionica y la
+  ROS se reparten en proporcion al solape de cada subpaso con
+  `[0, optics.duration_s]`; lo quimico, el boss y la sintesis proteica siguen
+  entrando en el primer subpaso. Con `turn_duration_s = 1.0` no cambia nada (el
+  golden y la comparacion de punta a punta contra main siguen identicos). En el
+  combo, la carga sumada se reparte sobre la ventana mas larga de sus brazos:
+  aproximacion declarada, exacta cuando comparten ventana. `DATASET_VERSION`
+  pasa a 2.4.0 porque cambian los valores de las filas con dt != 1.
+- Consecuencia medida: el test que forzaba un colapso con 10 s de estimulo en
+  un turno de 1 s ya no es valido. Con la ventana dentro del turno, una celula
+  sana no colapsa de un solo golpe (ATP final 0.55 con 1 s y 200 mW; 0.82 con
+  10 s); el test parte ahora de una celula ya castigada (ATP 0.3, toxina 0.7).
+- **Constantes provisionales, sin fuente.** No salen de ningun dato; se
+  mantienen hasta tener uno y se marcan asi en el codigo:
+
+  | Constante | Valor | Uso |
+  |---|---|---|
+  | `ATTENUATION_FLOOR` | 0.02 | suelo del factor de atenuacion transcripcional |
+  | `DOSE_ACTIVITY_THRESHOLD` | 1e-3 | peso por debajo del cual una dosis disparada deja de actuar y se poda |
+
+- **Playtest aislado fisicamente.** Ademas de `is_clean=False`, ciencia
+  (`BIOLAB_DATASET_DIR`, `data/solutions`) y playtest
+  (`BIOLAB_PLAYTEST_DATASET_DIR`, `data/playtest`) no pueden coincidir ni estar
+  uno dentro del otro: pyarrow lee un dataset de forma recursiva, y con playtest
+  dentro de ciencia una lectura del Parquet cientifico arrastraria sus filas. El
+  servidor no arranca con esa configuracion y, si cambia en caliente, responde
+  503 sin escribir. Las salidas viven en `data/` (ignorado por git) y no en
+  `shared_data/`, que es entrada versionada.

@@ -283,10 +283,12 @@ def _arm_step(
     chem: float,
     doses: list[HormoneDose],
     action: PlayerActionV2,
+    stimulus_s: float | None = None,
 ) -> HomeostasisResult:
     """Un turno de homeostasis para un brazo, desde el estado comun de partida.
     Todos los brazos viven la MISMA duracion de turno: si no, el residual mediria
-    la diferencia de tiempo y no la epistasis."""
+    la diferencia de tiempo y no la epistasis. `stimulus_s` es la ventana optica
+    del brazo (None si no es optico)."""
     return engine.step(
         state,
         residual_magnitude=float(sum(abs(v) for v in delta.values())),
@@ -295,6 +297,7 @@ def _arm_step(
         chemical_burden=chem,
         new_doses=doses,
         turn_duration_s=action.turn_duration_s,
+        stimulus_duration_s=stimulus_s,
         cell_density=action.context.cell_density,
     )
 
@@ -386,6 +389,7 @@ def residuals_from_legacy(
                 chem=pert.intensity if pert.mode is PerturbMode.LIGAND else 0.0,
                 doses=doses,
                 action=action,
+                stimulus_s=pert.optics.duration_s if pert.optics is not None else None,
             )
             arm_results.append(res)
             arm_atten.append(res.transcriptional_attenuation)
@@ -405,6 +409,9 @@ def residuals_from_legacy(
             chem=_chemical_burden(action),
             doses=doses,
             action=action,
+            # Aproximacion declarada: con brazos opticos de ventanas distintas, la
+            # carga sumada se reparte sobre la MAS LARGA. Exacto si comparten ventana.
+            stimulus_s=max((p.optics.duration_s for p in action.perturbations if p.optics is not None), default=None),
         )
         combo_atten = combo_result.transcriptional_attenuation
 
