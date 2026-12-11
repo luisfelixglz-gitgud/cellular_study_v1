@@ -92,3 +92,58 @@ def test_dry_run_reporta_el_plan_sin_cargar_nada(tmp_path):
     assert plan["generations"] == 2 * 5 * 2  # 2 genes x 5 replicas x 2 precisiones
     assert plan["max_new_tokens"] == 8192 and plan["truncated_vs_contract"] is False
     assert plan["precisions"] == ["bf16", "nf4"]
+
+
+def test_cut_at_stop_corta_en_el_primer_eos_y_lo_incluye():
+    kept, stopped = cal.cut_at_stop([5, 6, 1, 0, 0], {1})
+    assert (kept, stopped) == ([5, 6, 1], True)
+
+
+def test_sin_eos_la_replica_queda_marcada_como_truncada():
+    """Sin token de parada la corto max_new_tokens: no es una lista completa."""
+    kept, stopped = cal.cut_at_stop([5, 6, 7], {1})
+    assert (kept, stopped) == ([5, 6, 7], False)
+
+
+def test_batches_reparte_las_semillas_en_orden():
+    assert cal.batches([0, 1, 2, 3, 4], 2) == [[0, 1], [2, 3], [4]]
+    assert cal.batches([0, 1, 2], 1) == [[0], [1], [2]]
+    with pytest.raises(ValueError):
+        cal.batches([0], 0)
+
+
+def test_parse_stats_cuenta_repeticiones_y_genes_fuera_del_vocabulario():
+    gene_to_idx = {"A": 0, "B": 1}
+    st = cal.parse_stats("+A -B +A +ZZZ ruido", gene_to_idx)
+    assert st["signed_words"] == 4
+    assert st["unsigned_words"] == 1
+    assert st["n_up_in_dataset"] == 2  # +A dos veces
+    assert st["n_down_in_dataset"] == 1
+    assert st["n_out_of_dataset"] == 1  # +ZZZ
+    assert st["n_repeated_mentions"] == 1
+    assert st["both_signs_same_gene"] == 0
+
+
+def test_parse_stats_detecta_el_mismo_gen_en_los_dos_signos():
+    assert cal.parse_stats("+A -A", {"A": 0})["both_signs_same_gene"] == 1
+
+
+def test_compare_descarta_las_replicas_truncadas():
+    """Regla cero: una lista cortada no significa 'el resto no cambia'."""
+
+    class Ctrl:
+        genes = ("A", "B", "C")
+
+    def row(text, truncated):
+        return {"text": text, "truncated": truncated}
+
+    runs = {
+        ("bf16", 0): row("+A -B", False),
+        ("bf16", 1): row("+A -C", False),
+        ("nf4", 0): row("+A -B", False),
+        ("nf4", 1): row("+A", True),  # truncada: fuera
+    }
+    out = cal.compare(runs, Ctrl(), None, [])
+    assert len(out["intra_bf16"]) == 1  # (0,1)
+    assert out["intra_nf4"] == []  # solo queda una replica usable
+    assert [p["pair"] for p in out["inter"]] == [[["nf4", 0], ["bf16", 0]]]

@@ -81,7 +81,7 @@ El eje de epistasis del juego calcula `combo − (A + B)`. Verificado en el
 Tareas en `TODO.md`. Para la perturbación simple que usa el PR actual, `Mean Global prediction:` es el campo correcto
 y `Mean Additive prediction:` no aplica.
 
-## 4. Diseño de la calibración NF4 frente a bf16 (pendiente de implementar)
+## 4. Diseño de la calibración NF4 frente a bf16
 
 Objetivo: decidir si NF4, la única precisión que cabe entera en la RTX 5070, es aceptable para generar filas
 `is_clean`. La guía oficial dice que NF4 no está evaluado (R0b).
@@ -108,3 +108,56 @@ Objetivo: decidir si NF4, la única precisión que cabe entera en la RTX 5070, e
   no si acierta. Es una dependencia de datos abierta.
 - **Coste.** La guía usa `max_new_tokens` de hasta 8192: 10 × 5 × 2 = 100 generaciones. Se mide el tiempo de la
   primera antes de lanzar el lote; truncar a top-K cambia la lista, y si se trunca se hace igual en las dos precisiones.
+
+### 4b. R6 — Techo de VRAM y réplicas truncadas (medido, 2026-12-10)
+
+**Medido** `[repo]` en la RTX 5070, NF4, un knockdown de MYC con `max_new_tokens=8192`:
+
+| Réplica | Tiempo | Palabras de la salida |
+|---|---|---|
+| semilla 0 | 69.7 s | 461 |
+| semilla 1 | 437.4 s | 4097 |
+| semilla 2 | > 4 h, sin terminar | — |
+
+Durante la semilla 2: `nvidia-smi` da 11 738 MiB de 12 227 usados (96 %) y la GPU al **43 %** de utilización. Una GPU
+al 43 % con la memoria llena no está limitada por cómputo: está esperando transferencias. En Windows (WDDM) el
+asignador no falla cuando se agota la VRAM, desborda a RAM del host, así que el único síntoma es que el *throughput* se
+hunde (de ~6.6 palabras/s en la semilla 0 a menos de 0.6 tokens/s en la semilla 2, **≥ 12×** más lento).
+
+Lo que crece entre réplicas no son los pesos (3.26 GiB, medidos en la primera carga) sino la **caché KV**: el prompt
+del contrato lleva dos listas de 1000 genes y la salida puede llegar a 8192 tokens.
+
+Consecuencias de diseño, ya implementadas en `scripts/calibrate_precision.py`:
+
+1. **Una réplica que acaba por tope de tokens y no por EOS se descarta.** Sus genes no emitidos no significan "este
+   gen no cambia": el decoder les pondría residual 0, es decir la línea base del dataset. Eso es imputar en silencio y
+   lo prohíbe la regla cero. El informe lista `truncated_replicas` y avisa si quedan menos de `MIN_SAMPLES_CLEAN`
+   réplicas usables.
+2. **Cada réplica informa de lo que de verdad generó:** tokens reales (no palabras), si paró en EOS, tokens/s, pico de
+   VRAM asignada, VRAM libre al terminar, y número de genes, repeticiones y genes fuera del vocabulario. Un bucle
+   degenerado se distingue así de un cuello de memoria, que en el tiempo de pared se parecen.
+3. **Agrupar réplicas en una sola pasada (`--batch`) no sirve en NF4 con esta GPU:** multiplica la caché KV, que es
+   justamente lo que está al límite. Queda disponible porque sí tiene sentido con un tope de tokens bajo.
+
+**Criterio de parada, derivado del contrato y no de un tope arbitrario.** El propietario decidió (2026-12-11) medir
+la distribución real de longitudes hasta EOS y descartar toda réplica truncada. Medir esa distribución con
+generaciones de 8192 tokens es justo lo caro, así que el tope se acota por donde el contrato ya lo acota:
+`[paper Ec. M.8, Tabla M.3]` la secuencia residual es una lista **rankeada de genes distintos**, alternando subidos y
+bajados por |residual|, *de longitud variable determinada por el número de desplazamientos diferenciales con
+respuesta*. El informe no fija una longitud máxima; lo que sí fija es que **ningún gen se repite**. Para Nadig &
+Replogle, el dataset del decoder `k562`, los genes que entran en la secuencia objetivo son los que pasan un puntaje
+de Wilcoxon ≥ 3.7 `[paper Tabla M.4]`.
+
+De ahí el criterio implementado: `cellgemma.repeated_gene_stopper` corta la generación en el **primer gen repetido**,
+y la réplica queda marcada con `off_contract_repeat`. Una salida que repite un gen ya no es una lista del contrato,
+así que cortarla no pierde información; y al cortarla en el momento, la caché KV no llega al tope de tokens, que es
+el origen de R6.
+
+**Por qué este criterio no sesga, y qué queda por medir.** Un tope fijo de tokens sí sesgaría: truncaría antes las
+perturbaciones con muchos efectos reales, y como la réplica truncada se descarta, el dataset perdería precisamente
+los genes más activos. El corte por repetición no tiene ese efecto, porque una lista legítima, por larga que sea, no
+repite genes y sigue hasta su EOS. Lo que queda por medir, y es la primera salida del informe de calibración
+(`eos_token_length`: mediana, IQR, mínimo y máximo): si alguna réplica legítima llega a 8192 tokens **sin** repetir
+ningún gen. Si eso pasa, el tope sí está cortando listas válidas y entonces sí hay sesgo que tratar. Hasta medirlo,
+queda como riesgo abierto.
+

@@ -247,3 +247,71 @@ def resolve_dataset(cell_line: str, parts: Sequence[tuple[str, str, float]]) -> 
             f"linaje {cell_line!r} sin decoder de knockdown; hoy solo {sorted(KNOCKDOWN_DATASETS)}"
         )
     return dataset, target
+
+
+# ------------------------------------- parada por salida fuera de contrato
+# La secuencia residual del contrato es una lista RANKEADA de genes DISTINTOS,
+# alternando subidos y bajados por |residual| [paper Ec. M.8, Tabla M.3]. Un gen
+# repetido no es una lista mas larga: es una salida que ya salio del contrato.
+# Cortar ahi no sesga la longitud (las listas legitimas siguen hasta su EOS) y
+# evita que una generacion degenerada llene la cache KV hasta el tope de tokens.
+SIGN_ONLY = frozenset({"+", "-", ""})
+
+
+class RepeatTracker:
+    """Detecta el primer gen repetido en una salida que llega token a token.
+
+    No conoce el vocabulario de genes: ignora los fragmentos que solo son el
+    signo o espacio en blanco y considera gen cualquier otro texto. Asi vale
+    tanto si el tokenizador emite `+MYC` de una pieza como si separa el signo.
+    """
+
+    def __init__(self) -> None:
+        self.seen: set[str] = set()
+        self.repeated: str | None = None
+
+    def push(self, piece: str) -> bool:
+        """Devuelve True la primera vez que un gen se repite."""
+        name = piece.strip().lstrip("+-").strip().upper()
+        if name in SIGN_ONLY or not name:
+            return False
+        if name in self.seen:
+            self.repeated = name
+            return True
+        self.seen.add(name)
+        return False
+
+
+def repeated_gene_stopper(tokenizer, n_prompt_tokens: int):
+    """`StoppingCriteria` que corta en el primer gen repetido.
+
+    Una instancia por generacion: guarda estado. Con varias secuencias devuelve
+    un booleano por secuencia, que es lo que espera `generate`.
+    """
+    import torch
+    from transformers import StoppingCriteria
+
+    class RepeatedGeneStopping(StoppingCriteria):
+        def __init__(self) -> None:
+            self.trackers: list[RepeatTracker] = []
+            self.cache: dict[int, str] = {}
+            self.hit: list[bool] = []
+
+        def _text(self, token_id: int) -> str:
+            if token_id not in self.cache:
+                self.cache[token_id] = tokenizer.decode([token_id], skip_special_tokens=True)
+            return self.cache[token_id]
+
+        def __call__(self, input_ids, scores, **kwargs):
+            n = input_ids.shape[0]
+            while len(self.trackers) < n:
+                self.trackers.append(RepeatTracker())
+                self.hit.append(False)
+            for row in range(n):
+                if not self.hit[row]:
+                    piece = self._text(int(input_ids[row, -1]))
+                    self.hit[row] = self.trackers[row].push(piece)
+            return torch.tensor(self.hit[:n], dtype=torch.bool, device=input_ids.device)
+
+    _ = n_prompt_tokens  # la parada solo mira el ultimo token generado
+    return RepeatedGeneStopping()
