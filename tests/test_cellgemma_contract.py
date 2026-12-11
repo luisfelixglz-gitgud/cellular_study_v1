@@ -119,3 +119,27 @@ def test_sin_genes_conocidos_el_residual_es_cero(control):
     expr, lfc = cg.decode_lfc("+ZZZ -QQQ", control, decoder=None)
     np.testing.assert_allclose(expr, control.baseline)  # prediccion = linea base
     np.testing.assert_allclose(lfc, control.baseline - control.ctrl_expr)
+
+
+def test_repeat_tracker_corta_en_el_primer_gen_repetido():
+    """La secuencia residual del contrato lista genes DISTINTOS [paper Ec. M.8]."""
+    t = cg.RepeatTracker()
+    assert t.push("+MYC") is False
+    assert t.push("-TP53") is False
+    assert t.push("+GATA1") is False
+    assert t.push("-MYC") is True  # el mismo gen con el otro signo tambien repite
+    assert t.repeated == "MYC"
+
+
+def test_repeat_tracker_ignora_signos_y_espacios_sueltos():
+    """El tokenizador puede emitir el signo aparte del simbolo del gen."""
+    t = cg.RepeatTracker()
+    for piece in ("+", "MYC", " ", "-", "TP53", "+", " "):
+        assert t.push(piece) is False
+    assert t.push("MYC") is True
+
+
+def test_repeat_tracker_no_distingue_mayusculas():
+    t = cg.RepeatTracker()
+    t.push("+myc")
+    assert t.push("-MYC") is True

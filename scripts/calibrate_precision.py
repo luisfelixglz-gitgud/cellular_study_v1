@@ -189,6 +189,7 @@ def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch:
     rows: list[dict] = []
     for group in batches(seeds, batch):
         torch.manual_seed(group[0])
+        stopper = cg.repeated_gene_stopper(tok, n_prompt)
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -201,6 +202,7 @@ def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch:
                 num_return_sequences=len(group),
                 pad_token_id=tok.pad_token_id,
                 eos_token_id=sorted(stops) if stops else None,
+                stopping_criteria=[stopper],
             )
         secs = time.perf_counter() - t0
         peak_gib = free_gib = None
@@ -223,6 +225,12 @@ def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch:
                     "n_new_tokens": n_new,
                     "stopped_at_eos": stopped_at_eos,
                     "truncated": not stopped_at_eos,
+                    # Un gen repetido es salida fuera del contrato (lista de genes
+                    # distintos, [paper Ec. M.8]): se corta ahi. No es una lista mas
+                    # larga, y de no cortarla llenaria la cache KV hasta el tope.
+                    "off_contract_repeat": (
+                        stopper.trackers[row_i].repeated if row_i < len(stopper.trackers) else None
+                    ),
                     "max_new_tokens": max_new_tokens,
                     # tokens/s del grupo: es la senal del thrashing. Si cae mucho
                     # entre replicas con VRAM casi llena, el asignador esta
@@ -460,7 +468,10 @@ def main(argv: list[str] | None = None) -> int:
                 row["stats"] = parse_stats(row["text"], gene_to_idx)
                 runs[target][(precision, row["seed"])] = row
                 st_ = row["stats"]
-                flag = "TRUNCADA" if row["truncated"] else "eos"
+                if row["off_contract_repeat"]:
+                    flag = f"REPITE {row['off_contract_repeat']}"
+                else:
+                    flag = "TRUNCADA" if row["truncated"] else "eos"
                 print(
                     f"  {target:<10} {precision:<5} semilla {row['seed']}  {row['seconds']:6.1f}s  "
                     f"{row['n_new_tokens']:5d} tokens  {st_['n_up_in_dataset'] + st_['n_down_in_dataset']:5d} genes  "
@@ -478,6 +489,23 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             pass
 
+    finished = [r["n_new_tokens"] for v in runs.values() for r in v.values() if not r["truncated"]]
+    report["eos_token_length"] = (
+        {
+            "n": len(finished),
+            "median": float(np.median(finished)),
+            "iqr": float(np.percentile(finished, 75) - np.percentile(finished, 25)),
+            "min": min(finished),
+            "max": max(finished),
+        }
+        if finished
+        else {"n": 0, "median": None, "iqr": None, "min": None, "max": None}
+    )
+    report["off_contract_repeats"] = {
+        t: {f"{p}/{s}": r["off_contract_repeat"] for (p, s), r in v.items() if r["off_contract_repeat"]}
+        for t, v in runs.items()
+    }
+    print(f"\nLongitud hasta EOS (tokens): {report['eos_token_length']}")
     truncated = {t: [f"{p}/{s}" for (p, s), r in v.items() if r["truncated"]] for t, v in runs.items()}
     report["truncated_replicas"] = {t: v for t, v in truncated.items() if v}
     report["usable_replicas"] = {

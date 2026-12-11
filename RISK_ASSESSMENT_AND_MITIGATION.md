@@ -139,7 +139,25 @@ Consecuencias de diseño, ya implementadas en `scripts/calibrate_precision.py`:
 3. **Agrupar réplicas en una sola pasada (`--batch`) no sirve en NF4 con esta GPU:** multiplica la caché KV, que es
    justamente lo que está al límite. Queda disponible porque sí tiene sentido con un tope de tokens bajo.
 
-Pendiente de decidir por el propietario: qué hacer cuando quedan menos de `MIN_SAMPLES_CLEAN` réplicas completas —
-seguir generando hasta acumularlas (coste mayor, lista intacta) o bajar `max_new_tokens` a un valor justificado por la
-distribución medida de dónde cae el EOS (más barato, cambia la lista y por tanto la ciencia).
+**Criterio de parada, derivado del contrato y no de un tope arbitrario.** El propietario decidió (2026-12-11) medir
+la distribución real de longitudes hasta EOS y descartar toda réplica truncada. Medir esa distribución con
+generaciones de 8192 tokens es justo lo caro, así que el tope se acota por donde el contrato ya lo acota:
+`[paper Ec. M.8, Tabla M.3]` la secuencia residual es una lista **rankeada de genes distintos**, alternando subidos y
+bajados por |residual|, *de longitud variable determinada por el número de desplazamientos diferenciales con
+respuesta*. El informe no fija una longitud máxima; lo que sí fija es que **ningún gen se repite**. Para Nadig &
+Replogle, el dataset del decoder `k562`, los genes que entran en la secuencia objetivo son los que pasan un puntaje
+de Wilcoxon ≥ 3.7 `[paper Tabla M.4]`.
+
+De ahí el criterio implementado: `cellgemma.repeated_gene_stopper` corta la generación en el **primer gen repetido**,
+y la réplica queda marcada con `off_contract_repeat`. Una salida que repite un gen ya no es una lista del contrato,
+así que cortarla no pierde información; y al cortarla en el momento, la caché KV no llega al tope de tokens, que es
+el origen de R6.
+
+**Por qué este criterio no sesga, y qué queda por medir.** Un tope fijo de tokens sí sesgaría: truncaría antes las
+perturbaciones con muchos efectos reales, y como la réplica truncada se descarta, el dataset perdería precisamente
+los genes más activos. El corte por repetición no tiene ese efecto, porque una lista legítima, por larga que sea, no
+repite genes y sigue hasta su EOS. Lo que queda por medir, y es la primera salida del informe de calibración
+(`eos_token_length`: mediana, IQR, mínimo y máximo): si alguna réplica legítima llega a 8192 tokens **sin** repetir
+ningún gen. Si eso pasa, el tope sí está cortando listas válidas y entonces sí hay sesgo que tratar. Hasta medirlo,
+queda como riesgo abierto.
 
