@@ -1007,3 +1007,44 @@ playtest) si la GPU aguanta dos copias del modelo.
   bf16. Con la variable, `device_map_from_names` asigna a CPU (fp32,
   `llm_int8_enable_fp32_cpu_offload`) los módulos cuyo nombre contiene algún patrón y
   el resto a la GPU 0; nunca disco. Un patrón que no coincide con nada es error.
+
+## Modo juego y modo traslacional (propuesta, sin implementar)
+
+`[hipotesis]` Nada de esta sección está en el código. Queda escrita para que la decisión se tome una
+vez y no se mezclen dos cosas que hoy conviven en la misma fila.
+
+El motor aplica `HomeostasisState` —ATP, fototoxicidad, ejes hormonales con semividas comprimidas,
+constantes 0.02 y 1e-3 marcadas **[provisional, sin fuente]**— *encima* de la predicción
+transcriptómica. Eso es coherente como sistema dinámico de exploración, y es exactamente lo que no
+puede estar en una salida con pretensión traslacional: una heurística sin calibrar contaminaría una
+predicción que sí tiene procedencia.
+
+La separación propuesta:
+
+- **Modo juego** (hoy): `HomeostasisState` encima de la predicción. Es el simulador.
+- **Modo traslacional**: CellGemma sobre perfiles basales reales (`controls_sample.json`, `x_ctrl`
+  más el prior empírico `Δ̄`) y el decoder del dataset, sin ninguna capa heurística encima.
+
+Dos salidas distintas, nunca la misma fila. Antes de escribir código hay que decidir si el modo
+traslacional es un `INFERENCE_BACKEND` aparte o un indicador de la fila, porque lo segundo cambia la
+distribución de salidas y sube `DATASET_VERSION`.
+
+### Lo que el contrato oficial pide y el repositorio no construye
+
+Medido comparando `biolab/cellgemma.py` con el informe técnico y la guía:
+
+| Campo | Guía oficial `[docs]` | Informe `[paper M.1.1, Tablas M.1 y M.3]` | Aquí |
+|---|---|---|---|
+| Frase de interactoma STRING | sí (`kg_sentences.json`) | sí | sí |
+| `Gene description:` | no | sí | no |
+| `Cell name:` y `Cell line description:` | no | sí | no |
+| `Drug name/SMILES/Concentration` | sí | sí | sí (`drug_text`, sin usar) |
+| `Drug description:` | no | sí | no |
+
+`[paper M.1.1]` El bloque de metadatos biológicos del informe dice, literalmente para las
+perturbaciones genéticas, que aporta los símbolos de los genes diana, **resúmenes funcionales** y las
+triples de STRING serializadas, y remite a la Tabla M.3; esa tabla muestra los campos
+`Gene description:`, `Cell name:` y `Cell line description:`. La guía de inferencia no los incluye y
+nosotros seguimos la guía. No es un error, pero significa que nuestro
+prompt es un subconjunto del que vio el modelo en entrenamiento, y eso puede costar exactitud. Queda
+en `TODO.md`; medirlo exige el conjunto retenido, que tampoco tenemos.
