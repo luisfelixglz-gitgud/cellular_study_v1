@@ -147,3 +147,18 @@ def test_compare_descarta_las_replicas_truncadas():
     assert len(out["intra_bf16"]) == 1  # (0,1)
     assert out["intra_nf4"] == []  # solo queda una replica usable
     assert [p["pair"] for p in out["inter"]] == [[["nf4", 0], ["bf16", 0]]]
+
+
+def test_parse_stats_reporta_donde_cae_la_primera_repeticion():
+    st = cal.parse_stats("+A -B +C -A", {"A": 0, "B": 1, "C": 2})
+    assert st["first_repeat"] == "A"
+    assert st["first_repeat_at"] == 4
+    assert st["n_repeat_positions"] == 1
+    assert st["tail_repeat_fraction"] is None  # lista mas corta que la ventana
+
+
+def test_parse_stats_sin_repeticiones_no_inventa_posicion():
+    st = cal.parse_stats("+A -B", {"A": 0, "B": 1})
+    assert st["first_repeat"] is None
+    assert st["first_repeat_at"] is None
+    assert st["n_repeat_positions"] == 0

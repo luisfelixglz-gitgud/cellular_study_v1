@@ -135,7 +135,14 @@ def parse_stats(text: str, gene_to_idx) -> dict:
     signed = [t for t in tokens if t[:1] in "+-"]
     up, down = cg.parse_output_sentence(text, gene_to_idx)
     named = [t[1:].upper() for t in signed]
+    tracker = cg.track_repeats(text)
     return {
+        "first_repeat": tracker.repeated,
+        # posicion del primer gen repetido: donde termina la lista sin repetir
+        "first_repeat_at": tracker.repeat_positions[0] if tracker.repeat_positions else None,
+        "n_repeat_positions": len(tracker.repeat_positions),
+        # cerca de 1 es bucle degenerado; cerca de 0, deslices aislados
+        "tail_repeat_fraction": tracker.tail_repeat_fraction(),
         "words": len(tokens),
         "signed_words": len(signed),
         "unsigned_words": len(tokens) - len(signed),
@@ -164,7 +171,9 @@ def cut_at_stop(tokens: Sequence[int], stops: set[int]) -> tuple[list[int], bool
     return [int(x) for x in tokens], False
 
 
-def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch: int) -> list[dict]:
+def generate(
+    smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch: int, stop_on_repeat: bool = True
+) -> list[dict]:
     """Genera una replica por semilla con los parametros del contrato.
 
     `batch` > 1 agrupa varias replicas en una sola pasada: con la decodificacion
@@ -189,7 +198,7 @@ def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch:
     rows: list[dict] = []
     for group in batches(seeds, batch):
         torch.manual_seed(group[0])
-        stopper = cg.repeated_gene_stopper(tok, n_prompt)
+        stopper = cg.repeated_gene_stopper(tok, n_prompt) if stop_on_repeat else None
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -202,7 +211,7 @@ def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch:
                 num_return_sequences=len(group),
                 pad_token_id=tok.pad_token_id,
                 eos_token_id=sorted(stops) if stops else None,
-                stopping_criteria=[stopper],
+                stopping_criteria=[stopper] if stopper is not None else None,
             )
         secs = time.perf_counter() - t0
         peak_gib = free_gib = None
@@ -228,9 +237,7 @@ def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch:
                     # Un gen repetido es salida fuera del contrato (lista de genes
                     # distintos, [paper Ec. M.8]): se corta ahi. No es una lista mas
                     # larga, y de no cortarla llenaria la cache KV hasta el tope.
-                    "off_contract_repeat": (
-                        stopper.trackers[row_i].repeated if row_i < len(stopper.trackers) else None
-                    ),
+                    "off_contract_repeat": None,  # lo rellena parse_stats sobre el texto
                     "max_new_tokens": max_new_tokens,
                     # tokens/s del grupo: es la senal del thrashing. Si cae mucho
                     # entre replicas con VRAM casi llena, el asignador esta
@@ -379,6 +386,12 @@ def main(argv: list[str] | None = None) -> int:
         help="replicas por pasada (num_return_sequences). >1 reparte el coste de leer los pesos; "
         "si da OOM, bajarlo. No cambia el contrato: mismo prompt y mismos parametros",
     )
+    ap.add_argument(
+        "--allow-repeats",
+        action="store_true",
+        help="DIAGNOSTICO: no cortar en el primer gen repetido, para ver si la lista sigue con genes "
+        "nuevos (desliz aislado) o se degrada en bucle. Las replicas asi NO sirven para datos limpios",
+    )
     ap.add_argument("--dry-run", action="store_true", help="plan y coste, sin cargar el modelo")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "reports" / "calibrate_precision.json")
     args = ap.parse_args(argv)
@@ -412,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
             "dataset": "k562",
             "offload_bf16": args.offload,
             "batch": args.batch,
+            "stop_on_repeat": not args.allow_repeats,
         },
         "per_perturbation": {},
     }
@@ -458,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         for target in targets:
             prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
             try:
-                rows = generate(smp, prompt, seeds, max_new, args.batch)
+                rows = generate(smp, prompt, seeds, max_new, args.batch, stop_on_repeat=not args.allow_repeats)
             except Exception as exc:
                 print("".join(traceback.format_exception(exc)).rstrip())
                 print(f"\nFALLO generando {target}/{precision}: {type(exc).__name__}: {exc}")
@@ -466,10 +480,13 @@ def main(argv: list[str] | None = None) -> int:
             for row in rows:
                 row["precision"] = precision
                 row["stats"] = parse_stats(row["text"], gene_to_idx)
+                row["off_contract_repeat"] = row["stats"]["first_repeat"]
                 runs[target][(precision, row["seed"])] = row
                 st_ = row["stats"]
                 if row["off_contract_repeat"]:
-                    flag = f"REPITE {row['off_contract_repeat']}"
+                    flag = f"REPITE {row['off_contract_repeat']} en #{st_['first_repeat_at']}"
+                    if st_["tail_repeat_fraction"] is not None:
+                        flag += f" cola={st_['tail_repeat_fraction']:.2f}"
                 else:
                     flag = "TRUNCADA" if row["truncated"] else "eos"
                 print(

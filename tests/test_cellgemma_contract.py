@@ -143,3 +143,23 @@ def test_repeat_tracker_no_distingue_mayusculas():
     t = cg.RepeatTracker()
     t.push("+myc")
     assert t.push("-MYC") is True
+
+
+def test_repeat_tracker_sigue_contando_tras_la_primera_repeticion():
+    """Para distinguir un desliz aislado de un bucle hay que ver toda la cola."""
+    t = cg.track_repeats("+A -B +A -C +D -B")
+    assert t.repeated == "A"
+    assert t.repeat_positions == [3, 6]
+    assert t.n_genes == 6
+
+
+def test_tail_repeat_fraction_none_si_la_lista_es_mas_corta_que_la_ventana():
+    """Sin ventana completa no se inventa un valor."""
+    assert cg.track_repeats("+A -B").tail_repeat_fraction(last=50) is None
+
+
+def test_tail_repeat_fraction_distingue_bucle_de_desliz():
+    bucle = cg.track_repeats(" ".join(["+A", "-B"] + ["+A"] * 8))
+    desliz = cg.track_repeats(" ".join([f"+G{i}" for i in range(9)] + ["+G0"]))
+    assert bucle.tail_repeat_fraction(last=10) == pytest.approx(0.8)
+    assert desliz.tail_repeat_fraction(last=10) == pytest.approx(0.1)

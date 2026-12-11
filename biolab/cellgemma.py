@@ -269,17 +269,45 @@ class RepeatTracker:
     def __init__(self) -> None:
         self.seen: set[str] = set()
         self.repeated: str | None = None
+        self.n_genes = 0  # genes nombrados, repeticiones incluidas
+        self.repeat_positions: list[int] = []  # posiciones (1-based) de cada repeticion
 
     def push(self, piece: str) -> bool:
-        """Devuelve True la primera vez que un gen se repite."""
+        """Registra un fragmento. Devuelve True la primera vez que un gen se repite.
+
+        Sigue contando despues de la primera repeticion: `repeat_positions` dice si
+        la lista se degrada en bucle o si fue un desliz aislado del muestreo.
+        """
         name = piece.strip().lstrip("+-").strip().upper()
         if name in SIGN_ONLY or not name:
             return False
+        self.n_genes += 1
         if name in self.seen:
-            self.repeated = name
-            return True
+            self.repeat_positions.append(self.n_genes)
+            if self.repeated is None:
+                self.repeated = name
+                return True
+            return False
         self.seen.add(name)
         return False
+
+    def tail_repeat_fraction(self, last: int = 50) -> float | None:
+        """Fraccion de repeticiones entre los ultimos `last` genes nombrados.
+
+        Cerca de 1 es un bucle degenerado; cerca de 0, deslices aislados. None si
+        la lista es mas corta que la ventana: no se inventa un valor."""
+        if self.n_genes < last:
+            return None
+        start = self.n_genes - last
+        return sum(1 for pos in self.repeat_positions if pos > start) / last
+
+
+def track_repeats(text: str) -> RepeatTracker:
+    """Pasa una salida ya generada por el tracker, para analizarla sin cortarla."""
+    tracker = RepeatTracker()
+    for piece in text.split():
+        tracker.push(piece)
+    return tracker
 
 
 def repeated_gene_stopper(tokenizer, n_prompt_tokens: int):
