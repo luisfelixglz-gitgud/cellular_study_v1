@@ -118,6 +118,12 @@ mezcla ecuaciones heuristicas sin calibrar con una prediccion que si tiene proce
       `x_ctrl` + prior empirico) sin la capa heuristica encima, y modo juego como esta hoy. Dos
       salidas separadas, nunca la misma fila. Decidir si cambia `DATASET_VERSION` o si es un
       backend aparte antes de tocar codigo.
+- [ ] **MEDIA** Enriquecer el prompt con las descripciones funcionales `[paper M.1.1, Tabla M.3]`:
+      el informe aporta, para perturbaciones geneticas, resumenes funcionales del gen diana y
+      descripcion de la linea celular (`Gene description:`, `Cell name:`, `Cell line description:`),
+      que la guia de inferencia no incluye y nosotros tampoco. Decidido con el propietario
+      (2026-12-11): medirlo DESPUES del conjunto de validacion y la linea base en K562, porque sin
+      ellos no se puede saber si anadir campos mejora o empeora.
 - [ ] **MEDIA** Atribucion de vias sobre los top-K DEG predichos (STRING ya es dependencia del
       repositorio; GO no). `[paper M.1.1]` El modelo ya se condiciona con frases de STRING a la
       entrada, asi que usar STRING tambien a la salida necesita decir en el informe que entrada y

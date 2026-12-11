@@ -1033,7 +1033,7 @@ distribución de salidas y sube `DATASET_VERSION`.
 
 Medido comparando `biolab/cellgemma.py` con el informe técnico y la guía:
 
-| Campo | Guía oficial `[docs]` | Informe `[paper Tabla M.1, M.3]` | Aquí |
+| Campo | Guía oficial `[docs]` | Informe `[paper M.1.1, Tablas M.1 y M.3]` | Aquí |
 |---|---|---|---|
 | Frase de interactoma STRING | sí (`kg_sentences.json`) | sí | sí |
 | `Gene description:` | no | sí | no |
@@ -1041,7 +1041,10 @@ Medido comparando `biolab/cellgemma.py` con el informe técnico y la guía:
 | `Drug name/SMILES/Concentration` | sí | sí | sí (`drug_text`, sin usar) |
 | `Drug description:` | no | sí | no |
 
-El prompt del informe lleva descripción funcional del gen y de la línea celular; la guía de
-inferencia no las incluye y nosotros seguimos la guía. No es un error, pero significa que nuestro
+`[paper M.1.1]` El bloque de metadatos biológicos del informe dice, literalmente para las
+perturbaciones genéticas, que aporta los símbolos de los genes diana, **resúmenes funcionales** y las
+triples de STRING serializadas, y remite a la Tabla M.3; esa tabla muestra los campos
+`Gene description:`, `Cell name:` y `Cell line description:`. La guía de inferencia no los incluye y
+nosotros seguimos la guía. No es un error, pero significa que nuestro
 prompt es un subconjunto del que vio el modelo en entrenamiento, y eso puede costar exactitud. Queda
 en `TODO.md`; medirlo exige el conjunto retenido, que tampoco tenemos.
