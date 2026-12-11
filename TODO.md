@@ -82,6 +82,74 @@ Verificado en la model card oficial (leida 2026-12-10):
       log1p. `shared_data/basal_profiles.json` (29 genes) no cumple nada de eso:
       los controles tienen que venir de `controls_sample.json`.
 
+## Exactitud frente a verdad observada — hoy no se mide
+
+La puerta actual (`snr_median` entre replicas) mide **consistencia interna** del muestreo, no acierto
+biologico: un modelo coherente y equivocado la pasa. El informe tecnico resuelve esto con un techo
+empirico y una metrica relativa a el, y eso es lo que falta aqui.
+
+- [ ] **ALTA** Conjunto retenido con verdad observada (LFC medido en Perturb-seq) para las
+      perturbaciones del piloto. Sin este dato ninguna fila `is_clean` dice nada sobre acierto.
+      Dependencia de datos, no de codigo.
+- [ ] **ALTA** Techo empirico por division por mitades de replicas `[paper M.3.1]`: las celulas
+      perturbadas observadas se parten en dos mitades, una hace de prediccion y la otra de
+      referencia. Marca la concordancia maxima esperable entre muestras de la misma distribucion.
+- [ ] **ALTA** Comparacion obligatoria contra la linea base `mean_delta` en todo informe de
+      acierto. `[docs]` En la model card, en K562 la media de la perturbacion queda en 86 % frente
+      al 88 % del modelo: si el piloto no separa esas dos, el modo cientifico no aporta sobre
+      sumar un vector promedio, y ese es el Go/No-Go real.
+- [ ] **MEDIA** Metricas sobre los top-K DEG `[paper M.3.3.1]`, con K en {10, 20, 50, 100}:
+      `R2_DEG` (varianza explicada en pseudobulk), `MMD_DEG` (nucleo RBF, gamma = 1/K, <= 500
+      celulas por condicion) y `W1_DEG` (1-Wasserstein multidimensional). Las dos ultimas exigen
+      distribuciones de celulas individuales; con un unico perfil control por linea no se pueden
+      calcular. Anotarlo antes de prometerlas.
+- [ ] **MEDIA** Expresar el resultado como recuperacion normalizada `[paper Ec. M.13]`: 0 es
+      predecir cambio nulo, 1 es el techo de replicas. Es la escala que usa el informe y la unica
+      que hace comparables perturbaciones con ruido distinto.
+
+## Modo juego y modo traslacional — separacion pendiente
+
+`[hipotesis]` Propuesta de diseno, no decidida. Hoy `HomeostasisState` (ATP, fototoxicidad, ejes
+hormonales con semividas comprimidas y las constantes 0.02 y 1e-3 marcadas **[provisional, sin
+fuente]**) se aplica encima de la prediccion transcriptomica. Para cualquier uso traslacional eso
+mezcla ecuaciones heuristicas sin calibrar con una prediccion que si tiene procedencia.
+
+- [ ] **MEDIA** Modo traslacional: CellGemma sobre perfiles basales reales (`controls_sample.json`,
+      `x_ctrl` + prior empirico) sin la capa heuristica encima, y modo juego como esta hoy. Dos
+      salidas separadas, nunca la misma fila. Decidir si cambia `DATASET_VERSION` o si es un
+      backend aparte antes de tocar codigo.
+- [ ] **MEDIA** Atribucion de vias sobre los top-K DEG predichos (STRING ya es dependencia del
+      repositorio; GO no). `[paper M.1.1]` El modelo ya se condiciona con frases de STRING a la
+      entrada, asi que usar STRING tambien a la salida necesita decir en el informe que entrada y
+      salida comparten fuente: no es una validacion independiente.
+
+## Contextos y modalidades que el informe sostiene — ninguna implementada
+
+Verificado en el informe tecnico; ninguna de estas lineas es trabajo del PR actual.
+
+- [ ] **MEDIA** Farmacos `[docs]` `[paper Tabla M.1]`: la guia oficial documenta `Drug name:`,
+      `Drug SMILES:` y `Concentration:` (en uM), y el repositorio ya los construye en
+      `cellgemma.drug_text`. El informe anade `Drug description:`, `Cell name:` (identificador
+      Cellosaurus, p. ej. CVCL_0399) y `Cell line description:`, que **no** construimos. Decoder
+      `tahoe` `[docs]`. El control de vehiculo **no es un campo del prompt**: es como se elige el
+      perfil control en el propio dataset `[paper M.2.1]`.
+- [ ] **MEDIA** Donantes y cohortes clinicas `[paper M.2.1, M.2.3]`: Parse 10M PBMC y Dong PBMC
+      (citocinas en PBMC de varios donantes) y TISCH2 Cohorts (20 cohortes tumorales, 11 de
+      entrenamiento y 9 retenidas). Regimen 2 "Unseen Donors" y regimen 7 "Clinical Cohorts", este
+      con holdout entre estudios (9 cohortes) y dentro del estudio (30 % de celulas de 11
+      cohortes, Tabla A.1). La guia oficial **no nombra** estos decoders: dice que el repositorio
+      de Hugging Face trae decoders para citocinas y cohortes clinicas sin listarlos `[docs]`, asi
+      que su nombre exacto esta sin verificar.
+- [ ] **MEDIA** Pares de farmacos `[paper M.2.1, M.2.3]`: EmeraldBay tiene terapias de combinacion
+      y el regimen 6 evalua combinaciones de varios farmacos en tres niveles (ambos vistos, uno
+      visto, ninguno visto). Cuidado: el informe dice que de EmeraldBay solo se usan las
+      perturbaciones de molecula pequena en el entrenamiento, asi que que los pares de farmacos
+      esten disponibles en inferencia esta **sin verificar**.
+- [ ] **MEDIA** Fuga por analogos quimicos `[paper M.2.3]`: las particiones canonicalizan SMILES y
+      retienen clases de mecanismo completas, y lo retenido en un cribado se retira del
+      entrenamiento en todos los demas. Si algun dia partimos datos de farmacos, esta es la regla
+      a copiar.
+
 ## Analisis
 
 - [ ] **ALTA** `biolab/analytics.py` + `tests/test_analytics.py` (PR aparte):
