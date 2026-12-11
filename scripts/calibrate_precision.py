@@ -37,6 +37,7 @@ import json
 import sys
 import time
 import traceback
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -125,28 +126,117 @@ def load_for_precision(precision: str, offload: str):
     return smp
 
 
-def generate(smp, prompt: str, seed: int, max_new_tokens: int) -> tuple[str, float]:
-    """Una generacion con los parametros del contrato oficial."""
+def parse_stats(text: str, gene_to_idx) -> dict:
+    """Que trae de verdad una replica: cuantos genes, cuantos del vocabulario del
+    dataset y cuantos repetidos. Un bucle degenerado se ve aqui, no en el tiempo."""
+    from biolab import cellgemma as cg
+
+    tokens = text.split()
+    signed = [t for t in tokens if t[:1] in "+-"]
+    up, down = cg.parse_output_sentence(text, gene_to_idx)
+    named = [t[1:].upper() for t in signed]
+    return {
+        "words": len(tokens),
+        "signed_words": len(signed),
+        "unsigned_words": len(tokens) - len(signed),
+        "n_up_in_dataset": len(up),
+        "n_down_in_dataset": len(down),
+        "n_out_of_dataset": len(named) - len(up) - len(down),
+        "n_distinct_named": len(set(named)),
+        "n_repeated_mentions": len(named) - len(set(named)),
+        "both_signs_same_gene": len(set(up) & set(down)),
+    }
+
+
+def batches(seeds: Sequence[int], batch: int) -> list[list[int]]:
+    """Semillas repartidas en grupos de `batch`, en orden."""
+    if batch < 1:
+        raise ValueError("batch debe ser >= 1")
+    return [list(seeds[i : i + batch]) for i in range(0, len(seeds), batch)]
+
+
+def cut_at_stop(tokens: Sequence[int], stops: set[int]) -> tuple[list[int], bool]:
+    """Corta en el primer token de parada, incluyendolo. Devuelve (tokens, acabo
+    en EOS). Sin parada, la generacion la corto `max_new_tokens`: truncada."""
+    for i, t in enumerate(tokens):
+        if int(t) in stops:
+            return [int(x) for x in tokens[: i + 1]], True
+    return [int(x) for x in tokens], False
+
+
+def generate(smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch: int) -> list[dict]:
+    """Genera una replica por semilla con los parametros del contrato.
+
+    `batch` > 1 agrupa varias replicas en una sola pasada: con la decodificacion
+    limitada por el ancho de banda de los pesos, N secuencias cuestan casi lo
+    mismo que una. Las semillas se siembran una vez por grupo, igual en las dos
+    precisiones, que es lo que mantiene el emparejamiento inter.
+
+    Cada replica informa de los tokens REALES generados y de si la generacion
+    acabo en EOS o la corto `max_new_tokens`. Eso ultimo importa: una lista
+    cortada no dice "este gen no cambia", y tratarla como residual 0 seria
+    imputar en silencio.
+    """
     import torch
 
     from biolab import cellgemma as cg
 
     tok = smp._tokenizer
-    ids = tok(cg.wrap_turns(prompt), return_tensors="pt", add_special_tokens=False).to(smp._model.device)
     eot = tok.convert_tokens_to_ids("<turn|>")
-    torch.manual_seed(seed)
-    t0 = time.perf_counter()
-    with torch.no_grad():
-        out = smp._model.generate(
-            **ids,
-            max_new_tokens=max_new_tokens,
-            do_sample=True,
-            temperature=smp.settings.temperature,
-            pad_token_id=tok.pad_token_id,
-            eos_token_id=[tok.eos_token_id, eot],
-        )
-    text = tok.decode(out[0, ids["input_ids"].shape[1] :], skip_special_tokens=True).strip()
-    return text, time.perf_counter() - t0
+    stops = {i for i in (tok.eos_token_id, eot) if i is not None}
+    ids = tok(cg.wrap_turns(prompt), return_tensors="pt", add_special_tokens=False).to(smp._model.device)
+    n_prompt = ids["input_ids"].shape[1]
+    rows: list[dict] = []
+    for group in batches(seeds, batch):
+        torch.manual_seed(group[0])
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+        t0 = time.perf_counter()
+        with torch.no_grad():
+            out = smp._model.generate(
+                **ids,
+                max_new_tokens=max_new_tokens,
+                do_sample=True,
+                temperature=smp.settings.temperature,
+                num_return_sequences=len(group),
+                pad_token_id=tok.pad_token_id,
+                eos_token_id=sorted(stops) if stops else None,
+            )
+        secs = time.perf_counter() - t0
+        peak_gib = free_gib = None
+        if torch.cuda.is_available():
+            peak_gib = round(torch.cuda.max_memory_allocated() / 1024**3, 2)
+            free_gib = round(torch.cuda.mem_get_info()[0] / 1024**3, 2)
+        for row_i, seed in enumerate(group):
+            # Con varias secuencias, las cortas se rellenan tras el EOS: se cuenta
+            # hasta el primer token de parada, no hasta el final del tensor.
+            new, stopped_at_eos = cut_at_stop(out[row_i, n_prompt:].tolist(), stops)
+            n_new = len(new)
+            rows.append(
+                {
+                    "seed": seed,
+                    "text": tok.decode(new, skip_special_tokens=True).strip(),
+                    "seconds": secs / len(group),
+                    "group_seconds": secs,
+                    "group_size": len(group),
+                    "n_prompt_tokens": int(n_prompt),
+                    "n_new_tokens": n_new,
+                    "stopped_at_eos": stopped_at_eos,
+                    "truncated": not stopped_at_eos,
+                    "max_new_tokens": max_new_tokens,
+                    # tokens/s del grupo: es la senal del thrashing. Si cae mucho
+                    # entre replicas con VRAM casi llena, el asignador esta
+                    # desbordando a RAM del host (en Windows/WDDM no falla, ralentiza).
+                    "tokens_per_s": round(n_new / secs, 2) if secs else None,
+                    "peak_gib_allocated": peak_gib,
+                    "free_gib_after": free_gib,
+                }
+            )
+        # throughput real del grupo: suma de tokens de las secuencias / tiempo de pared
+        group_tokens = sum(r["n_new_tokens"] for r in rows[-len(group) :])
+        for r in rows[-len(group) :]:
+            r["tokens_per_s_group"] = round(group_tokens / secs, 2) if secs else None
+    return rows
 
 
 # ------------------------------------------------------------------ analisis
@@ -157,12 +247,15 @@ def compare(runs: dict, control, decoder, genes_of_interest: list[str]) -> dict:
     from biolab import cellgemma as cg
 
     gene_to_idx = {g: i for i, g in enumerate(control.genes)}
-    parsed = {(prec, seed): cg.parse_output_sentence(text, gene_to_idx) for (prec, seed), (text, _s) in runs.items()}
+    # Regla cero: una replica truncada no entra. Sus genes no emitidos no son
+    # "sin cambio", y el decoder les pondria residual 0: imputacion en silencio.
+    runs = {k: r for k, r in runs.items() if not r["truncated"]}
+    parsed = {k: cg.parse_output_sentence(r["text"], gene_to_idx) for k, r in runs.items()}
     signed = {k: as_signed(*v) for k, v in parsed.items()}
     lfc = {}
     if decoder is not None:
-        for k, (text, _secs) in runs.items():
-            lfc[k] = cg.decode_lfc(text, control, decoder)[1]
+        for k, r in runs.items():
+            lfc[k] = cg.decode_lfc(r["text"], control, decoder)[1]
 
     def pairs(kind: str):
         seeds = sorted({s for p, s in runs if p == "nf4"} | {s for p, s in runs if p == "bf16"})
@@ -271,6 +364,13 @@ def main(argv: list[str] | None = None) -> int:
         help="por defecto el del contrato (8192). Truncar cambia la lista: se aplica igual a las dos precisiones",
     )
     ap.add_argument("--offload", default="embed_tokens_per_layer", help="modulos a CPU en bf16")
+    ap.add_argument(
+        "--batch",
+        type=int,
+        default=1,
+        help="replicas por pasada (num_return_sequences). >1 reparte el coste de leer los pesos; "
+        "si da OOM, bajarlo. No cambia el contrato: mismo prompt y mismos parametros",
+    )
     ap.add_argument("--dry-run", action="store_true", help="plan y coste, sin cargar el modelo")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "reports" / "calibrate_precision.json")
     args = ap.parse_args(argv)
@@ -279,6 +379,8 @@ def main(argv: list[str] | None = None) -> int:
     from biolab.config import load_settings
     from biolab.dataset import MIN_SAMPLES_CLEAN
 
+    if args.batch < 1:
+        ap.error("--batch debe ser >= 1")
     if args.replicates < MIN_SAMPLES_CLEAN:
         ap.error(f"--replicates debe ser >= {MIN_SAMPLES_CLEAN}")
     targets = [g.strip().upper() for g in args.genes.split(",") if g.strip()]
@@ -301,6 +403,7 @@ def main(argv: list[str] | None = None) -> int:
             "model_id": st.model_id,
             "dataset": "k562",
             "offload_bf16": args.offload,
+            "batch": args.batch,
         },
         "per_perturbation": {},
     }
@@ -343,18 +446,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\nFALLO cargando en {precision}: {type(exc).__name__}: {exc}")
             return EXIT_LOAD
         print(f"\n[{precision}] modelo cargado")
+        gene_to_idx = {g: i for i, g in enumerate(control.genes)}
         for target in targets:
             prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
-            for seed in seeds:
-                try:
-                    text, secs = generate(smp, prompt, seed, max_new)
-                except Exception as exc:
-                    print("".join(traceback.format_exception(exc)).rstrip())
-                    print(f"\nFALLO generando {target}/{precision}/semilla {seed}: {type(exc).__name__}: {exc}")
-                    return EXIT_GEN
-                runs[target][(precision, seed)] = (text, secs)
-                n_tokens = len(text.split())
-                print(f"  {target:<10} {precision:<5} semilla {seed}  {secs:6.1f}s  {n_tokens:5d} tokens")
+            try:
+                rows = generate(smp, prompt, seeds, max_new, args.batch)
+            except Exception as exc:
+                print("".join(traceback.format_exception(exc)).rstrip())
+                print(f"\nFALLO generando {target}/{precision}: {type(exc).__name__}: {exc}")
+                return EXIT_GEN
+            for row in rows:
+                row["precision"] = precision
+                row["stats"] = parse_stats(row["text"], gene_to_idx)
+                runs[target][(precision, row["seed"])] = row
+                st_ = row["stats"]
+                flag = "TRUNCADA" if row["truncated"] else "eos"
+                print(
+                    f"  {target:<10} {precision:<5} semilla {row['seed']}  {row['seconds']:6.1f}s  "
+                    f"{row['n_new_tokens']:5d} tokens  {st_['n_up_in_dataset'] + st_['n_down_in_dataset']:5d} genes  "
+                    f"rep={st_['n_repeated_mentions']:<5d} {row['tokens_per_s']} tok/s  "
+                    f"pico {row['peak_gib_allocated']} GiB  libre {row['free_gib_after']} GiB  {flag}"
+                )
         del smp
         try:
             import gc
@@ -365,6 +477,24 @@ def main(argv: list[str] | None = None) -> int:
             torch.cuda.empty_cache()
         except Exception:
             pass
+
+    truncated = {t: [f"{p}/{s}" for (p, s), r in v.items() if r["truncated"]] for t, v in runs.items()}
+    report["truncated_replicas"] = {t: v for t, v in truncated.items() if v}
+    report["usable_replicas"] = {
+        t: {p: sum(1 for (pp, _s), r in v.items() if pp == p and not r["truncated"]) for p in precisions}
+        for t, v in runs.items()
+    }
+    short = {
+        t: {p: n for p, n in counts.items() if n < MIN_SAMPLES_CLEAN} for t, counts in report["usable_replicas"].items()
+    }
+    report["below_min_samples_clean"] = {t: v for t, v in short.items() if v}
+    if report["truncated_replicas"]:
+        print(f"\nAVISO: replicas truncadas (descartadas): {report['truncated_replicas']}")
+    if report["below_min_samples_clean"]:
+        print(
+            f"AVISO: por debajo de MIN_SAMPLES_CLEAN={MIN_SAMPLES_CLEAN} tras descartar truncadas: "
+            f"{report['below_min_samples_clean']}"
+        )
 
     if len(precisions) == 2:
         for target in targets:
@@ -377,10 +507,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  wilcoxon {t['metric']:<20} p={t['p']} q={t.get('q_fdr')}")
     else:
         report["note"] = f"solo {precisions[0]}: sin comparacion de precision"
-    report["raw"] = {
-        t: {f"{p}/{s}": {"seconds": round(sec, 1), "text": text} for (p, s), (text, sec) in v.items()}
-        for t, v in runs.items()
-    }
+    report["raw"] = {t: {f"{p}/{s}": r for (p, s), r in v.items()} for t, v in runs.items()}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
     print(f"\nInforme: {args.out}")
