@@ -36,6 +36,14 @@ MEAN_GLOBAL_TASK_ONE_HOT: tuple[float, ...] = (0.0,) * 7 + (1.0,)
 # 8192: limite de la guia para que el modelo termine la lista completa, el que
 # usan los benchmarks de la model card. Su quickstart usa 50, que la trunca.
 OFFICIAL_MAX_NEW_TOKENS = 8192
+# Ranuras de gen a las que el informe evalua el modelo: "both autoregressive
+# models are evaluated at 1,000 generated gene slots" [paper A.3.1, Tabla A.3].
+# No es un parametro de inferencia declarado, pero SI es el limite dentro del
+# cual existen las medidas publicadas. Pedir 8192 tokens son entre 8 y 10 veces
+# mas lista de la que se evaluo nunca, y ahi es donde aparece la cola degenerada:
+# medido el 2026-12-12 en el piloto de 20 dianas, la degeneracion empieza en el
+# gen 926 (mediana), justo donde se acaba el territorio evaluado.
+OFFICIAL_GENE_SLOTS = 1000
 
 # Solo lo que la guia documenta: knockdown CRISPR en K562 -> controles y decoder
 # "k562". Cualquier otra combinacion no tiene decoder validado y falla ruidosa.
@@ -476,6 +484,50 @@ def density_stopper(tokenizer, window: int, threshold: float, min_prefix: int):
             return torch.tensor(self.hit[:n], dtype=torch.bool, device=input_ids.device)
 
     return DensityStopping()
+
+
+def gene_count_stopper(tokenizer, max_genes: int):
+    """`StoppingCriteria` que corta al nombrar `max_genes` genes.
+
+    El tope natural del contrato no son tokens, son genes: la secuencia objetivo
+    es una lista de genes distintos de longitud variable [paper Ec. M.8] y el
+    informe evalua a 1.000 ranuras de gen [paper Tabla A.3]. Un tope en tokens
+    corta a mitad de gen y depende de como tokenice cada simbolo.
+
+    No sustituye al cortador de densidad, que sigue como red de seguridad para
+    una replica que degenere antes de llegar al tope.
+
+    Una instancia por generacion: guarda estado.
+    """
+    import torch
+    from transformers import StoppingCriteria
+
+    if max_genes < 1:
+        raise ValueError(f"max_genes debe ser >= 1, no {max_genes}")
+
+    class GeneCountStopping(StoppingCriteria):
+        def __init__(self) -> None:
+            self.trackers: list[RepeatTracker] = []
+            self.cache: dict[int, str] = {}
+            self.hit: list[bool] = []
+
+        def _text(self, token_id: int) -> str:
+            if token_id not in self.cache:
+                self.cache[token_id] = tokenizer.decode([token_id], skip_special_tokens=True)
+            return self.cache[token_id]
+
+        def __call__(self, input_ids, scores, **kwargs):
+            n = input_ids.shape[0]
+            while len(self.trackers) < n:
+                self.trackers.append(RepeatTracker())
+                self.hit.append(False)
+            for row in range(n):
+                if not self.hit[row]:
+                    self.trackers[row].push(self._text(int(input_ids[row, -1])))
+                    self.hit[row] = self.trackers[row].n_genes >= max_genes
+            return torch.tensor(self.hit[:n], dtype=torch.bool, device=input_ids.device)
+
+    return GeneCountStopping()
 
 
 def repeated_gene_stopper(tokenizer, n_prompt_tokens: int):

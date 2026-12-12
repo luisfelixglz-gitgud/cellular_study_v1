@@ -394,3 +394,17 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 - El LFC decodificado va contra `controls.cells[cell_idx]`, UNA celula (mismo dropout que el PR 45) y
   en escala log1p natural, frente al `log2_fold_change` de Arc: hay que fijar la conversion antes de
   calcular Normalized Recovery.
+
+## Alineacion con el informe (R16 y lo que queda)
+
+- HECHO: tope de 1.000 ranuras de gen y prefijo aprovechable tambien en `CellGemmaSampler`.
+- PENDIENTE, bloqueado por una comprobacion: el prior. El informe asigna `Mean Cell Line` a
+  "gen no visto en linea vista" [paper Tabla M.2, casilla 4; ejemplo de K562 en Tabla M.3], y nosotros
+  mandamos `Mean Global prediction:` con `MEAN_GLOBAL_TASK_ONE_HOT` (posicion 7 de 8). Hay que ver si
+  `google/cellgemma-e4b` publica un `mean_delta_cell*` para k562. Si existe, el piloto de 120 replicas
+  esta en el regimen equivocado; si no, nuestro NR es un LIMITE INFERIOR del publicado y se declara.
+- PENDIENTE: variar `cell_idx` entre replicas. Hoy las 6 comparten `Source:`, asi que miden solo ruido
+  de muestreo y cero variacion de estado celular, y `y_pred` no estima la media poblacional que pide
+  la metrica [paper Ec. M.3].
+- PENDIENTE: metricas del informe para la casilla "Unseen Gene: K562" (Pearson Delta primaria,
+  DEG R² k=20 secundaria) con techo prestado 0.902, declarado como prestado.

@@ -243,7 +243,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--shard", default="0/1", help="'i/N': fragmento disjunto de dianas para esta maquina")
     ap.add_argument("--limit", type=int, default=None, help="procesar solo las primeras dianas del fragmento")
     ap.add_argument("--cell-idx", type=int, default=0, help="celula control de controls_sample.json")
-    ap.add_argument("--max-new-tokens", type=int, default=None, help="por defecto el del contrato (8192)")
+    ap.add_argument("--max-new-tokens", type=int, default=None, help="red de seguridad; por defecto 8192")
+    ap.add_argument(
+        "--max-genes",
+        type=int,
+        default=None,
+        help="tope de genes nombrados. Por defecto el del informe (1000 ranuras de gen, Tabla A.3): "
+        "es el limite dentro del cual existen las medidas publicadas, y la degeneracion medida empieza "
+        "justo ahi. 0 lo desactiva",
+    )
     ap.add_argument("--offload", default="embed_tokens_per_layer", help="modulos a CPU en bf16")
     ap.add_argument(
         "--no-stop-on-density",
@@ -297,11 +305,13 @@ def main(argv: list[str] | None = None) -> int:
 
     st = load_settings()
     max_new = args.max_new_tokens or cg.OFFICIAL_MAX_NEW_TOKENS
+    max_genes = cg.OFFICIAL_GENE_SLOTS if args.max_genes is None else args.max_genes
     contract = {
         "model_id": st.model_id,
         "dataset": "k562",
         "temperature": st.temperature,
         "max_new_tokens": max_new,
+        "max_genes": max_genes,
         "cell_idx": args.cell_idx,
         "stop_on_density": args.stop_on_density,
     }
@@ -369,7 +379,13 @@ def main(argv: list[str] | None = None) -> int:
         target = todo[0][0]
         prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
         got = cal.generate(
-            smp, prompt, list(range(args.batch)), max_new, args.batch, stop_on_density=args.stop_on_density
+            smp,
+            prompt,
+            list(range(args.batch)),
+            max_new,
+            args.batch,
+            stop_on_density=args.stop_on_density,
+            max_genes=max_genes or None,
         )
         gene_to_idx = {g: i for i, g in enumerate(control.genes)}
         for row in got:
@@ -397,7 +413,14 @@ def main(argv: list[str] | None = None) -> int:
                 # un grupo a la vez: cada grupo se persiste en cuanto existe, asi
                 # una desconexion de Colab no se lleva la diana entera
                 got = cal.generate(
-                    smp, prompt, group, max_new, args.batch, stop_on_repeat=False, stop_on_density=args.stop_on_density
+                    smp,
+                    prompt,
+                    group,
+                    max_new,
+                    args.batch,
+                    stop_on_repeat=False,
+                    stop_on_density=args.stop_on_density,
+                    max_genes=max_genes or None,
                 )
             except Exception as exc:
                 print("".join(traceback.format_exception(exc)).rstrip())
@@ -419,6 +442,7 @@ def main(argv: list[str] | None = None) -> int:
                 flag += " " + {
                     "eos": "eos",
                     "density": "cortada-densidad",
+                    "gene_cap": "tope-genes",
                     "max_tokens": "TRUNCADA-tope",
                 }.get(row["stop_reason"], row["stop_reason"])
                 print(

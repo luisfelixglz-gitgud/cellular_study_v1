@@ -588,3 +588,34 @@ perturbacion simple el top-K se ordena por `abs(delta_combo)`. `DATASET_VERSION`
 **Riesgo abierto.** Con menos de dos replicas `replicate_snr` sigue devolviendo ceros en vez de NaN.
 No afecta a la puerta (esas filas se rechazan por `MIN_SAMPLES_CLEAN`), pero es el mismo tipo de valor
 inventado y conviene unificarlo.
+
+### 4p. R16 — se generaba fuera del territorio evaluado por el informe (corregido)
+
+`max_new_tokens = 8192` le pedia al modelo entre 8 y 10 veces mas lista de la que el informe evalua:
+"both autoregressive models are evaluated at 1,000 generated gene slots" [paper A.3.1, Tabla A.3]. La
+secuencia objetivo de entrenamiento es corta por construccion: longitud variable segun el numero de
+desplazamientos respondientes [paper Ec. M.8], con umbral de entrada Wilcoxon >= 3.7 en Nadig &
+Replogle [paper Tabla M.4].
+
+**Lo que eso explica.** En el piloto del 2026-12-12 la degeneracion empieza en el gen 926 (mediana de
+20 dianas, IQR 312) y el prefijo util mediano es de 804 genes. La cola no aparece a los 100 ni a los
+300 genes: aparece justo donde se acaba el territorio evaluado. El 70 % de replicas con cola no es
+patologia del modelo, es que se le pedia generar fuera de contrato.
+
+**Corregido.** `cellgemma.OFFICIAL_GENE_SLOTS = 1000` y `cellgemma.gene_count_stopper`, un tope en
+GENES y no en tokens (un tope en tokens corta a mitad de gen y depende de como tokenice cada simbolo).
+Se aplica en `CellGemmaSampler.sample_delta` y en los dos scripts de generacion. El cortador de
+densidad se queda como red de seguridad para lo que degenere antes del tope, y `max_new_tokens` como
+ultima red.
+
+**Segundo arreglo del mismo PR.** `CellGemmaSampler.sample_delta` decodificaba el texto ENTERO,
+cola degenerada incluida, mientras el lote decodifica solo el prefijo aprovechable. Dos puertas
+distintas para el mismo contrato. Ahora usa `degeneration.prefix_text`, la misma, y una replica
+degenerada de principio a fin lanza `InferenceUnavailable` en vez de colar su cola en el residual.
+
+`DATASET_VERSION` sube a 3.2.0: las dos cosas cambian la distribucion de salida.
+
+**Riesgo abierto.** 1.000 es el numero al que el informe EVALUA, no un parametro de inferencia que
+declare: no hay en el informe ningun `max_new_tokens` ni criterio de parada [paper, ausencia]. Si una
+replica legitima quisiera nombrar mas de 1.000 genes, este tope la corta; el motivo `gene_cap` queda
+registrado por replica para poder medir con que frecuencia pasa.

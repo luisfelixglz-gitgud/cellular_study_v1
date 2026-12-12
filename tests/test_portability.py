@@ -546,3 +546,28 @@ def test_huggingface_hub_esta_declarado_porque_cellgemma_lo_importa():
     reqs = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
     declared = [ln.strip() for ln in reqs.splitlines() if ln.strip() and not ln.startswith("#")]
     assert any(ln.startswith("huggingface_hub") or ln.startswith("huggingface-hub") for ln in declared)
+
+
+def test_el_prefijo_con_signos_conserva_el_orden_y_corta_donde_la_puerta():
+    """El decodificador necesita el signo (primer rasgo del vector, [paper M.1.3]),
+    asi que no vale `usable_prefix().genes`, que lo quita."""
+    from biolab.degeneration import prefix_text, usable_prefix
+
+    text = "+MYC -TP53 ruido +EGFR"
+    assert prefix_text(text) == "+MYC -TP53 +EGFR"
+    assert len(prefix_text(text).split()) == usable_prefix(text).n_genes
+
+
+def test_una_replica_degenerada_entera_no_devuelve_prefijo():
+    from biolab.degeneration import prefix_text
+
+    degenerada = " ".join(["+MYC"] * 400)
+    assert prefix_text(degenerada) == ""
+
+
+def test_el_tope_de_ranuras_de_gen_es_el_del_informe():
+    """1.000 ranuras de gen [paper Tabla A.3]: el limite dentro del cual existen
+    las medidas publicadas. Pedir 8192 tokens es salirse de ahi."""
+    from biolab.cellgemma import OFFICIAL_GENE_SLOTS
+
+    assert OFFICIAL_GENE_SLOTS == 1000
