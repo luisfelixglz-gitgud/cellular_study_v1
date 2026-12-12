@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import sqlite3
 import threading
 import time
@@ -42,6 +43,9 @@ MAX_SESSIONS = 10_000
 TURNS_KEPT = 4
 DEFAULT_TTL_S = 24 * 3600.0
 DEFAULT_BUSY_TIMEOUT_MS = 5000
+# SQLITE_BUSY. Los codigos extendidos (BUSY_RECOVERY, BUSY_SNAPSHOT, BUSY_TIMEOUT)
+# comparten el byte bajo, asi que se compara con `& 0xFF`.
+_SQLITE_BUSY = 5
 # Cota de cordura, no de diseno: un TTL de mas de un ano casi seguro es un error
 # de unidades (milisegundos donde se esperaban segundos).
 MAX_TTL_S = 365 * 24 * 3600.0
@@ -260,7 +264,40 @@ class SqliteStateStore:
         c.execute("PRAGMA synchronous=NORMAL")
         return c
 
+    def _retry_busy(self, op):
+        """Reintenta la operacion COMPLETA (abrir, transaccion, cerrar) si SQLite
+        devuelve SQLITE_BUSY, hasta agotar busy_timeout_ms contado desde el primer
+        intento.
+
+        busy_timeout no cubre todos los SQLITE_BUSY: en WAL, abrir la base (cargar
+        el esquema, reconstruir el indice -shm tras el checkpoint del ultimo que
+        cerro) puede devolver BUSY sin pasar por el busy handler. Con una conexion
+        por operacion y 10 escritores eso ocurre en Windows (bloqueos obligatorios,
+        borrado/creacion de -wal mas lentos): ~4% de las corridas de CI caian en
+        test_s5 con "database is locked" en el PRAGMA de _connect o en la 3a
+        escritura. Reintentar la transaccion entera es seguro: o hizo commit o no
+        dejo nada (rollback/cierre)."""
+        if self.busy_timeout_ms == 0:
+            return op()
+        deadline = time.monotonic() + self.busy_timeout_ms / 1000.0
+        delay = 0.005
+        while True:
+            try:
+                return op()
+            except sqlite3.OperationalError as exc:
+                if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) != _SQLITE_BUSY:
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                # jitter: que los escritores que chocaron no reintenten a la vez
+                time.sleep(min(remaining, delay * (0.5 + random.random())))
+                delay = min(delay * 2, 0.1)
+
     def _run(self, fn):
+        return self._retry_busy(lambda: self._run_once(fn))
+
+    def _run_once(self, fn):
         c = self._connect()
         try:
             with c:  # transaccion: commit o rollback
@@ -271,6 +308,9 @@ class SqliteStateStore:
     def _run_immediate(self, fn):
         """Transaccion BEGIN IMMEDIATE: toma el lock de escritura antes de leer
         para que comprobar y guardar sean atomicos entre hilos y procesos."""
+        return self._retry_busy(lambda: self._run_immediate_once(fn))
+
+    def _run_immediate_once(self, fn):
         c = self._connect(isolation_level=None)
         try:
             c.execute("BEGIN IMMEDIATE")
