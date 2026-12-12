@@ -1,0 +1,78 @@
+"""Script del Normalized Recovery: lo que se puede probar sin modelo ni verdad real."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+
+import numpy as np
+import pytest
+
+from biolab.config import REPO_ROOT
+
+_spec = importlib.util.spec_from_file_location("normalized_recovery", REPO_ROOT / "scripts" / "normalized_recovery.py")
+nr = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = nr
+_spec.loader.exec_module(nr)
+
+
+def test_el_alineado_es_por_simbolo_y_no_por_posicion():
+    """El vocabulario del decoder y el de la verdad no tienen ni el mismo tamano
+    ni el mismo orden: alinear por posicion compararia genes distintos."""
+    a, b, shared = nr.align({"MYC": 1.0, "TP53": -2.0, "SOLO": 9.0}, {"TP53": -1.0, "MYC": 0.5})
+    assert shared == ["MYC", "TP53"]
+    assert a.tolist() == [1.0, -2.0] and b.tolist() == [0.5, -1.0]
+
+
+def test_sin_genes_compartidos_no_falla_y_devuelve_vacio():
+    a, b, shared = nr.align({"MYC": 1.0}, {"TP53": 1.0})
+    assert shared == [] and len(a) == 0 and len(b) == 0
+
+
+def _truth(lfc_map, padj_map=None):
+    return {g: {"lfc": v, "p_adj": (padj_map or {}).get(g)} for g, v in lfc_map.items()}
+
+
+def test_el_mean_shift_se_mide_sobre_los_mismos_genes_que_el_modelo():
+    pred = {"A": 1.0, "B": 2.0, "C": 3.0, "D": 4.0}
+    shift = {"A": 0.5, "B": 0.4, "C": 0.3, "D": 0.2}
+    row = nr.score_target(pred, _truth({"A": 1.0, "B": 2.0, "C": 3.0, "D": 4.0}), shift)
+    assert row["n_genes_shared"] == 4
+    assert row["pearson_delta"]["model"] == pytest.approx(1.0)
+    assert row["pearson_delta"]["mean_shift"] == pytest.approx(-1.0)
+    assert row["pearson_delta"]["nr_model"] > row["pearson_delta"]["nr_mean_shift"]
+
+
+def test_los_significativos_salen_del_p_ajustado_de_la_verdad():
+    lfc = {"A": 1.0, "B": 2.0, "C": 3.0, "D": -4.0}
+    padj = {"A": 0.001, "B": 0.01, "C": 0.04, "D": 0.5}
+    row = nr.score_target(lfc, _truth(lfc, padj), lfc)
+    assert row["n_significant"] == 3
+
+
+def test_sin_p_ajustado_no_se_inventan_significativos():
+    lfc = {"A": 1.0, "B": 2.0, "C": 3.0}
+    row = nr.score_target(lfc, _truth(lfc), lfc)
+    assert row["n_significant"] == 0
+    assert row["de_spearman_lfc"]["model"] is None
+
+
+def test_una_replica_sin_prefijo_aprovechable_no_entra_en_la_media():
+    class FakeControl:
+        genes = ("MYC", "TP53")
+
+    calls = []
+
+    class FakeDecoded:
+        lfc = np.array([1.0, 2.0])
+
+    import biolab.cellgemma as cg
+
+    original = cg.decode_lfc
+    cg.decode_lfc = lambda text, control, decoder: (calls.append(text), FakeDecoded())[1]
+    try:
+        pred, n = nr.predicted_delta(["+MYC -TP53", " ".join(["+MYC"] * 400)], FakeControl(), None)
+    finally:
+        cg.decode_lfc = original
+    assert n == 1 and len(calls) == 1
+    assert pred == {"MYC": 1.0, "TP53": 2.0}

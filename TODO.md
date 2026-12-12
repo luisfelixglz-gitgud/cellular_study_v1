@@ -408,3 +408,14 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
   la metrica [paper Ec. M.3].
 - PENDIENTE: metricas del informe para la casilla "Unseen Gene: K562" (Pearson Delta primaria,
   DEG R² k=20 secundaria) con techo prestado 0.902, declarado como prestado.
+
+## Normalized Recovery (primer numero)
+
+- `biolab/recovery.py` (solo numpy) y `scripts/normalized_recovery.py` ya calculan Pearson Delta,
+  DE Spearman LFC sobre los DEG significativos, el mean-shift como competidor y el NR con techo
+  prestado. Falta correrlo: hace falta `de/K562.parquet` de `arcinstitute/PIE_replogle_nadig_essential`.
+- PENDIENTE: DEG R² k=20 como secundaria. Necesita perfiles de expresion ABSOLUTA de la verdad
+  (`target_mean`/`ref_mean` del parquet), que no estan en la misma normalizacion que el informe
+  (12.142 + log1p). Hay que resolver esa escala antes, o declarar que el R² no es comparable al .948.
+- PENDIENTE: techo split-half propio. Necesita celulas (bucket requester-pays). Mientras, el techo es
+  prestado y el informe de salida lo dice.
