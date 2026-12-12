@@ -7,6 +7,7 @@ caer al surrogate, que es la unica propiedad que protege el dataset.
 """
 
 import importlib
+import inspect
 import re
 
 import numpy as np
@@ -276,25 +277,39 @@ def test_el_panel_de_genes_es_determinista_y_del_tamano_pedido(clean_env):
     assert a == smp.gene_panel("X", dict(reversed(list(basal.items()))))  # y del orden
 
 
-def test_el_prompt_es_identico_entre_replicas(clean_env):
-    """Si el prompt variara, la desviacion entre replicas mediria dos cosas a la
-    vez y el SNR dejaria de ser atribuible al muestreo."""
+def test_el_contrato_rechaza_lo_que_no_sabe_expresar(clean_env):
+    """El muestreador cientifico resuelve el dataset ANTES de cargar la GPU, asi
+    que una jugada que el contrato oficial no sabe expresar falla por lo que es
+    (peticion inexpresable) y no por falta de dependencias. Hoy solo hay un
+    camino validado: un knockdown sobre K562."""
+    from biolab.cellgemma import ContractUnsupported
+
     clean_env.setenv("INFERENCE_BACKEND", "cellgemma")
     smp = CellGemmaSampler(load_settings())
-    genes = ("TP53", "MYC")
-    parts = [("perturbation", "TP53", 1.0)]
-    ctx = {"edges": [{"a": "TP53", "b": "MDM2", "score": 0.99}], "source": "string-db"}
-    p1 = smp.build_prompt("HEK293T", parts, genes, ctx)
-    p2 = smp.build_prompt("HEK293T", parts, genes, ctx)
-    assert p1 == p2
-    assert "TP53-MDM2:0.99" in p1 and "string-db" in p1
+    with pytest.raises(ContractUnsupported, match="linaje"):
+        smp.sample_delta("HEK293T", [("crispr_ko", "TP53", 1.0)], n_samples=5, rng_seed=1)
+    with pytest.raises(ContractUnsupported, match="accion"):
+        smp.sample_delta("K562", [("perturbation", "TP53", 1.0)], n_samples=5, rng_seed=1)
+    with pytest.raises(ContractUnsupported, match="combo"):
+        smp.sample_delta("K562", [("crispr_ko", "TP53", 1.0), ("crispr_ko", "MYC", 1.0)], n_samples=5, rng_seed=1)
 
 
-def test_una_replica_mal_formada_no_se_rellena_con_ceros():
-    """Rellenar sesgaria la varianza a la baja y subiria el SNR artificialmente."""
-    with pytest.raises(InferenceUnavailable, match="ceros"):
-        CellGemmaSampler._parse("1.0, 2.0", ("A", "B", "C"))
-    assert CellGemmaSampler._parse("1.0, 2.0, 3.0", ("A", "B", "C")) == {"A": 1.0, "B": 2.0, "C": 3.0}
+def test_una_replica_sin_genes_del_vocabulario_no_pasa_como_sin_efecto():
+    """Sustituye al test del parseo casero. En el contrato oficial una replica
+    mal formada no da pocos numeros: no nombra ningun gen, y entonces
+    `decode_lfc` deja TODO el vector en la linea base del dataset. Eso no es una
+    prediccion de "sin efecto", es imputacion silenciosa, y baja la varianza
+    entre replicas igual que rellenar con ceros bajaba la del parseo viejo."""
+    from biolab import cellgemma as cg
+
+    idx = {"TP53": 0, "MYC": 1, "EGFR": 2}
+    up, down = cg.parse_output_sentence("basura sin genes del vocabulario", idx)
+    assert up == [] and down == []
+    # El corte ruidoso vive en CellGemmaSampler.sample_delta, que levanta
+    # InferenceUnavailable cuando decode_lfc devuelve n_genes_used == 0. Aqui se
+    # comprueba que ese guardia sigue en el codigo: ejecutarlo pide torch.
+    src = inspect.getsource(CellGemmaSampler.sample_delta)
+    assert "n_genes_used == 0" in src and "InferenceUnavailable" in src
 
 
 def test_el_contexto_ppi_degrada_sin_red(clean_env, tmp_path, monkeypatch):

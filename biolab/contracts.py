@@ -361,6 +361,12 @@ class SamplingReadout(BaseModel):
 
     backend: str
     snr_provenance: Literal["empirical", "synthetic_smoke", "approximated"]
+    # SOBRE QUE se mide el SNR, que no es lo mismo que de donde vienen las
+    # replicas. En un combo es el residual r = delta(AB) - [delta(A)+delta(B)];
+    # en una perturbacion simple ese residual es cero por construccion y se mide
+    # la dispersion del propio delta. Las dos clases NO son comparables y no se
+    # agregan juntas en un analisis (ver R12).
+    snr_basis: Literal["residual_combo", "delta_simple"] = "residual_combo"
     admits_clean: bool
     n_replicates: int = Field(ge=1)
     snr_median: float = Field(ge=0)

@@ -19,6 +19,8 @@ Estado base: `main` con el PR #14 mergeado. La versión del dataset y el número
 | **R2** | **Fuera de dominio** | Alto | `shared_data/basal_profiles.json` solo tiene **A549, HEK293T, HeLa y K562**. Que el corpus de CellGemma se concentre en líneas oncológicas/inmunes es [sin fuente: verificar en la *model card*]. | Las campañas `is_clean=True` se limitan a esos cuatro linajes. Añadir uno nuevo exige su perfil basal con fuente. |
 | **R3** | **Panel de genes pequeño** | Medio | El panel es `min(CELLGEMMA_N_GENES, genes del perfil)`: con 29 genes por linaje en el perfil actual, se modelan **29**, no 1000. El prompt sí incluye contexto STRING (hasta 200 aristas). | Documentar en cada informe el tamaño real del panel. Ampliar el perfil basal con fuente (p. ej. expresión de CCLE/DepMap) es un cambio de salida: sube `DATASET_VERSION`. **R3 quedó superado por R11:** el problema medido no es que el panel sea pequeño, sino que no está enriquecido en lo que el modelo predice. |
 | **R11** | **El panel del juego no está enriquecido en la salida del modelo** | Crítico, bloqueante | Medido 2026-12-12: de los 29 genes del panel, 4 en la unión y 1 en la intersección de 5 réplicas de MYC; hipergeométrico p = 0,086 y p = 0,272, o sea indistinguible de un sorteo al azar. Pedir genes nominales a un predictor de listas DEG es un error de interfaz. Con 25 de 29 sin señal, `snr_median` cae y `is_clean` rechaza por `"snr_bajo"`. Ver §4e. | Leer módulos sobre el vector completo de 18.238 genes en vez de genes nominales (decisión del propietario, pendiente). Ninguna campaña `is_clean=True` en K562 hasta resolverlo. |
+| **R12** | **El residual no existe en una perturbación simple** | Crítico, resuelto en v3.0.0 | `combo_k = add_k` sin combo, así que `resid_matrix` es idénticamente cero y el SNR del residual sale 0 para todos los genes: la fila se rechazaba siempre por `"snr_bajo"`. Ver §4g. | El SNR de una perturbación simple se mide sobre la dispersión del propio delta, con la columna `snr_basis` para no agregar las dos clases juntas. |
+| **R13** | **El estimador de capacidad lo domina el gen más expresado** | Alto | Media de expresión absoluta en `homeostasis._panel_capacity`: `mito_capacity` está fijada de hecho por `MT-CO1`. Afecta a toda fila ya generada con esas columnas. Ver §4h. | Mediana de cocientes (`biolab.modules.module_capacity`). Aplicarlo a `homeostasis.py` queda aparcado con las capacidades (ver `TODO.md`); el hallazgo queda registrado. |
 | **R4** | **Falsa dinámica multiturno** | Medio | CellGemma predice un estado post-perturbación estático; `HomeostasisState` encadena turnos. | `biolab/analytics.py` reporta por separado los turnos de descanso (`turn_kind="rest"`) y el colapso homeostático (`homeostatic_collapse`), para detectar oscilaciones artificiales. |
 | **R5** | **Contaminación o exposición temprana** | Crítico | Hasta el PR D, un cliente que no declara nada cuenta como ciencia (`DESIGN.md`, "Límite de seguridad"). Además, `data/` puede contener filas de versiones anteriores. | Servidor solo en `127.0.0.1` hasta mergear el PR D (origen decidido por el servidor; ver `DESIGN.md`). El análisis lee solo `BIOLAB_DATASET_DIR` (nunca `data/` entero, que incluye `data/playtest`) y filtra por la `DATASET_VERSION` vigente. |
 
@@ -361,3 +363,73 @@ cada lado. Pedir el escalón es lo que evita el fallo opuesto: una lista degener
 (tasa global 0,177 en nf4/2) se cortaría en el gen 1 y se perdería entera. Tres tests de regresión fijan
 las dos direcciones del error. El 5 % y los 100 genes siguen siendo **provisionales, sin fuente**, y se
 fijan con más perturbaciones.
+
+### 4g. R12 — El residual no existe en una perturbación simple (medido, 2026-12-12)
+
+Camino verificado en el código. `game_backend/adapter_v2.py` pone `combo_k = add_k` cuando no hay combo,
+así que `resid_matrix` es **idénticamente cero en todas las réplicas**; `replicate_snr`
+(`biolab/inference.py`) calcula 0/0, lo pasa por `nan_to_num` y devuelve 0.0 para todos los genes;
+`snr_median` sale 0.0 y `biolab/dataset.py` rechaza la fila con `"snr_bajo"`.
+
+**Una fila de knockdown simple no podía ser `is_clean=True` con el modelo funcionando bien**, y eso es
+independiente de R11 y de la GPU. La cantidad científica del motor era el residual de epistasia
+`r = Δ(AB) − [Δ(A) + Δ(B)]`, que no está definido para una jugada de un solo brazo.
+
+Corregido en v3.0.0: `z = 0` se mantiene porque es **exacto** y no una degeneración, pero el SNR se
+mide sobre la dispersión del propio delta. La columna nueva `snr_basis` (`residual_combo` |
+`delta_simple`) viaja en el Parquet para que las dos clases no se agreguen juntas: comparar una
+dispersión de residuales con una de deltas no es comparar lo mismo.
+
+### 4h. R13 — El estimador de capacidad lo domina el gen más expresado (medido, 2026-12-12)
+
+`biolab/homeostasis.py` calcula `mito_capacity` y `antiox_capacity` como la **media de la expresión
+absoluta** de los miembros del panel dividida por la mediana del perfil. Una media de expresión
+absoluta la domina aritméticamente el miembro más expresado, así que el conjunto deja de medir el
+conjunto. Con tres genes elegidos a mano no se notaba; es decisivo en cuanto el conjunto crece.
+
+Dos casos concretos:
+
+- `MT-CO1` está entre los genes más expresados de cualquier célula, así que `mito_capacity` está
+  fijada de hecho por ese gen y los otros dos del panel son decorativos.
+- El conjunto GOMF de actividad antioxidante (GO:0016209) incluye `HBA1`, `HBA2`, `HBB` y `MB`, y K562
+  es una eritroleucemia: la media leería diferenciación eritroide y la llamaríamos capacidad
+  antioxidante `[hipotesis: la dominancia de las globinas no está medida en este repo]`.
+
+**Afecta a toda fila ya generada** con las columnas `mito_capacity` y `antiox_capacity`, de cualquier
+`DATASET_VERSION` anterior a la corrección: esas dos columnas no miden lo que dice su nombre.
+
+El estimador correcto, implementado en `biolab.modules.module_capacity`, es la **mediana de los
+cocientes** gen a gen, que ignora por construcción a una minoría de miembros extremos. No se aplica a
+`homeostasis.py` todavía: por decisión del propietario del 2026-12-12 el foco es el núcleo científico
+y las capacidades quedan **aparcadas, no abandonadas** (ver `TODO.md`).
+
+### 4i. La degeneración no es artefacto de la cuantización (medido en la nube, 2026-12-12)
+
+Corrida real en Colab Pro sobre NVIDIA L4 de 23 GB, CUDA 13.0, sin offload, MYC y TP53, 5 réplicas,
+20 generaciones:
+
+| Precisión | Velocidad | Pico VRAM | Réplicas con cola degenerada |
+|---|---|---|---|
+| bf16 nativo | 10.0 tok/s | 15.12 GiB | MYC 1/5 (cola 0.60), TP53 4/5 (0.30–0.54) |
+| NF4 | 7.85 tok/s | 9.63 GiB | MYC 2/5 (0.54, 0.74), TP53 3/5 (0.32–0.40) |
+
+Longitud hasta EOS (n = 17/20): mediana 1495 tokens, IQR 2222, mín 970, máx 5922. Truncadas en 8192:
+3 de 20.
+
+Tres consecuencias:
+
+1. **bf16 también degenera**, así que la hipótesis de que la degeneración a `T = 0.7` fuera un
+   artefacto de NF4 queda descartada. La comparación NF4 frente a bf16 deja de ser puerta de calidad y
+   pasa a ser elección de precisión **por máquina**: bf16 donde quepan 15.12 GiB (es 28 % más rápida),
+   NF4 en la RTX 5070 de 12 GB. La discrepancia entre precisiones sigue mereciendo una medida de
+   validación, pero no es Go/No-Go.
+2. **El tope de 8192 no es lo que corta.** El máximo legítimo observado son 5922 tokens, y las 3
+   truncadas traen colas de 0.30 a 0.54, o sea que estaban degenerando y no terminando. Bajar el tope
+   empezaría a cortar listas válidas y subirlo solo paga más cola. Lo que ahorra GPU es parar por
+   **densidad** de repetidos en una ventana móvil durante la generación: la separación medida es de un
+   orden de magnitud (colas limpias 0.00–0.02 frente a degeneradas 0.30–0.74), así que una lista
+   legítima no lo dispara. A 10 tok/s, cada réplica que corre hasta 8192 son casi 14 minutos tirados.
+3. **`usable_replicas` cuenta réplicas con EOS, y EOS no es criterio de calidad.** Ya estaba medido
+   (una réplica cerró con EOS y traía 93 duplicados) y ahora se ve el otro lado: una réplica truncada
+   puede llevar un prefijo limpio largo. Por eso TP53/bf16 contó 3 y MYC/NF4 contó 4, por debajo de
+   `MIN_SAMPLES_CLEAN`. El recuento tiene que ser de **prefijos usables**, no de EOS.

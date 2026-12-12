@@ -96,6 +96,28 @@ def _action(**kw) -> dict:
     return base
 
 
+def _ko_k562_action(**kw) -> dict:
+    """La UNICA forma de jugada que el contrato oficial sabe expresar hoy: un
+    knockdown CRISPRi sobre K562 (`biolab/cellgemma.resolve_dataset`). Cualquier
+    otra combinacion de modo y linaje la rechaza el contrato con 422 antes de
+    tocar la GPU, asi que para probar el fallo por falta de dependencias hay que
+    usar esta."""
+    base = {
+        "schema_version": "1.1.0",
+        "session_id": str(uuid4()),
+        "player_id": "pytest-v2",
+        "turn": 1,
+        "context": {"cell_type": "CL:0000057", "baseline_id": "K562"},
+        "perturbations": [{"gene_symbol": "MYC", "mode": "silence_full", "intensity": 1.0}],
+        "horizon_steps": 8,
+        "n_samples": 6,
+        "rng_seed": 42,
+        "client_version": "pytest",
+    }
+    base.update(kw)
+    return base
+
+
 def _payload(**kw) -> dict:
     body = {
         "action": _action(),
@@ -121,7 +143,7 @@ def test_la_ruta_v2_marca_la_fila_del_modo_smoke(client, smoke_env):
     assert body["n_replicates"] == 6
     assert body["rows_written"] == 1
     assert body["rejected"] == {"synthetic_smoke_test": 1}
-    assert body["schema_columns"] == 96
+    assert body["schema_columns"] == 97
 
 
 def test_el_parquet_en_disco_lleva_el_veredicto(client, smoke_env):
@@ -129,7 +151,7 @@ def test_el_parquet_en_disco_lleva_el_veredicto(client, smoke_env):
     assert client.post("/commit_solution_v2", json=_payload()).status_code == 200
     t = pq.ParquetDataset(str(smoke_env)).read()
     assert t.num_rows == 1
-    assert t.num_columns == 96
+    assert t.num_columns == 97
     assert t.column("is_clean").to_pylist() == [False]
     assert t.column("reject_reason").to_pylist() == ["synthetic_smoke_test"]
     assert t.column("snr_provenance").to_pylist() == ["synthetic_smoke"]
@@ -229,7 +251,7 @@ def test_el_modo_cientifico_sin_gpu_devuelve_503_real(client, monkeypatch, tmp_p
     monkeypatch.setenv("INFERENCE_BACKEND", "cellgemma")
     monkeypatch.setenv("SYNTHETIC_SMOKE_TEST", "0")
     monkeypatch.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "ds"))
-    r = client.post("/commit_solution_v2", json=_payload())
+    r = client.post("/commit_solution_v2", json=_payload(action=_ko_k562_action()))
     assert r.status_code == 503, f"esperaba 503, salio {r.status_code}: {r.text}"
     detalle = r.json()["detail"].lower()
     assert "dependencia" in detalle

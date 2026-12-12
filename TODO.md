@@ -291,3 +291,37 @@ columnas `mito_capacity` y `antiox_capacity`, modo juego incluido.
 - [ ] Arreglo acordado para cuando se retome: mediana de cocientes gen a gen (cada miembro contra
       su propia referencia) en vez de media de absolutos. Cambia las distribuciones, asi que sube
       `DATASET_VERSION` en el mismo PR.
+
+### Capacidades por módulo y receptores (foco científico, 2026-12-12)
+
+Las capacidades (`mito_capacity`, `antiox_capacity`) son cantidades del motor de juego, no de la
+ciencia, así que salen del camino científico junto con el resto de esta sección.
+
+- [ ] Si se quiere un conjunto de genes para la capacidad antioxidante, **GO:0016209 no vale tal cual
+      en K562**: incluye globinas (`HBA1`, `HBA2`, `HBB`, `MB`), que en una eritroleucemia medirían
+      diferenciación eritroide, y peroxidasas generadoras (`MPO`, `LPO`, `EPX`, `TPO`, `DUOX2`,
+      `PTGS1`, `PTGS2`). Clasifica por actividad enzimática, no por papel neto. El conjunto elegido
+      para la **respuesta** es `HALLMARK_REACTIVE_OXYGEN_SPECIES_PATHWAY`
+      (`shared_data/gene_sets/hallmark_reactive_oxygen_species_pathway.tsv`, 44 de 49 presentes).
+- [ ] **`ATTENUATION_FLOOR`**: decisión pendiente sobre bajarlo a 1e-3, quitarlo con aviso ruidoso o
+      dejarlo documentado. Medido por otro agente: en colapso severo censura el 95 % de los turnos e
+      infla la atenuación 11.1×. No contamina el dataset limpio porque `is_clean()` ya rechaza por
+      `homeostatic_collapse` y por `transcriptional_attenuation < 0.25`.
+- [ ] **Receptores hormonales** (`NR3C1`, `INSR`, `THRB`): verificado que los tres **sí** están en el
+      vocabulario del dataset k562, así que el eje tiene lectura posible cuando se retome.
+
+## Para el Go/No-Go del paso 3
+
+- [ ] Contar **prefijos usables** en el informe de calibración, no réplicas con EOS (ver R12 y §4i).
+- [ ] **Parada por densidad** de repetidos durante la generación, con el mismo umbral del criterio de
+      cola. Ahorra la cola degenerada sin sesgar las listas legítimas.
+- [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables.
+- [ ] **Conjunto de K562 retenido contra el que medir.** Es lo único que no depende de código: sin
+      verdad observada no hay `Normalized Recovery`, porque su suelo es el control sin perturbar y su
+      techo es el split-half de las réplicas reales del dataset, no de nuestras generaciones. Decidido
+      por el propietario (2026-12-12): los objetivos de test de VCC 2025 y Norman que el informe pone
+      en cuarentena en las cuatro líneas de Nadig & Replogle, con verdad CRISPRi de GEO GSE264667.
+      Excluir `ARID1A`, `PTPN1` y `TGFBR2`, que Norman retiene en entrenamiento, y cruzar con los
+      18.238 genes del vocabulario y con `kg_sentences.json`.
+- [ ] `Normalized Recovery` [paper Ec. M.13] en `biolab/analytics.py` contra ese conjunto, con suelo y
+      techo medidos, como puerta real de Go/No-Go.
