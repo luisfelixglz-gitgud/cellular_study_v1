@@ -310,6 +310,15 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 - [ ] **Receptores hormonales** (`NR3C1`, `INSR`, `THRB`): verificado que los tres **sí** están en el
       vocabulario del dataset k562, así que el eje tiene lectura posible cuando se retome.
 
+## Calibración NF4 vs bf16 — cerrada, con tres cosas abiertas (ver RISK §4m)
+
+- [ ] Recalcular las métricas de la corrida del 2026-12-12 **sobre prefijos aprovechables**: se
+      midieron con las colas degeneradas dentro, antes de RISK §4j y §4k.
+- [ ] Si se quiere **afirmar equivalencia** entre NF4 y bf16, hace falta TOST con margen definido de
+      antemano o un IC bootstrap de inter − intra. Wilcoxon no significativo con pocas parejas no vale.
+- [ ] Explicar `inter > intra` en `jaccard_topk` y `lfc_spearman` ([hipotesis]: reparto de réplicas
+      degeneradas entre conjuntos de parejas). Se falsa con el primer punto.
+
 ## Para el Go/No-Go del paso 3
 
 - [x] Contar **prefijos usables** en el informe de calibración, no réplicas con EOS (ver §4i y §4j).
