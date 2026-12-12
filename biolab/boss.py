@@ -106,11 +106,24 @@ def robust_scale(values: np.ndarray) -> float:
     return 0.0
 
 
-def robust_z(values: np.ndarray) -> np.ndarray:
-    """z robusto; 0 en todo el vector si no hay escala estimable."""
+class DegenerateScaleError(ValueError):
+    """El vector no tiene escala robusta estimable (vacio, todo ceros, constante o soporte < 3)."""
+
+
+def robust_z(values: np.ndarray, *, strict: bool = True) -> np.ndarray:
+    """z robusto; lanza DegenerateScaleError si no hay escala estimable (strict=True).
+
+    Con `strict=False` mantiene el fallback historico a ceros para llamadores que
+    saben de antemano que el vector es identicamente nulo (p. ej. perturbacion simple
+    sin combo). En cualquier otro caso, emitir ceros en silencio viola la regla cero.
+    """
     v = np.asarray(values, dtype=float)
     scale = robust_scale(v)
     if scale <= 0.0:
+        if strict:
+            raise DegenerateScaleError(
+                f"escala robusta nula para vector de longitud {v.size} (max|v|={float(np.max(np.abs(v))) if v.size else 0.0:.3g})"
+            )
         return np.zeros_like(v)
     return (v - np.median(v)) / scale
 

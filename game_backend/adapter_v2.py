@@ -443,7 +443,7 @@ def residuals_from_legacy(
         combo_mean_vec += combo_k / m
 
     r = resid_matrix.mean(axis=0)
-    z = robust_z(r)
+    z = np.zeros_like(r) if combo_set is None else robust_z(r)
     if smp.snr_provenance == "approximated":
         # camino historico: el motor es determinista, no hay dispersion real
         snr = np.minimum(np.abs(z) * 0.8 + 1.0, 20.0)

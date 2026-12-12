@@ -1,7 +1,15 @@
 import numpy as np
 import pytest
 
-from biolab.boss import I_HARD, robust_scale, robust_z, score_epistasis, score_instability, trigger_boss_encounter
+from biolab.boss import (
+    I_HARD,
+    DegenerateScaleError,
+    robust_scale,
+    robust_z,
+    score_epistasis,
+    score_instability,
+    trigger_boss_encounter,
+)
 from biolab.contracts import Forecast, GeneResidual
 from biolab.dataset import SPLITS, assign_split
 
@@ -46,7 +54,13 @@ def test_mad_colapsa_en_vector_esparso_y_usa_soporte():
 
 def test_sin_escala_estimable_devuelve_zeros():
     assert robust_scale(np.zeros(10)) == 0.0
-    assert (robust_z(np.zeros(10)) == 0).all()
+    with pytest.raises(DegenerateScaleError, match="escala robusta nula"):
+        robust_z(np.zeros(10))
+    with pytest.raises(DegenerateScaleError):
+        robust_z(np.full(10, 3.0))
+    with pytest.raises(DegenerateScaleError):
+        robust_z(np.array([]))
+    assert (robust_z(np.zeros(10), strict=False) == 0).all()
 
 
 # ---- epistasis
