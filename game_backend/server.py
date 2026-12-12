@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 # biolab.inference lo hace, y de forma perezosa). game_backend.adapter_v2 si
 # importa de ESTE modulo, asi que su import va dentro del handler: a nivel de
 # modulo seria un ciclo.
+from biolab.boss import DegenerateScaleError
 from biolab.config import load_settings
 from biolab.contracts import PlayerAction as PlayerActionV2
 from biolab.dataset import SOLUTION_SCHEMA, build_row, write_solutions
@@ -795,6 +796,9 @@ async def commit_solution_v2(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except InferenceConfigError as exc:  # modos excluyentes, backend desconocido
         raise HTTPException(status_code=503, detail=f"configuracion de inferencia invalida: {exc}") from exc
+    except DegenerateScaleError as exc:
+        # Fallo interno de escala robusta nula: nunca disfrazarlo de 422 (error del cliente).
+        raise HTTPException(status_code=500, detail=f"escala robusta degenerada en el motor: {exc}") from exc
     except ValueError as exc:
         # Peticion valida en el contrato pero incoherente para el motor. Antes
         # cualquier ValueError salia como 503 "configuracion invalida", incluido un

@@ -537,3 +537,16 @@ def test_carrera_de_dos_principals_en_sesion_nueva_da_403_atomico(client, env, m
     assert srv.get_state_store().owner("science", s) == "tailscale:alice@example.com"
     rows = [r for r in pq.read_table(env / "science").to_pylist() if r["session_id"] == s]
     assert len(rows) == 1
+
+
+def test_degenerate_scale_error_devuelve_500_y_no_422(client, env, monkeypatch):
+    import game_backend.adapter_v2 as adapter_v2
+    from biolab.boss import DegenerateScaleError
+
+    def boom(action, state=None):
+        raise DegenerateScaleError("escala robusta nula")
+
+    monkeypatch.setattr(adapter_v2, "resolve_turn_v2_with_state", boom)
+    r = _post(client, str(uuid4()), 1)
+    assert r.status_code == 500
+    assert "escala robusta degenerada" in r.json()["detail"]
