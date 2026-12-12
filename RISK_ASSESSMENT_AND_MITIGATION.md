@@ -477,3 +477,26 @@ Límites conocidos, los dos sin medir todavía:
 Cada réplica registra `stopped_by_density`, para no confundir en el análisis una réplica cortada por
 densidad con una cortada por el tope de tokens: la primera perdió solo la cola que se iba a tirar.
 
+### §4l — El techo de la puerta Go/No-Go (2026-12-12)
+
+`Normalized Recovery` [paper Ec. M.13] es un cociente entre dos cosas medidas: el suelo es el control sin
+perturbar (predecir cambio cero, se mapea a 0) y el techo es el **límite de réplica por mitades**
+[paper M.3.1], la concordancia entre dos mitades al azar de las células perturbadas **observadas**
+(no de nuestras generaciones). Sin el techo medido no hay puerta, solo un número crudo.
+
+`biolab/split_half.py` lo mide, con la métrica pasada como función para que el techo se calcule con
+exactamente la misma métrica que la predicción: una métrica distinta a cada lado daría un cociente sin
+sentido. Tres decisiones declaradas, no escondidas:
+
+1. **Varias particiones.** Una sola es una muestra de tamaño 1 del techo; se repiten `N_REPEATS = 25` y
+   se reportan mediana e IQR.
+2. **Número impar de células:** se descarta una **al azar**, no la última, porque el orden de las células
+   en una matriz viene del fichero y no es aleatorio. Queda registrado en `n_dropped`.
+3. **Pocas células:** por debajo de `MIN_CELLS = 8` el techo es `None` con el motivo escrito, nunca un
+   número inventado. `MIN_CELLS` es **provisional y sin fuente**: el informe no fija mínimo, y con
+   mitades pequeñas el techo baja por ruido de muestreo, lo que vuelve la puerta optimista.
+
+Riesgo abierto: una partición al azar mezcla células de lotes o pocillos distintos si los hubiera, y
+entonces el techo incluye variación técnica que el modelo no puede predecir. Al elegir el conjunto
+retenido hay que mirar si la verdad trae esa información y, si la trae, partir por lote.
+
