@@ -19,9 +19,11 @@ Endpoints:
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import os
+import subprocess
 import threading
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -32,7 +34,8 @@ import httpx
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 # --- contratos y persistencia v2 -------------------------------------------
@@ -758,6 +761,62 @@ def client_origin(body_mode: str | None, header_mode: str | None) -> str:
     return "science"
 
 
+_DOCS_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"})
+_LOCAL_PEERS = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+
+def _env_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _csv_set(name: str, *, lower: bool = False) -> set[str]:
+    raw = os.environ.get(name, "")
+    items = [x.strip() for x in raw.split(",") if x.strip()]
+    return {x.lower() for x in items} if lower else set(items)
+
+
+def resolve_tailscale_peer(peer_host: str | None) -> str | None:
+    """Resuelve la identidad del par desde la conexion via `tailscale whois --json`.
+
+    Solo se llama cuando BIOLAB_TRUST_TAILSCALE_WHOIS=1. Nunca confia en cabeceras
+    enviadas por el cliente.
+    """
+    if not peer_host or peer_host in _LOCAL_PEERS:
+        return None
+    try:
+        proc = subprocess.run(
+            ["tailscale", "whois", "--json", peer_host],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        return None
+    login = (data.get("UserProfile") or {}).get("LoginName")
+    if isinstance(login, str) and login.strip():
+        return f"tailscale:{login.strip().lower()}"
+    return None
+
+
+def _bearer_token(authorization: str | None) -> str | None:
+    if authorization is None or not authorization.strip():
+        return None
+    parts = authorization.strip().split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        raise HTTPException(
+            status_code=401,
+            detail="cabecera Authorization invalida: se esperaba 'Bearer <token>'",
+        )
+    return parts[1].strip()
+
+
 def client_principal(tailscale_login: str | None, authorization: str | None) -> str:
     """Identidad del llamante para aislar sesiones (primera pieza del PR D).
 
@@ -768,21 +827,104 @@ def client_principal(tailscale_login: str | None, authorization: str | None) -> 
     """
     if tailscale_login is not None and tailscale_login.strip():
         return f"tailscale:{tailscale_login.strip().lower()}"
-    if authorization is not None and authorization.strip():
-        parts = authorization.strip().split(None, 1)
-        if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
-            raise HTTPException(
-                status_code=401,
-                detail="cabecera Authorization invalida: se esperaba 'Bearer <token>'",
-            )
-        digest = hashlib.sha256(parts[1].strip().encode("utf-8")).hexdigest()[:16]
+    token = _bearer_token(authorization)
+    if token is not None:
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
         return f"token:{digest}"
     return "local"
+
+
+def resolve_caller_identity(
+    peer_host: str | None,
+    tailscale_login: str | None,
+    authorization: str | None,
+) -> tuple[str, bool]:
+    """Deriva `(principal, has_science_token)` desde la conexion y/o token.
+
+    Si BIOLAB_TRUST_TAILSCALE_WHOIS=1, la identidad Tailscale sale de `tailscale whois`
+    sobre la IP del par y se ignora la cabecera `Tailscale-User-Login`.
+    """
+    token = _bearer_token(authorization)
+    has_science_token = False
+    if token is not None:
+        allowed_tokens = _csv_set("BIOLAB_SCIENCE_TOKENS")
+        has_science_token = any(hmac.compare_digest(token, allowed) for allowed in allowed_tokens)
+
+    if _env_truthy("BIOLAB_TRUST_TAILSCALE_WHOIS"):
+        ts_peer = resolve_tailscale_peer(peer_host)
+        if ts_peer is not None:
+            return ts_peer, has_science_token
+        if token is not None:
+            digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+            return f"token:{digest}", has_science_token
+        return "local", has_science_token
+
+    principal = client_principal(tailscale_login, authorization)
+    return principal, has_science_token
+
+
+def server_origin(
+    body_mode: str | None,
+    header_mode: str | None,
+    *,
+    principal: str,
+    has_science_token: bool,
+    peer_host: str | None,
+) -> str:
+    """Decide `science` vs `playtest` en el servidor (PR D).
+
+    - `client_mode` / `X-Client-Mode` solo puede bajar a `playtest`, nunca subir a `science`.
+    - Con `BIOLAB_STRICT_ORIGIN=1` (exposicion en red): por omision se deniega (`playtest`),
+      y solo cuenta como `science` un token valido en `BIOLAB_SCIENCE_TOKENS`, un principal
+      listado en `BIOLAB_SCIENCE_PRINCIPALS`, o `local` en loopback con `BIOLAB_ALLOW_LOCAL_SCIENCE=1`.
+    """
+    requested = client_origin(body_mode, header_mode)
+    if requested == "playtest":
+        return "playtest"
+    if not _env_truthy("BIOLAB_STRICT_ORIGIN"):
+        return "science"
+    if has_science_token:
+        return "science"
+    allowed_principals = _csv_set("BIOLAB_SCIENCE_PRINCIPALS", lower=True)
+    if principal.lower() in allowed_principals:
+        return "science"
+    if principal == "local" and peer_host in _LOCAL_PEERS and _env_truthy("BIOLAB_ALLOW_LOCAL_SCIENCE"):
+        return "science"
+    return "playtest"
+
+
+@app.middleware("http")
+async def hide_docs_for_playtest(request: Request, call_next):
+    """Oculta /docs, /redoc y /openapi.json para playtest o cuando BIOLAB_HIDE_DOCS=1."""
+    if request.url.path in _DOCS_PATHS:
+        if _env_truthy("BIOLAB_HIDE_DOCS"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        if _env_truthy("BIOLAB_STRICT_ORIGIN"):
+            peer_host = request.client.host if request.client else None
+            try:
+                principal, has_token = resolve_caller_identity(
+                    peer_host,
+                    request.headers.get("Tailscale-User-Login"),
+                    request.headers.get("Authorization"),
+                )
+                origin = server_origin(
+                    None,
+                    request.headers.get("X-Client-Mode"),
+                    principal=principal,
+                    has_science_token=has_token,
+                    peer_host=peer_host,
+                )
+            except HTTPException:
+                origin = "playtest"
+            if origin != "science":
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+    return await call_next(request)
 
 
 @app.post("/commit_solution_v2", response_model=CommitSolutionV2Response)
 async def commit_solution_v2(
     request: CommitSolutionV2Request,
+    http_request: Request,
     x_client_mode: str | None = Header(None, alias="X-Client-Mode"),
     tailscale_user_login: str | None = Header(None, alias="Tailscale-User-Login"),
     authorization: str | None = Header(None, alias="Authorization"),
@@ -810,8 +952,15 @@ async def commit_solution_v2(
     overlap = settings.dataset_dirs_overlap()
     if overlap:
         raise HTTPException(status_code=503, detail=f"directorios de dataset mal configurados: {overlap}")
-    origin = client_origin(request.client_mode, x_client_mode)
-    principal = client_principal(tailscale_user_login, authorization)
+    peer_host = http_request.client.host if http_request.client else None
+    principal, has_science_token = resolve_caller_identity(peer_host, tailscale_user_login, authorization)
+    origin = server_origin(
+        request.client_mode,
+        x_client_mode,
+        principal=principal,
+        has_science_token=has_science_token,
+        peer_host=peer_host,
+    )
     try:
         store = get_state_store(settings)
     except ValueError as exc:  # TTL o backend de estado mal configurados
