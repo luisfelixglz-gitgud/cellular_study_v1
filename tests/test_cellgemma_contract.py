@@ -217,3 +217,62 @@ def test_decode_lfc_registra_los_duplicados_para_poder_revisar_la_regla(control)
     assert out.n_duplicates == 1
     assert out.duplicates == ("AAA",)
     assert out.duplicate_positions == (3,)
+
+
+# -------------------------------------------- cortador por densidad (sin torch)
+def _push(tracker, genes):
+    for g in genes:
+        tracker.push(f"+{g}")
+    return tracker
+
+
+def test_el_cortador_de_densidad_no_corta_una_lista_limpia():
+    """Lo medido: 8 repetidos en 649 genes (~1 %) es una lista legitima que cerro
+    con EOS. Cortarla seria repetir el error de la primera version del criterio."""
+    genes = [f"G{i}" for i in range(400)]
+    genes[150] = "G10"  # tres deslices aislados
+    genes[300] = "G20"
+    genes[380] = "G30"
+    tr = _push(cg.RepeatTracker(), genes)
+    assert cg.density_step_reached(tr, 100, 0.05, 100) is False
+
+
+def test_el_cortador_de_densidad_corta_cuando_hay_escalon():
+    """Se comprueba gen a gen, como en la generacion: el escalon se ve mientras la
+    parte sucia cabe en la ventana. Si solo se mirara al final, con la cola sucia
+    ya mas larga que la ventana el prefijo tambien saldria sucio y no habria
+    escalon que ver; de ahi que el cortador tenga que evaluarse en cada token."""
+    limpio = [f"G{i}" for i in range(300)]
+    sucio = [f"G{i // 4}" for i in range(200)]  # cada uno ya aparecio en `limpio`
+    tr = cg.RepeatTracker()
+    fired_at = None
+    for pos, gene in enumerate(limpio + sucio, start=1):
+        tr.push(f"+{gene}")
+        if fired_at is None and cg.density_step_reached(tr, 100, 0.05, 100):
+            fired_at = pos
+    assert fired_at is not None
+    # corta dentro de la parte sucia, no antes: el prefijo limpio se conserva
+    assert 300 < fired_at <= 400, fired_at
+
+
+def test_sin_escalon_no_corta_aunque_la_ventana_este_sucia():
+    """Una lista sucia de principio a fin no tiene escalon. Cortarla por densidad
+    daria un prefijo igual de sucio: de esa replica no se salva nada, y eso lo
+    decide el criterio posterior (degenerate_throughout), no el cortador."""
+    sucio = [f"G{i // 4}" for i in range(500)]
+    tr = _push(cg.RepeatTracker(), sucio)
+    assert cg.density_step_reached(tr, 100, 0.05, 100) is False
+
+
+def test_no_corta_antes_de_tener_prefijo_y_ventana():
+    """Sin `window + min_prefix` genes no hay dos tasas que comparar, y no se
+    inventa un 0.0 para el prefijo que haria pasar cualquier cosa por escalon."""
+    tr = _push(cg.RepeatTracker(), [f"G{i // 4}" for i in range(120)])
+    assert tr.prefix_repeat_fraction(100) is not None
+    assert cg.density_step_reached(tr, 100, 0.05, 100) is False
+
+
+def test_la_fraccion_del_prefijo_es_none_cuando_no_hay_prefijo():
+    tr = _push(cg.RepeatTracker(), [f"G{i}" for i in range(50)])
+    assert tr.prefix_repeat_fraction(50) is None
+    assert tr.prefix_repeat_fraction(100) is None

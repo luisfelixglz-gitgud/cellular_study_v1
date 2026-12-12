@@ -45,6 +45,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from biolab import degeneration as dg  # noqa: E402
 from biolab.degeneration import usable_prefix  # noqa: E402
 
 TOP_K_JACCARD = 100
@@ -195,6 +196,7 @@ def unusable_detail(rows: dict) -> dict[str, dict]:
     return {
         f"{p}/{s}": {
             "truncated": r["truncated"],
+            "stopped_by_density": r.get("stopped_by_density"),
             "degenerate_throughout": (r.get("stats") or {}).get("degenerate_throughout"),
             "n_genes_prefix": (r.get("stats") or {}).get("n_genes_prefix"),
         }
@@ -220,9 +222,22 @@ def cut_at_stop(tokens: Sequence[int], stops: set[int]) -> tuple[list[int], bool
 
 
 def generate(
-    smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch: int, stop_on_repeat: bool = False
+    smp,
+    prompt: str,
+    seeds: Sequence[int],
+    max_new_tokens: int,
+    batch: int,
+    stop_on_repeat: bool = False,
+    stop_on_density: bool = True,
 ) -> list[dict]:
     """Genera una replica por semilla con los parametros del contrato.
+
+    `stop_on_density` (por defecto SI) corta cuando empieza la cola degenerada,
+    con el mismo escalon que el criterio de `biolab.degeneration`: lo que se deja
+    de generar es justo lo que se iba a descartar. Medido el 2026-12-12: la mitad
+    de las replicas degeneran a T=0.7 y siguen hasta el tope de 8192 tokens, unos
+    14 minutos de GPU por replica tirados. Se apaga con `--no-stop-on-density`
+    para medir las listas enteras.
 
     `batch` > 1 agrupa varias replicas en una sola pasada: con la decodificacion
     limitada por el ancho de banda de los pesos, N secuencias cuestan casi lo
@@ -246,7 +261,12 @@ def generate(
     rows: list[dict] = []
     for group in batches(seeds, batch):
         torch.manual_seed(group[0])
-        stopper = cg.repeated_gene_stopper(tok, n_prompt) if stop_on_repeat else None
+        stoppers = []
+        if stop_on_repeat:
+            stoppers.append(cg.repeated_gene_stopper(tok, n_prompt))
+        density = cg.density_stopper(tok, dg.MIN_SEGMENT, dg.THRESHOLD, dg.MIN_SEGMENT) if stop_on_density else None
+        if density is not None:
+            stoppers.append(density)
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -259,7 +279,7 @@ def generate(
                 num_return_sequences=len(group),
                 pad_token_id=tok.pad_token_id,
                 eos_token_id=sorted(stops) if stops else None,
-                stopping_criteria=[stopper] if stopper is not None else None,
+                stopping_criteria=stoppers or None,
             )
         secs = time.perf_counter() - t0
         peak_gib = free_gib = None
@@ -282,6 +302,10 @@ def generate(
                     "n_new_tokens": n_new,
                     "stopped_at_eos": stopped_at_eos,
                     "truncated": not stopped_at_eos,
+                    # Sin esto, una replica cortada por densidad y otra cortada por
+                    # el tope de tokens se cuentan igual, y son dos cosas distintas:
+                    # la primera perdio solo la cola que se iba a descartar.
+                    "stopped_by_density": bool(density.hit[row_i]) if density is not None else False,
                     # Un gen repetido es salida fuera del contrato (lista de genes
                     # distintos, [paper Ec. M.8]): se corta ahi. No es una lista mas
                     # larga, y de no cortarla llenaria la cache KV hasta el tope.
@@ -450,6 +474,14 @@ def main(argv: list[str] | None = None) -> int:
         help="DIAGNOSTICO, no por defecto: cortar en el primer gen repetido. Medido el 2026-12-11, "
         "cortar ahi mutila listas legitimas (los repetidos son ~1 %% de deslices aislados, no un bucle)",
     )
+    ap.add_argument(
+        "--no-stop-on-density",
+        dest="stop_on_density",
+        action="store_false",
+        help="no cortar la cola degenerada mientras genera. Por defecto SI se corta: ahorra ~14 min de "
+        "GPU por replica degenerada y, al exigir el escalon del criterio de biolab/degeneration.py, lo "
+        "que se deja de generar es lo que se iba a descartar. Apagarlo sirve para medir listas enteras",
+    )
     ap.add_argument("--dry-run", action="store_true", help="plan y coste, sin cargar el modelo")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "reports" / "calibrate_precision.json")
     args = ap.parse_args(argv)
@@ -484,6 +516,7 @@ def main(argv: list[str] | None = None) -> int:
             "offload_bf16": args.offload,
             "batch": args.batch,
             "stop_on_repeat": args.stop_on_repeat,
+            "stop_on_density": args.stop_on_density,
         },
         "per_perturbation": {},
     }
@@ -530,7 +563,15 @@ def main(argv: list[str] | None = None) -> int:
         for target in targets:
             prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
             try:
-                rows = generate(smp, prompt, seeds, max_new, args.batch, stop_on_repeat=args.stop_on_repeat)
+                rows = generate(
+                    smp,
+                    prompt,
+                    seeds,
+                    max_new,
+                    args.batch,
+                    stop_on_repeat=args.stop_on_repeat,
+                    stop_on_density=args.stop_on_density,
+                )
             except Exception as exc:
                 print("".join(traceback.format_exception(exc)).rstrip())
                 print(f"\nFALLO generando {target}/{precision}: {type(exc).__name__}: {exc}")

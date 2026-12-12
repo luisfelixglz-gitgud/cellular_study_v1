@@ -379,6 +379,18 @@ class RepeatTracker:
         self.seen.add(name)
         return False
 
+    def prefix_repeat_fraction(self, last: int) -> float | None:
+        """Fraccion de repeticiones ANTES de los ultimos `last` genes.
+
+        Con `tail_repeat_fraction` forma el escalon: cola sucia y prefijo limpio.
+        None si no hay prefijo que medir, para no inventar un 0.0 que haria pasar
+        por escalon una lista sucia desde el primer gen.
+        """
+        head = self.n_genes - last
+        if head <= 0:
+            return None
+        return sum(1 for pos in self.repeat_positions if pos <= head) / head
+
     def tail_repeat_fraction(self, last: int = 50) -> float | None:
         """Fraccion de repeticiones entre los ultimos `last` genes nombrados.
 
@@ -396,6 +408,74 @@ def track_repeats(text: str) -> RepeatTracker:
     for piece in text.split():
         tracker.push(piece)
     return tracker
+
+
+def density_step_reached(tracker: RepeatTracker, window: int, threshold: float, min_prefix: int) -> bool:
+    """Decision del cortador de densidad, sin torch para poder probarla.
+
+    True cuando la ventana movil de los ultimos `window` genes esta sucia Y el
+    prefijo anterior esta limpio: el ESCALON del criterio de `biolab.degeneration`.
+    El umbral de la ventana es el DOBLE, porque `window` genes son una muestra
+    pequena y su tasa es mas ruidosa que la del sufijo completo; las colas
+    degeneradas medidas (0.109 a 0.74) lo superan de sobra.
+    """
+    if tracker.n_genes < window + min_prefix:
+        return False
+    tail = tracker.tail_repeat_fraction(window)
+    head = tracker.prefix_repeat_fraction(window)
+    if tail is None or head is None:
+        return False
+    return tail >= 2.0 * threshold and head < threshold
+
+
+def density_stopper(tokenizer, window: int, threshold: float, min_prefix: int):
+    """`StoppingCriteria` que corta cuando empieza la cola degenerada.
+
+    Por que hace falta: medido el 2026-12-12 en una L4, la mitad de las replicas
+    degeneran a T=0.7 (tambien en bf16 nativo) y siguen generando basura hasta el
+    tope de 8192 tokens. A 10 tok/s eso son ~14 minutos de GPU por replica que
+    luego `biolab.degeneration` descarta de todos modos.
+
+    Por que es seguro: corta exigiendo el mismo ESCALON que el criterio posterior
+    (ventana sucia con prefijo limpio), asi que lo que se deja de generar es justo
+    lo que se iba a tirar. Lo que NO se puede hacer es cortar por densidad sin
+    escalon: una lista legitima con deslices aislados (medido: 8 repetidos en 649
+    genes) puede juntar varios por azar en una ventana, y eso fue exactamente el
+    error de la primera version del criterio.
+
+    `threshold` se aplica al DOBLE en la ventana movil, porque una ventana de
+    `window` genes es una muestra pequena y su tasa es mas ruidosa que la del
+    sufijo completo. Las colas degeneradas medidas van de 0.109 a 0.74, asi que el
+    doble del 5 % las sigue cogiendo.
+
+    Una instancia por generacion: guarda estado.
+    """
+    import torch
+    from transformers import StoppingCriteria
+
+    class DensityStopping(StoppingCriteria):
+        def __init__(self) -> None:
+            self.trackers: list[RepeatTracker] = []
+            self.cache: dict[int, str] = {}
+            self.hit: list[bool] = []
+
+        def _text(self, token_id: int) -> str:
+            if token_id not in self.cache:
+                self.cache[token_id] = tokenizer.decode([token_id], skip_special_tokens=True)
+            return self.cache[token_id]
+
+        def __call__(self, input_ids, scores, **kwargs):
+            n = input_ids.shape[0]
+            while len(self.trackers) < n:
+                self.trackers.append(RepeatTracker())
+                self.hit.append(False)
+            for row in range(n):
+                if not self.hit[row]:
+                    self.trackers[row].push(self._text(int(input_ids[row, -1])))
+                    self.hit[row] = density_step_reached(self.trackers[row], window, threshold, min_prefix)
+            return torch.tensor(self.hit[:n], dtype=torch.bool, device=input_ids.device)
+
+    return DensityStopping()
 
 
 def repeated_gene_stopper(tokenizer, n_prompt_tokens: int):
