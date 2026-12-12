@@ -40,11 +40,13 @@
 # soporte: https://huggingface.co/docs/bitsandbytes/en/installation
 torch>=2.7
 transformers>=4.56
-# huggingface_hub: biolab/cellgemma.py lo importa DIRECTAMENTE (hf_hub_download
-# en load_hub_json y load_decoder), asi que se declara aqui. Hasta ahora llegaba
-# de rebote como dependencia de transformers: cualquier cambio suyo lo dejaria
-# fuera sin que ningun fichero del repositorio lo mencione.
-huggingface_hub>=0.34
 accelerate>=0.33
 bitsandbytes>=0.45.3
-safetensors>=0.4
+# huggingface_hub y safetensors NO estan aqui: los pide biolab/cellgemma.py para
+# bajar y cargar el decoder, que es un MLP y corre en CPU. Viven en el grupo
+# `hub` de pyproject.toml, que `uv sync` instala por defecto, para que
+# scripts/normalized_recovery.py funcione en una maquina sin GPU. `torch` si se
+# queda aqui: el decoder se construye con torch.nn, asi que un entorno sin GPU
+# que solo quiera decodificar necesita la rueda de CPU
+# (`uv pip install --python .venv/bin/python --index-url
+# https://download.pytorch.org/whl/cpu torch`).
