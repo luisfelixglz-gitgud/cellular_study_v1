@@ -47,6 +47,13 @@ class ContractUnsupported(ValueError):
     """La jugada no se puede expresar en el contrato oficial."""
 
 
+class DecoderContractViolation(ValueError):
+    """El decoder iba a recibir una lista que no cumple el contrato.
+
+    Es un seguro, no un camino esperado: si salta, alguien quito o invirtio la
+    deduplicacion, o cambio los rasgos sin cambiar los indices."""
+
+
 @dataclass(frozen=True)
 class ControlCell:
     """Celula control de `controls_sample.json` con su linea base del dataset."""
@@ -126,11 +133,14 @@ def dedupe_keep_first(up: Sequence[str], down: Sequence[str]) -> tuple[list[str]
     seen: set[str] = set()
     kept: dict[str, list[str]] = {"up": [], "down": []}
     dropped: list[str] = []
-    both: list[str] = []
+    positions: list[int] = []  # 1-based sobre la lista concatenada up + down
+    position = 0
     for key, genes in (("up", up), ("down", down)):
         for gene in genes:
+            position += 1
             if gene in seen:
                 dropped.append(gene)
+                positions.append(position)
                 continue
             seen.add(gene)
             kept[key].append(gene)
@@ -138,6 +148,7 @@ def dedupe_keep_first(up: Sequence[str], down: Sequence[str]) -> tuple[list[str]
     stats = {
         "n_dropped_duplicates": len(dropped),
         "dropped": dropped,
+        "dropped_positions": positions,
         # el mismo gen con los dos signos es una contradiccion, no un duplicado
         "both_signs": both,
         "n_both_signs": len(both),
@@ -145,19 +156,29 @@ def dedupe_keep_first(up: Sequence[str], down: Sequence[str]) -> tuple[list[str]
     return kept["up"], kept["down"], stats
 
 
-def decoder_features(up: Sequence[str], down: Sequence[str], gene_to_idx: Mapping[str, int]) -> tuple[list, list]:
+def decoder_features(up: Sequence[str], down: Sequence[str], gene_to_idx: Mapping[str, int]) -> tuple[list, list, dict]:
     """Rasgos del decoder: [direccion, rango, len(up), len(down)] + one-hot de la
     tarea, mas el indice de cada gen. Sin genes conocidos, listas vacias.
 
     Los rangos y los tamanos se calculan sobre la lista YA deduplicada, porque el
     contrato describe una lista de genes distintos."""
-    up, down, _stats = dedupe_keep_first(up, down)
+    up, down, stats = dedupe_keep_first(up, down)
     features, indices = [], []
     for is_up, genes in ((1.0, up), (0.0, down)):
         for rank, gene in enumerate(genes):
             features.append([is_up, float(rank), float(len(up)), float(len(down)), *MEAN_GLOBAL_TASK_ONE_HOT])
             indices.append(gene_to_idx[gene])
-    return features, indices
+    # Seguro, no camino esperado: si alguien quita o invierte la deduplicacion,
+    # el decoder recibiria el mismo gen dos veces y la segunda escritura taparia a
+    # la primera en silencio, que es justo lo que esta regla evita.
+    if len(set(indices)) != len(indices):
+        raise DecoderContractViolation(
+            f"{len(indices) - len(set(indices))} indices repetidos llegaron al decoder: "
+            "la deduplicacion por primera aparicion no se aplico"
+        )
+    if len(features) != len(indices):
+        raise DecoderContractViolation(f"{len(features)} filas de rasgos para {len(indices)} indices")
+    return features, indices, stats
 
 
 # ------------------------------------------------- etapa 2: ExpressionDecoder
@@ -198,8 +219,28 @@ def build_decoder(input_dim: int, hidden_dims: Sequence[int], max_exp_arg: float
     return ExpressionDecoder()
 
 
-def decode_lfc(response_text: str, control: ControlCell, decoder) -> tuple[np.ndarray, np.ndarray]:
-    """Lista `+GEN`/`-GEN` -> (expresion predicha, LFC predicho) por gen.
+@dataclass(frozen=True)
+class DecodedResidual:
+    """Salida del camino unico de decodificacion, con su trazabilidad.
+
+    Nada de indexar por posicion: los campos van con nombre para que anadir
+    trazabilidad no rompa a quien llama.
+    """
+
+    predicted: np.ndarray
+    lfc: np.ndarray
+    n_genes_used: int
+    n_duplicates: int
+    duplicates: tuple[str, ...]
+    duplicate_positions: tuple[int, ...]
+    both_signs: tuple[str, ...]
+
+
+def decode_lfc(response_text: str, control: ControlCell, decoder) -> DecodedResidual:
+    """Lista `+GEN`/`-GEN` -> expresion y LFC predichos por gen.
+
+    Camino UNICO de decodificacion: aqui se deduplica (primera aparicion) y de
+    aqui sale la trazabilidad. Nadie mas debe deduplicar por su cuenta.
 
     Los genes que el modelo no menciona quedan con residual 0: su prediccion es la
     linea base del dataset, que es exactamente lo que significa "residual".
@@ -209,7 +250,7 @@ def decode_lfc(response_text: str, control: ControlCell, decoder) -> tuple[np.nd
     gene_to_idx = {g: i for i, g in enumerate(control.genes)}
     up, down = parse_output_sentence(response_text, gene_to_idx)
     residual = np.zeros_like(control.baseline)
-    features, indices = decoder_features(up, down, gene_to_idx)
+    features, indices, stats = decoder_features(up, down, gene_to_idx)
     if features:
         with torch.no_grad():
             deltas = decoder(
@@ -218,7 +259,15 @@ def decode_lfc(response_text: str, control: ControlCell, decoder) -> tuple[np.nd
             )
         residual[indices] = deltas.cpu().numpy().flatten()
     predicted = control.baseline + residual
-    return predicted, predicted - control.ctrl_expr
+    return DecodedResidual(
+        predicted=predicted,
+        lfc=predicted - control.ctrl_expr,
+        n_genes_used=len(indices),
+        n_duplicates=stats["n_dropped_duplicates"],
+        duplicates=tuple(stats["dropped"]),
+        duplicate_positions=tuple(stats["dropped_positions"]),
+        both_signs=tuple(stats["both_signs"]),
+    )
 
 
 # ------------------------------------------------------- ficheros del repo HF

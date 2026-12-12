@@ -136,7 +136,13 @@ def parse_stats(text: str, gene_to_idx) -> dict:
     up, down = cg.parse_output_sentence(text, gene_to_idx)
     named = [t[1:].upper() for t in signed]
     tracker = cg.track_repeats(text)
+    # misma funcion que usa el decoder: no se reimplementa la regla aqui
+    _up, _down, dedup = cg.dedupe_keep_first(up, down)
     return {
+        "n_duplicates_in_dataset": dedup["n_dropped_duplicates"],
+        "duplicate_positions": dedup["dropped_positions"],
+        "duplicates": dedup["dropped"],
+        "n_both_signs": dedup["n_both_signs"],
         "first_repeat": tracker.repeated,
         # posicion del primer gen repetido: donde termina la lista sin repetir
         "first_repeat_at": tracker.repeat_positions[0] if tracker.repeat_positions else None,
@@ -268,9 +274,11 @@ def compare(runs: dict, control, decoder, genes_of_interest: list[str]) -> dict:
     parsed = {k: cg.parse_output_sentence(r["text"], gene_to_idx) for k, r in runs.items()}
     signed = {k: as_signed(*v) for k, v in parsed.items()}
     lfc = {}
+    decoded: dict = {}
     if decoder is not None:
         for k, r in runs.items():
-            lfc[k] = cg.decode_lfc(r["text"], control, decoder)[1]
+            decoded[k] = cg.decode_lfc(r["text"], control, decoder)
+            lfc[k] = decoded[k].lfc
 
     def pairs(kind: str):
         seeds = sorted({s for p, s in runs if p == "nf4"} | {s for p, s in runs if p == "bf16"})

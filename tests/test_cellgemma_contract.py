@@ -70,13 +70,15 @@ def test_parseo_conserva_rango_y_descarta_desconocidos():
 
 def test_rasgos_del_decoder_llevan_direccion_rango_y_longitudes():
     idx = {"A": 0, "B": 1, "C": 2}
-    feats, indices = cg.decoder_features(["A", "B"], ["C"], idx)
+    feats, indices, _stats = cg.decoder_features(["A", "B"], ["C"], idx)
     assert indices == [0, 1, 2]
     assert feats[0][:4] == [1.0, 0.0, 2.0, 1.0]  # up, rango 0, len(up)=2, len(down)=1
     assert feats[1][:4] == [1.0, 1.0, 2.0, 1.0]
     assert feats[2][:4] == [0.0, 0.0, 2.0, 1.0]  # down
     assert all(len(f) == 4 + 8 for f in feats)
-    assert cg.decoder_features([], [], idx) == ([], [])
+    feats, indices, stats = cg.decoder_features([], [], idx)
+    assert (feats, indices) == ([], [])
+    assert stats["n_dropped_duplicates"] == 0
 
 
 # ------------------------------------------------- eleccion de dataset
@@ -108,17 +110,20 @@ def test_decoder_reconstruye_lfc_y_no_baja_de_cero(control):
     dec = cg.build_decoder(12, [8])
     dec.eval()
     with torch.no_grad():  # pesos aleatorios: solo se comprueba la forma y el clamp
-        expr, lfc = cg.decode_lfc("+AAA -BBB", control, dec)
-    assert expr.shape == lfc.shape == control.ctrl_expr.shape
-    assert (expr >= 0).all()
-    np.testing.assert_allclose(lfc, expr - control.ctrl_expr, rtol=1e-5)
+        out = cg.decode_lfc("+AAA -BBB", control, dec)
+    assert out.predicted.shape == out.lfc.shape == control.ctrl_expr.shape
+    assert (out.predicted >= 0).all()
+    np.testing.assert_allclose(out.lfc, out.predicted - control.ctrl_expr, rtol=1e-5)
+    assert out.n_genes_used == 2
+    assert out.n_duplicates == 0
 
 
 def test_sin_genes_conocidos_el_residual_es_cero(control):
     pytest.importorskip("torch")
-    expr, lfc = cg.decode_lfc("+ZZZ -QQQ", control, decoder=None)
-    np.testing.assert_allclose(expr, control.baseline)  # prediccion = linea base
-    np.testing.assert_allclose(lfc, control.baseline - control.ctrl_expr)
+    out = cg.decode_lfc("+ZZZ -QQQ", control, decoder=None)
+    np.testing.assert_allclose(out.predicted, control.baseline)  # prediccion = linea base
+    np.testing.assert_allclose(out.lfc, control.baseline - control.ctrl_expr)
+    assert out.n_genes_used == 0
 
 
 def test_repeat_tracker_corta_en_el_primer_gen_repetido():
@@ -181,7 +186,34 @@ def test_dedupe_senala_el_gen_con_los_dos_signos_como_contradiccion():
 
 def test_decoder_features_rankea_sobre_la_lista_deduplicada():
     """Con duplicados, el rango y len(up) sin deduplicar falsean los rasgos."""
-    features, indices = cg.decoder_features(["A", "B", "A"], [], {"A": 0, "B": 1})
+    features, indices, _stats = cg.decoder_features(["A", "B", "A"], [], {"A": 0, "B": 1})
     assert indices == [0, 1]  # un indice por gen, sin repetir
     assert [f[1] for f in features] == [0.0, 1.0]  # rangos consecutivos
     assert {f[2] for f in features} == {2.0}  # len(up) cuenta 2, no 3
+
+
+def test_el_decoder_nunca_recibe_el_mismo_gen_dos_veces(monkeypatch):
+    """Regresion blindada: si alguien quita o invierte la deduplicacion, esto falla.
+
+    Sin el seguro, el residual del gen repetido se escribiria dos veces y la
+    segunda taparia a la primera en silencio.
+    """
+    monkeypatch.setattr(cg, "dedupe_keep_first", lambda up, down: (list(up), list(down), {}))
+    with pytest.raises(cg.DecoderContractViolation, match="indices repetidos"):
+        cg.decoder_features(["A", "B", "A"], [], {"A": 0, "B": 1})
+
+
+def test_la_deduplicacion_conserva_la_primera_y_no_la_ultima():
+    """Si alguien la invirtiera a 'ultima aparicion', el rango dejaria de ser el
+    de la primera mencion, que es la mejor rankeada."""
+    up, _down, stats = cg.dedupe_keep_first(["ALTO", "MEDIO", "ALTO"], [])
+    assert up == ["ALTO", "MEDIO"]
+    assert stats["dropped_positions"] == [3]  # la que se cae es la tercera, no la primera
+
+
+def test_decode_lfc_registra_los_duplicados_para_poder_revisar_la_regla(control):
+    pytest.importorskip("torch")
+    out = cg.decode_lfc("+AAA -BBB +AAA", control, decoder=None)
+    assert out.n_duplicates == 1
+    assert out.duplicates == ("AAA",)
+    assert out.duplicate_positions == (3,)

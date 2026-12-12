@@ -82,6 +82,15 @@ Verificado en la model card oficial (leida 2026-12-10):
       log1p. `shared_data/basal_profiles.json` (29 genes) no cumple nada de eso:
       los controles tienen que venir de `controls_sample.json`.
 
+## Deduplicacion de la lista: falsar la regla (paso 3)
+
+- [ ] **ALTA** Comparar primera frente a ultima aparicion contra el conjunto de validacion de K562.
+      La regla vigente (primera) es `[hipotesis]`: coherente con que la posicion sea el rango
+      `[paper Ec. M.8]`, sin verificar contra datos. Medido: ~1 % de los genes de una replica, asi
+      que la diferencia esperada es pequena y el informe debe decirlo.
+- [ ] **ALTA** Al conectar `cellgemma.py` al Parquet, anadir `n_duplicates` y
+      `duplicate_positions` a la fila y subir `DATASET_VERSION` en ese PR.
+
 ## Exactitud frente a verdad observada — hoy no se mide
 
 La puerta actual (`snr_median` entre replicas) mide **consistencia interna** del muestreo, no acierto
