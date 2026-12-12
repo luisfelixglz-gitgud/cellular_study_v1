@@ -526,3 +526,15 @@ def test_el_dockerfile_no_fija_rutas_del_anfitrion():
     assert "C:/" not in txt and "C:\\" not in txt
     assert "BIOLAB_DATA_DIR=/app/shared_data" in txt
     assert "USER biolab" in txt  # no corre como root
+
+
+def test_huggingface_hub_esta_declarado_porque_cellgemma_lo_importa():
+    """`biolab/cellgemma.py` importa huggingface_hub directamente. Hasta el
+    2026-12-12 solo llegaba de rebote como dependencia de transformers, y nada
+    en el repositorio lo mencionaba: un cambio suyo lo dejaria fuera sin aviso.
+    """
+    src = (REPO_ROOT / "biolab" / "cellgemma.py").read_text(encoding="utf-8")
+    assert "from huggingface_hub import" in src
+    reqs = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
+    declared = [ln.strip() for ln in reqs.splitlines() if ln.strip() and not ln.startswith("#")]
+    assert any(ln.startswith("huggingface_hub") or ln.startswith("huggingface-hub") for ln in declared)
