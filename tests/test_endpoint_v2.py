@@ -121,7 +121,7 @@ def test_la_ruta_v2_marca_la_fila_del_modo_smoke(client, smoke_env):
     assert body["n_replicates"] == 6
     assert body["rows_written"] == 1
     assert body["rejected"] == {"synthetic_smoke_test": 1}
-    assert body["schema_columns"] == 96
+    assert body["schema_columns"] == 97
 
 
 def test_el_parquet_en_disco_lleva_el_veredicto(client, smoke_env):
@@ -129,7 +129,7 @@ def test_el_parquet_en_disco_lleva_el_veredicto(client, smoke_env):
     assert client.post("/commit_solution_v2", json=_payload()).status_code == 200
     t = pq.ParquetDataset(str(smoke_env)).read()
     assert t.num_rows == 1
-    assert t.num_columns == 96
+    assert t.num_columns == 97
     assert t.column("is_clean").to_pylist() == [False]
     assert t.column("reject_reason").to_pylist() == ["synthetic_smoke_test"]
     assert t.column("snr_provenance").to_pylist() == ["synthetic_smoke"]

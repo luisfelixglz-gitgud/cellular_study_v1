@@ -423,8 +423,13 @@ def residuals_from_legacy(
                     out[g] *= res.cytokine_gain
         return out
 
-    # --- residual por replica: la dispersion de ESTO es el SNR
+    # --- residual por replica: la dispersion de ESTO es el SNR en un combo.
+    # En una perturbacion SIMPLE el residual es cero por construccion (no hay
+    # combo que restar), asi que la dispersion que importa es la del PROPIO
+    # delta: se guardan las dos matrices y mas abajo se elige. Ver R12 en
+    # RISK_ASSESSMENT_AND_MITIGATION.md.
     resid_matrix = np.empty((m, len(genes)), dtype=float)
+    delta_matrix = np.empty((m, len(genes)), dtype=float)
     add_mean = np.zeros(len(genes))
     combo_mean_vec = np.zeros(len(genes))
     gain = 1.0 if with_physiology else photo_stress_gain(readouts)
@@ -439,16 +444,27 @@ def residuals_from_legacy(
         else:
             combo_k = add_k
         resid_matrix[k] = combo_k - add_k
+        delta_matrix[k] = combo_k
         add_mean += add_k / m
         combo_mean_vec += combo_k / m
 
     r = resid_matrix.mean(axis=0)
-    z = np.zeros_like(r) if combo_set is None else robust_z(r)
+    # R12: en perturbacion simple `combo_k = add_k`, asi que resid_matrix es
+    # identicamente cero en TODAS las replicas. z=0 es exacto, no una
+    # degeneracion, pero el SNR del residual seria 0/0 -> 0 para todos los genes,
+    # y la fila se rechazaria siempre por "snr_bajo". La cantidad con dispersion
+    # real en ese caso es el delta.
+    if combo_set is None:
+        z = np.zeros_like(r)
+        snr_matrix = delta_matrix
+    else:
+        z = robust_z(r)
+        snr_matrix = resid_matrix
     if smp.snr_provenance == "approximated":
         # camino historico: el motor es determinista, no hay dispersion real
         snr = np.minimum(np.abs(z) * 0.8 + 1.0, 20.0)
     else:
-        snr = replicate_snr(resid_matrix)
+        snr = replicate_snr(snr_matrix)
 
     rows = [
         GeneResidual(
@@ -630,6 +646,7 @@ def resolve_turn_v2_with_state(
             admits_clean=smp.admits_clean,
             n_replicates=max(2, action.n_samples) if smp.admits_clean else action.n_samples,
             snr_median=float(np.median([g.snr for g in residuals])) if residuals else 0.0,
+            snr_basis="residual_combo" if len(parts) > 1 else "delta_simple",
         ),
         provenance=Provenance(
             cell_model=f"{smp.backend}@local",
