@@ -11,7 +11,12 @@ ninguna verdad experimental:
    genes. Si se amontona cerca del minimo del criterio (`MIN_SEGMENT`), el
    umbral esta cortando prefijos legitimos y hay que revisarlo; si se reparte,
    esta midiendo degeneracion de verdad.
-3. **Cobertura por gen (R8).** Un gen nombrado en m de M replicas arrastra la
+3. **Amputacion.** Dentro de cada diana se compara la longitud de las replicas
+   que cerraron solas (`eos`) con la de los prefijos que corto el cortador
+   (`density`). Si el cortador amputa, sus prefijos saldran sistematicamente mas
+   cortos que las listas que el modelo cerro por su cuenta. Si salen parecidos o
+   mas largos, esta cortando donde la lista ya se habia acabado.
+4. **Cobertura por gen (R8).** Un gen nombrado en m de M replicas arrastra la
    linea base en las M-m restantes, asi que su varianza mide cobertura y no
    biologia. Se informa, por diana, de cuantos genes aparecen en TODAS las
    replicas y cuantos en una sola.
@@ -106,6 +111,9 @@ class TargetSummary:
     complete: bool
     stop_reasons: dict
     prefix_genes: dict
+    # Mismo dato separado por motivo de parada: es la prueba de si el cortador
+    # amputa listas legitimas o corta donde ya no habia lista.
+    prefix_by_stop_reason: dict
     degeneration_start: dict
     coverage: dict
 
@@ -124,6 +132,12 @@ def summarize_target(data: dict) -> TargetSummary:
         complete=bool(data.get("complete")),
         stop_reasons=dict(Counter(infer_stop_reason(r) for r in rows)),
         prefix_genes=quartiles([r["stats"]["n_genes_prefix"] for r in usable_rows if r.get("stats")]),
+        prefix_by_stop_reason={
+            reason: quartiles(
+                [r["stats"]["n_genes_prefix"] for r in usable_rows if r.get("stats") and infer_stop_reason(r) == reason]
+            )
+            for reason in sorted({infer_stop_reason(r) for r in usable_rows})
+        },
         degeneration_start=quartiles(starts),
         coverage=gene_coverage([r.get("text", "") for r in usable_rows]),
     )
@@ -185,6 +199,27 @@ def main(argv: list[str] | None = None) -> int:
             f"{d['median'] if d['median'] is not None else '-':>8}      "
             f"{c['n_genes_union']:>8}  {c['in_all']:>8}  {c['in_one']:>6}"
         )
+    # Amputacion: dentro de cada diana, mediana del prefijo segun quien corto.
+    pairs = [
+        (s.target, s.prefix_by_stop_reason["eos"]["median"], s.prefix_by_stop_reason["density"]["median"])
+        for s in summaries
+        if s.prefix_by_stop_reason.get("eos", {}).get("median") is not None
+        and s.prefix_by_stop_reason.get("density", {}).get("median") is not None
+    ]
+    print("\n¿Amputa el cortador? Mediana del prefijo por quien corto, dentro de cada diana:")
+    if not pairs:
+        print("  Sin dianas que tengan los dos motivos: no se puede comparar.")
+    else:
+        shorter = [t for t, eos, den in pairs if den < eos]
+        ratios = [den / eos for _t, eos, den in pairs if eos]
+        print(
+            f"  dianas comparables: {len(pairs)}   con el prefijo cortado MAS CORTO que el cerrado solo: {len(shorter)}"
+        )
+        print(f"  razon densidad/eos: {quartiles(ratios)}")
+        print("  Una razon por debajo de 1 de forma sistematica es amputacion; alrededor de 1 o por")
+        print("  encima significa que el cortador corta donde la lista ya se habia acabado.")
+        for t, eos, den in pairs:
+            print(f"    {t:<12} eos {eos:>7.1f}   densidad {den:>7.1f}   razon {den / eos:.2f}" if eos else f"    {t}")
     if a.json is not None:
         a.json.parent.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -194,6 +229,12 @@ def main(argv: list[str] | None = None) -> int:
             "threshold": dg.THRESHOLD,
             "degeneration_start_of_medians": quartiles(all_starts),
             "prefix_genes_of_medians": quartiles(all_prefix),
+            "amputation": {
+                "n_comparable": len(pairs),
+                "n_density_shorter": sum(1 for _t, eos, den in pairs if den < eos),
+                "ratio_density_over_eos": quartiles([den / eos for _t, eos, den in pairs if eos]),
+                "by_target": {t: {"eos": eos, "density": den} for t, eos, den in pairs},
+            },
             "incomplete": incomplete,
             "unreadable": broken,
             "by_target": [asdict(s) for s in summaries],
