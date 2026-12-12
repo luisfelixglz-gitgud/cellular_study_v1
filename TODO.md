@@ -419,3 +419,20 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
   (12.142 + log1p). Hay que resolver esa escala antes, o declarar que el R² no es comparable al .948.
 - PENDIENTE: techo split-half propio. Necesita celulas (bucket requester-pays). Mientras, el techo es
   prestado y el informe de salida lo dice.
+
+## Elegir la verdad para el Normalized Recovery (CRITICA, bloquea el Go/No-Go)
+
+Medido el 2026-12-12 (ver RISK §4q): solo 3 de las 20 dianas del piloto están en
+`de/K562.parquet` de `PIE_replogle_nadig_essential`, y el mean-shift saca ~0 donde el informe
+publica 0.337. Dos cosas que decidir, las dos del propietario:
+
+1. **Qué verdad.** La casilla "Unseen Gene: K562" del informe se mide sobre los cribados
+   genome-scale de Nadig & Replogle [paper M.2.1], no sobre la librería esencial. Falta una
+   tabla de DE de K562 a escala genómica, o rederivar el conjunto retenido desde la verdad
+   disponible, aceptando que el modelo pueda haber entrenado con esas perturbaciones.
+2. **Qué escala.** Está implementada la conversión del log2FC a la diferencia de log1p del
+   informe (`recovery.truth_delta`), con sus dos límites declarados. La alternativa, si la
+   conversión no basta, son métricas de rango.
+
+Pendiente aparte: DEG R² k=20 necesita los perfiles absolutos de la verdad en la
+normalización del informe (12.142 + log1p), que la tabla de DE no trae.

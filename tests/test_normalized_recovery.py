@@ -127,3 +127,45 @@ def test_las_dianas_del_lote_salen_del_campo_target_no_del_nombre(tmp_path):
     (tmp_path / "roto.json").write_text("{no es json", encoding="utf-8")
     (tmp_path / "SINCAMPO.json").write_text(json.dumps({"replicates": []}), encoding="utf-8")
     assert sorted(nr.run_targets(sorted(tmp_path.glob("*.json")))) == ["MYC", "SINCAMPO"]
+
+
+def test_la_verdad_se_lleva_a_la_escala_del_informe_cuando_hay_control():
+    """Medido el 2026-12-12: correlacionar nuestro delta (diferencia de log1p)
+    contra el log2FC crudo dio ~0 incluso para el mean-shift, que el informe
+    publica en 0.337. Con el control se convierte y las dos escalas se guardan."""
+    ctrl = {"A": np.log1p(100.0), "B": np.log1p(10.0), "C": np.log1p(1.0)}
+    truth = _truth({"A": 1.0, "B": 1.0, "C": 1.0})
+    convertida = nr.rec.truth_delta(np.array([1.0, 1.0, 1.0]), np.array(list(ctrl.values())))
+    pred = dict(zip("ABC", (float(x) for x in convertida), strict=True))
+    row = nr.score_target(pred, truth, dict.fromkeys("ABC", 0.0), ctrl=ctrl)
+    assert row["truth_scale"] == "delta_log1p_control_propio"
+    # La prediccion ES la verdad convertida: correlacion perfecta en la escala
+    # del informe, y sin embargo nada que ver con el log2FC crudo, que es
+    # constante y no tiene varianza.
+    assert row["pearson_delta"]["model"] == pytest.approx(1.0)
+    assert row["pearson_delta_log2fc_crudo"]["model"] is None
+
+
+def test_sin_control_se_correlaciona_contra_el_log2fc_crudo_y_queda_marcado():
+    row = nr.score_target({"A": 1.0, "B": 2.0, "C": 3.0}, _truth({"A": 1.0, "B": 2.0, "C": 3.0}), {})
+    assert row["truth_scale"] == "log2fc_crudo"
+
+
+def test_el_minimo_de_dianas_para_una_mediana_esta_declarado():
+    """Con tres dianas la mediana y el IQR son ruido: el script tiene que decirlo
+    en vez de publicar un numero que parece un resultado."""
+    assert nr.MIN_TARGETS_FOR_MEDIAN >= 10
+
+
+def test_con_las_medias_de_la_verdad_no_se_usa_nuestro_control():
+    """`de/K562.parquet` trae target_mean y ref_mean: el delta sale con el control
+    de SU experimento, que es mejor que convertir el log2FC con una celula nuestra."""
+    truth = {
+        "A": {"lfc": 1.0, "p_adj": 0.001, "target_mean": 200.0, "ref_mean": 100.0},
+        "B": {"lfc": 0.0, "p_adj": 0.9, "target_mean": 10.0, "ref_mean": 10.0},
+        "C": {"lfc": -1.0, "p_adj": 0.001, "target_mean": 5.0, "ref_mean": 10.0},
+    }
+    ctrl = dict.fromkeys("ABC", 99.0)  # deliberadamente absurdo: no debe usarse
+    row = nr.score_target({"A": 1.0, "B": 0.0, "C": -1.0}, truth, dict.fromkeys("ABC", 0.0), ctrl=ctrl)
+    assert row["truth_scale"] == "delta_log1p_medias_de_la_verdad"
+    assert row["pearson_delta"]["model"] == pytest.approx(0.9, abs=0.1)

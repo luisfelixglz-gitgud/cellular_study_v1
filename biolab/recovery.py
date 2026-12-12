@@ -119,3 +119,69 @@ def mean_shift_delta(mean_delta: np.ndarray, ctrl: np.ndarray) -> np.ndarray:
     """
     base = np.maximum(0.0, np.asarray(ctrl, dtype=float) + np.asarray(mean_delta, dtype=float))
     return base - np.asarray(ctrl, dtype=float)
+
+
+def truth_delta(log2fc: np.ndarray, ctrl_expr: np.ndarray) -> np.ndarray:
+    """log2FC observado -> delta en la escala del informe, con el control propio.
+
+    El informe define el delta como una DIFERENCIA de expresiones log1p sobre
+    pseudobulk normalizado [paper Ec. M.3 y M.2.2]: `delta = y_real - x_ctrl`. La
+    verdad de Arc viene como `log2_fold_change`, que es un COCIENTE. Las dos
+    cantidades no se diferencian en un factor constante, asi que correlacionarlas
+    directamente no mide fidelidad biologica: la diferencia de log1p la dominan
+    los genes muy expresados y el cociente la dominan los poco expresados.
+
+    La conversion no necesita datos nuevos, porque ya tenemos el control del
+    contrato en la misma escala:
+
+        y_real = log1p(expm1(x_ctrl) * 2**log2FC)
+        delta  = y_real - x_ctrl
+
+    Limite declarado: donde el control vale 0 el cociente no puede levantar la
+    expresion, asi que el delta convertido es 0 por construccion. Un gen inducido
+    desde cero queda invisible para esta metrica. Y nuestro `x_ctrl` es UNA celula
+    control del contrato, no la media de pseudobulks emparejados por OT que usa el
+    informe: la conversion hereda ese sesgo.
+    """
+    ctrl = np.asarray(ctrl_expr, dtype=float)
+    counts = np.expm1(ctrl)
+    return np.log1p(counts * np.power(2.0, np.asarray(log2fc, dtype=float))) - ctrl
+
+
+# Profundidad a la que el informe normaliza el pseudobulk antes del log1p
+# [paper M.2.2, Tabla M.4: 12.142 para Nadig & Replogle].
+REPORT_DEPTH = 12142.0
+
+
+def infer_mean_scale(total: float) -> tuple[float, str]:
+    """Factor para llevar las medias de la verdad a la profundidad del informe.
+
+    La verdad de Arc trae `target_mean` y `ref_mean`, las medias absolutas del
+    grupo perturbado y del control, pero no dice en que unidades. La suma sobre
+    todos los genes de una diana lo delata, porque es la profundidad de la
+    libreria: ~1e6 si son CPM, ~12.142 si ya vienen en la del informe, ~1 si son
+    fracciones. Se infiere del dato en vez de fijarlo a mano, y se registra la
+    etiqueta en el informe de salida para que la suposicion quede a la vista.
+
+    Devuelve (factor, etiqueta). Con una suma que no se parece a ninguna de las
+    tres, el factor es 1.0 y la etiqueta lo dice: no se inventa una conversion.
+    """
+    if total <= 0 or not np.isfinite(total):
+        return 1.0, "desconocida"
+    for esperado, etiqueta in ((1e6, "cpm"), (REPORT_DEPTH, "profundidad_informe"), (1.0, "fraccion")):
+        if 0.5 <= total / esperado <= 2.0:
+            return REPORT_DEPTH / esperado, etiqueta
+    return 1.0, f"desconocida_suma_{total:.3g}"
+
+
+def delta_from_means(target_mean: np.ndarray, ref_mean: np.ndarray, scale: float) -> np.ndarray:
+    """Delta de la verdad en la escala del informe, con SU propio control.
+
+    `delta = log1p(y_pert) - log1p(y_ctrl)` [paper Ec. M.3], que es exactamente lo
+    que mide nuestra prediccion. Mejor que convertir el log2FC con nuestra celula
+    control: aqui el control es el de su experimento, la media de las celulas
+    `non-targeting` de la linea, y un gen inducido desde cero no queda invisible.
+    """
+    t = np.asarray(target_mean, dtype=float) * float(scale)
+    r = np.asarray(ref_mean, dtype=float) * float(scale)
+    return np.log1p(t) - np.log1p(r)
