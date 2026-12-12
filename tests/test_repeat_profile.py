@@ -9,6 +9,15 @@ import pytest
 
 from biolab.config import REPO_ROOT
 
+# El criterio vive en biolab/degeneration.py: el script ya no lo reimplementa.
+from biolab.degeneration import (
+    degenerate_throughout,
+    degeneration_start,
+    density_profile,
+    duplicate_flags,
+    gene_sequence,
+)
+
 _spec = importlib.util.spec_from_file_location(
     "analyze_repeat_profile", REPO_ROOT / "scripts" / "analyze_repeat_profile.py"
 )
@@ -17,21 +26,21 @@ _spec.loader.exec_module(arp)
 
 
 def test_gene_sequence_mantiene_el_orden_y_los_repetidos():
-    assert arp.gene_sequence("+A -B +A ruido -C") == ["A", "B", "A", "C"]
+    assert gene_sequence("+A -B +A ruido -C") == ["A", "B", "A", "C"]
 
 
 def test_duplicate_flags_marca_solo_las_apariciones_posteriores():
-    assert arp.duplicate_flags(["A", "B", "A", "A"]) == [0, 0, 1, 1]
+    assert duplicate_flags(["A", "B", "A", "A"]) == [0, 0, 1, 1]
 
 
 def test_density_profile_usa_ventanas_consecutivas_no_solapadas():
     flags = [0] * 10 + [1] * 10
-    assert arp.density_profile(flags, window=10) == [0.0, 1.0]
+    assert density_profile(flags, window=10) == [0.0, 1.0]
 
 
 def test_degeneration_start_localiza_el_escalon():
     flags = [0] * 20 + [1] * 10  # limpia y luego degenerada
-    assert arp.degeneration_start(flags, window=10, threshold=0.5, min_segment=10) == 21
+    assert degeneration_start(flags, window=10, threshold=0.5, min_segment=10) == 21
 
 
 def test_sin_cola_degenerada_no_se_recorta_nada():
@@ -109,8 +118,8 @@ def test_extremo_a_extremo_sobre_un_informe_minimo(tmp_path, capsys):
 
 def test_el_umbral_es_un_parametro_no_un_numero_a_dedo():
     flags = [0] * 200 + [1] * 20 + [0] * 180  # cola de 200 genes al 10 %
-    assert arp.degeneration_start(flags, window=50, threshold=0.05) == 201
-    assert arp.degeneration_start(flags, window=50, threshold=0.20) is None
+    assert degeneration_start(flags, window=50, threshold=0.05) == 201
+    assert degeneration_start(flags, window=50, threshold=0.20) is None
 
 
 def test_una_lista_degenerada_de_principio_a_fin_no_se_corta_en_el_gen_1():
@@ -121,7 +130,7 @@ def test_una_lista_degenerada_de_principio_a_fin_no_se_corta_en_el_gen_1():
     prefijo limpio ademas de cola sucia.
     """
     flags = [1 if i % 5 == 0 else 0 for i in range(600)]  # 20 % homogeneo
-    assert arp.degeneration_start(flags, window=50) is None
+    assert degeneration_start(flags, window=50) is None
 
 
 def test_una_replica_limpia_con_repetidos_agrupados_por_azar_se_conserva():
@@ -135,8 +144,8 @@ def test_una_replica_limpia_con_repetidos_agrupados_por_azar_se_conserva():
     for i in (120, 240, 350, 360, 370, 380, 500, 600):
         flags[i] = 1
     assert sum(flags) == 8
-    assert max(arp.density_profile(flags, window=50)) >= 0.08  # el criterio viejo cortaba aqui
-    assert arp.degeneration_start(flags, window=50) is None
+    assert max(density_profile(flags, window=50)) >= 0.08  # el criterio viejo cortaba aqui
+    assert degeneration_start(flags, window=50) is None
 
 
 def test_degeneracion_progresiva_corta_donde_empieza_y_no_antes():
@@ -144,15 +153,15 @@ def test_degeneracion_progresiva_corta_donde_empieza_y_no_antes():
     flags = [0] * 700 + [1 if i % 4 == 0 else 0 for i in range(1348)]
     for i in range(0, 700, 64):
         flags[i] = 1
-    start = arp.degeneration_start(flags, window=50)
+    start = degeneration_start(flags, window=50)
     assert start is not None
     assert 650 <= start <= 750
 
 
 def test_lista_mas_corta_que_la_ventana_no_da_perfil():
-    assert arp.density_profile([0, 1], window=50) == []
+    assert density_profile([0, 1], window=50) == []
     with pytest.raises(TypeError):
-        arp.density_profile([0, 1], window=None)
+        density_profile([0, 1], window=None)
 
 
 def test_una_lista_sucia_desde_el_primer_gen_no_pasa_como_buena():
@@ -162,13 +171,13 @@ def test_una_lista_sucia_desde_el_primer_gen_no_pasa_como_buena():
     2026-12-12: con T=0.7 degenera la mitad de las replicas, asi que el caso es
     real y no teorico."""
     sucia = [1 if i % 5 == 0 else 0 for i in range(600)]  # 20 % homogeneo
-    assert arp.degeneration_start(sucia, window=50) is None
-    assert arp.degenerate_throughout(sucia) is True
+    assert degeneration_start(sucia, window=50) is None
+    assert degenerate_throughout(sucia) is True
     out = arp.analyze_replica(" ".join(["+G0"] * 3 + [f"+G{i}" for i in range(600)]), window=50)
     assert "degenerate_throughout" in out and "usable" in out
 
     limpia = [0] * 600
-    assert arp.degenerate_throughout(limpia) is False
+    assert degenerate_throughout(limpia) is False
     salida = arp.analyze_replica(" ".join(f"+G{i}" for i in range(600)), window=50)
     assert salida["degenerate_throughout"] is False
     assert salida["usable"] is True
@@ -176,4 +185,4 @@ def test_una_lista_sucia_desde_el_primer_gen_no_pasa_como_buena():
 
 
 def test_una_lista_corta_no_se_declara_degenerada_por_ruido():
-    assert arp.degenerate_throughout([1, 1, 1], threshold=0.05) is False
+    assert degenerate_throughout([1, 1, 1], threshold=0.05) is False

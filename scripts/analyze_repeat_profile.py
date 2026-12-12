@@ -49,103 +49,20 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import numpy as np
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-WINDOW = 50
-# Tasa de repetidos en la COLA que marca degeneracion. Provisional, sin fuente: cae
-# en el hueco entre lo medido el 2026-12-11 (colas limpias 0.000-0.020, colas
-# degeneradas 0.109-0.260). Se reporta en el informe y se puede cambiar.
-THRESHOLD = 0.05
-# Genes minimos a cada lado del corte. Sin este minimo, los ultimos genes de
-# cualquier lista disparan el umbral por ruido de muestra pequena.
-MIN_SEGMENT = 100
-
-
-def gene_sequence(text: str) -> list[str]:
-    """Genes nombrados en orden, con su signo quitado. Mantiene los repetidos."""
-    out = []
-    for piece in text.split():
-        if piece[:1] not in "+-":
-            continue
-        name = piece[1:].strip().upper()
-        if name:
-            out.append(name)
-    return out
-
-
-def duplicate_flags(genes: list[str]) -> list[int]:
-    """1 si el gen ya habia aparecido antes en la lista, 0 si es nuevo."""
-    seen: set[str] = set()
-    flags = []
-    for gene in genes:
-        flags.append(1 if gene in seen else 0)
-        seen.add(gene)
-    return flags
-
-
-def density_profile(flags: list[int], window: int = WINDOW) -> list[float]:
-    """Densidad de repetidos en ventanas consecutivas (no solapadas) de `window`.
-
-    Ventanas consecutivas y no solapadas: una media movil suavizaria justo el
-    escalon que se quiere localizar.
-    """
-    return [float(np.mean(flags[i : i + window])) for i in range(0, len(flags) - window + 1, window)]
-
-
-def degeneration_start(
-    flags: list[int],
-    window: int = WINDOW,
-    threshold: float = THRESHOLD,
-    min_segment: int = MIN_SEGMENT,
-) -> int | None:
-    """Posicion (1-based) del primer gen de la cola degenerada, o None si no hay.
-
-    Punto de cambio sobre la tasa de repetidos: de los cortes candidatos (multiplos
-    de `window`, con al menos `min_segment` genes a cada lado) se eligen los que
-    tienen la cola en `threshold` o por encima Y el prefijo por debajo, y de esos el
-    que maximiza la diferencia entre ambas tasas. Ese maximo es el escalon.
-
-    Pedir el escalon, y no solo una cola sucia, es lo que evita el fallo de la
-    version anterior: si se devolviera el primer corte con la cola por encima del
-    umbral, una lista degenerada de principio a fin (tasa global 0.177 en nf4/2) se
-    cortaria en el gen 1 y se perderia entera.
-    """
-    n = len(flags)
-    if n < 2 * min_segment:
-        return None
-    cum = np.cumsum([0, *flags])
-    best: int | None = None
-    best_gap = 0.0
-    for k in range(window, n - min_segment + 1, window):
-        if k < min_segment:
-            continue
-        prefix_rate = float(cum[k]) / k
-        tail_rate = float(cum[n] - cum[k]) / (n - k)
-        if tail_rate < threshold or prefix_rate >= threshold:
-            continue
-        gap = tail_rate - prefix_rate
-        if gap > best_gap:
-            best_gap = gap
-            best = k + 1
-    return best
-
-
-def degenerate_throughout(flags: list[int], threshold: float = THRESHOLD, min_segment: int = MIN_SEGMENT) -> bool:
-    """La replica esta degenerada de principio a fin y no hay prefijo que salvar.
-
-    `degeneration_start` devuelve None en dos situaciones opuestas que hay que
-    separar: una lista limpia (ninguna cola pasa el umbral) y una lista sucia
-    desde el primer gen (no hay escalon porque no hay parte limpia). Devolver la
-    lista entera en el segundo caso la colaria como buena, que es justo el agujero
-    que deja exigir el escalon. Medido el 2026-12-12 en la L4: con T=0.7 la mitad
-    de las replicas degeneran, asi que el caso no es teorico.
-    """
-    if len(flags) < min_segment:
-        return False
-    return (sum(flags) / len(flags)) >= threshold
+# El criterio NO se reimplementa aqui: vive en biolab/degeneration.py porque lo
+# comparten este analizador y la generacion (ver su docstring).
+from biolab.degeneration import (  # noqa: E402
+    MIN_SEGMENT,
+    THRESHOLD,
+    WINDOW,
+    density_profile,
+    duplicate_flags,
+    gene_sequence,
+    usable_prefix,
+)
 
 
 def analyze_replica(
@@ -154,17 +71,17 @@ def analyze_replica(
     threshold: float = THRESHOLD,
     min_segment: int = MIN_SEGMENT,
 ) -> dict:
+    up = usable_prefix(text, window, threshold, min_segment)
     genes = gene_sequence(text)
     flags = duplicate_flags(genes)
-    start = degeneration_start(flags, window, threshold, min_segment)
-    throughout = start is None and degenerate_throughout(flags, threshold, min_segment)
-    prefix = [] if throughout else (genes[: start - 1] if start else genes)
+    start = up.degeneration_start
+    prefix = list(up.genes)
     return {
-        "degenerate_throughout": throughout,
-        "usable": bool(prefix),
-        "n_genes": len(genes),
-        "n_duplicates": sum(flags),
-        "duplicate_rate": (sum(flags) / len(genes)) if genes else None,
+        "degenerate_throughout": up.degenerate_throughout,
+        "usable": up.usable,
+        "n_genes": up.n_genes_total,
+        "n_duplicates": up.n_duplicates,
+        "duplicate_rate": (up.n_duplicates / up.n_genes_total) if up.n_genes_total else None,
         "degeneration_start": start,
         "n_genes_prefix": len(prefix),
         "duplicate_rate_prefix": (sum(duplicate_flags(prefix)) / len(prefix)) if prefix else None,

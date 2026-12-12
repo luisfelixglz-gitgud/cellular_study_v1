@@ -191,3 +191,50 @@ def test_analytics_fuerza_el_backend_sin_pantalla(monkeypatch):
     import matplotlib
 
     assert matplotlib.get_backend().lower() == "agg"
+
+
+def test_parse_stats_trae_el_prefijo_aprovechable_con_el_criterio_compartido():
+    """El informe por replica tiene que llevar el prefijo, porque es lo que se
+    cuenta en usable_replicas. El criterio es el de biolab/degeneration.py, no
+    una copia local."""
+    genes = [f"G{i}" for i in range(400)]
+    gene_to_idx = {g: i for i, g in enumerate(genes)}
+    limpia = " ".join(f"+{g}" for g in genes)
+    st = cal.parse_stats(limpia, gene_to_idx)
+    assert st["usable"] is True
+    assert st["n_genes_prefix"] == 400
+    assert st["degeneration_start"] is None
+    assert st["degenerate_throughout"] is False
+
+    # degenerada de principio a fin: un gen repetido cada cuatro posiciones
+    sucia = " ".join(f"+{genes[i // 4]}" for i in range(400))
+    st2 = cal.parse_stats(sucia, gene_to_idx)
+    assert st2["degenerate_throughout"] is True
+    assert st2["usable"] is False
+    assert st2["n_genes_prefix"] == 0
+
+
+def test_usable_replicas_cuenta_prefijos_y_no_eos():
+    """Medido: una replica puede cerrar con EOS y venir degenerada entera, y una
+    truncada puede traer un prefijo limpio largo. Contar EOS dejo MYC/nf4 en 4 y
+    TP53/bf16 en 3 el 2026-12-12, por debajo de MIN_SAMPLES_CLEAN, con prefijos
+    que si servian."""
+    runs = {
+        "MYC": {
+            ("nf4", 0): {"truncated": False, "stats": {"usable": False, "degenerate_throughout": True}},
+            ("nf4", 1): {"truncated": True, "stats": {"usable": True, "degenerate_throughout": False}},
+        }
+    }
+    # la que cerro con EOS no cuenta y la truncada si: justo lo contrario que antes
+    assert cal.count_usable(runs["MYC"], ["nf4"]) == {"nf4": 1}
+    detail = cal.unusable_detail(runs["MYC"])
+    assert list(detail) == ["nf4/0"]
+    assert detail["nf4/0"]["degenerate_throughout"] is True
+
+
+def test_una_replica_sin_stats_no_cuenta_como_aprovechable():
+    """Si no se llego a parsear, no se sabe si sirve: suponer que si seria admitir
+    una fila a ciegas."""
+    runs = {("nf4", 0): {"truncated": False}}
+    assert cal.count_usable(runs, ["nf4"]) == {"nf4": 0}
+    assert cal.unusable_detail(runs)["nf4/0"]["degenerate_throughout"] is None
