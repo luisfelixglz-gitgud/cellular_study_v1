@@ -436,3 +436,13 @@ publica 0.337. Dos cosas que decidir, las dos del propietario:
 
 Pendiente aparte: DEG R² k=20 necesita los perfiles absolutos de la verdad en la
 normalización del informe (12.142 + log1p), que la tabla de DE no trae.
+
+## Verdad genome-wide: lo que queda abierto (ALTA)
+
+- El techo del NR sigue PRESTADO (0.902). El propio necesita el split-half sobre células, que están en
+  el bucket requester-pays. Con `K562_gwps_normalized_singlecell_01.h5ad` (65,8 GB en figshare) se
+  podría calcular, pero no antes de tener el primer Go/No-Go.
+- Las 3 dianas de las 96 que el pseudobulk no cubre quedan sin verdad: hay que nombrarlas en el informe
+  cuando se amplíe el lote de 20 a 93.
+- `core_control` no se usa por defecto. Si el propietario decide usarlo, se declara en el informe:
+  cambia el control y por tanto todos los deltas.
