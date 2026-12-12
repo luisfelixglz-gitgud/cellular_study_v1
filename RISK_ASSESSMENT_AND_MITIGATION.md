@@ -161,3 +161,122 @@ repite genes y sigue hasta su EOS. Lo que queda por medir, y es la primera salid
 ningún gen. Si eso pasa, el tope sí está cortando listas válidas y entonces sí hay sesgo que tratar. Hasta medirlo,
 queda como riesgo abierto.
 
+
+### 4c. R7 — Ninguna réplica termina en EOS (medido, 2026-12-11)
+
+Primera corrida instrumentada en la RTX 5070, NF4, knockdown de MYC, `max_new_tokens=8192`, M = 5.
+R6 queda resuelto: 9–31 s por réplica, 9–18 tokens/s, pico de 9.62 GiB. Pero:
+
+| Semilla | Tiempo | Tokens | Genes | Primer repetido | ¿EOS? |
+|---|---|---|---|---|---|
+| 0 | 31.1 s | 302 | 151 | GYPB | no |
+| 1 | 8.9 s | 158 | 79 | PRDX5 | no |
+| 2 | 16.6 s | 292 | 146 | POLR3G | no |
+| 3 | 27.3 s | 464 | 232 | RPL14 | no |
+| 4 | 17.0 s | 278 | 139 | FAXDC2 | no |
+
+Las cinco repiten un gen y **ninguna** emite EOS, así que con el criterio del PR #19 se descartan las
+cinco y quedan 0 de 5 réplicas usables. Con ese criterio no hay dataset.
+
+**Lo que la medida no distingue, y es la pregunta.** La parada cortó la generación en el primer gen
+repetido, así que no sabemos qué venía después. Dos lecturas compatibles con estos datos:
+
+1. La lista acabó de verdad en 79–232 genes y el modelo, en vez de emitir EOS, siguió hablando y
+   repitió. Entonces los genes previos son la lista completa y **descartarlos es nuestro error**.
+2. La repetición es el comienzo de un bucle degenerado. Entonces descartar es correcto, y hay que
+   averiguar por qué degenera.
+
+A favor de la primera: 79–232 genes es una longitud plausible para un knockdown, porque la secuencia
+objetivo de Nadig & Replogle solo admite los genes con puntaje de Wilcoxon ≥ 3.7 `[paper Tabla M.4]`,
+no los 18 238 del dataset. A favor de la segunda: la corrida de ayer, sin parada, llegó a 4097
+palabras, y la sonda de `gpu_first_load` mostró repeticiones de genes ribosomales y mitocondriales.
+
+**Verificado `[docs]`:** nuestro manejo de la parada es exactamente el de la guía oficial
+(`eos_token_id=[tokenizer.eos_token_id, convert_tokens_to_ids("<turn|>")]`), la guía no aplica ningún
+corte top-K a la salida y dice que el modelo para por sí mismo. Que no pare es, por tanto, una
+desviación del comportamiento documentado, no un descuido de nuestra llamada.
+
+**RESUELTO (medido, 2026-12-11): era nuestro error.** Con `--max-new-tokens 1024` y sin cortar:
+
+| Semilla | Tiempo | Tokens | Genes | 1er repetido | Cola (50 últimos) | ¿EOS? |
+|---|---|---|---|---|---|---|
+| 0 | 53.9 s | 923 | 461 | #151 | 0.00 | **sí** |
+| 1 | 56.5 s | 1024 | 511 | #79 | 0.04 | no, tope |
+| 2 | 54.8 s | 1024 | 511 | #146 | 0.04 | no, tope |
+| 3 | 55.3 s | 1024 | 512 | #232 | 0.00 | no, tope |
+| 4 | 55.7 s | 1024 | 512 | #139 | 0.00 | no, tope |
+
+La fracción de repetidos entre los últimos 50 genes es 0.00–0.04: **no hay bucle**, son deslices
+aislados, 5 a 7 repetidos en ~500 genes (≈ 1 %). Y la semilla 0 **sí cerró con EOS**, a 923 tokens y
+461 genes, cuando el primer repetido había caído en el gen #151. Es decir: la lista legítima seguía
+300 genes más allá del punto donde la parada del PR #19 la cortaba. Cortar en el primer gen repetido
+mutilaba listas válidas, y descartarlas después borraba el 100 % de las réplicas. Corregido: la
+parada pasa a ser opcional (`--stop-on-repeat`, solo diagnóstico) y por defecto no se corta.
+
+**Qué se hace con los repetidos (regla blindada, confirmada por el propietario el 2026-12-12).** El contrato no lo dice, porque las secuencias de entrenamiento no
+los tienen `[paper Ec. M.8]`, y el código de la guía tampoco deduplica `[docs]`: al escribir el
+residual por índice, la última aparición sobreescribe a la primera sin avisar. `dedupe_keep_first`
+conserva la **primera** aparición, porque la posición *es* el rango y la primera es la mejor
+rankeada; la segunda mención es el artefacto. Los rangos y los tamaños `len(up)`/`len(down)` que
+recibe el decoder se calculan ya sobre la lista deduplicada. El recuento va al informe: si algún día
+sube de ese ~1 %, deja de ser un desliz. El mismo gen con los dos signos se cuenta aparte, porque es
+una contradicción, no un duplicado.
+
+Cómo queda blindada, a pedido del propietario:
+
+- **Un solo camino.** La regla vive en `cellgemma.dedupe_keep_first`, la llama `decoder_features` y de
+  ahí sale todo. `calibrate_precision.py` no la reimplementa: llama a la misma función. `decode_lfc`
+  devuelve un `DecodedResidual` con campos nombrados, así que añadir trazabilidad no rompe a quien
+  llama ni invita a indexar por posición.
+- **Seguro, no confianza.** `decoder_features` lanza `DecoderContractViolation` si al decoder llegan
+  índices repetidos o si el número de filas de rasgos no coincide con el de índices. Si alguien quita
+  o invierte la deduplicación, eso salta en vez de escribir dos veces el mismo residual.
+- **Tests de regresión.** Uno sustituye `dedupe_keep_first` por una versión que no deduplica y exige
+  que el seguro salte; otro fija que se conserva la primera aparición y no la última; otro, que
+  `decode_lfc` registre los duplicados y sus posiciones.
+- **Trazabilidad por fila.** Cada réplica registra cuántos duplicados tenía, en qué posiciones y qué
+  genes eran, y cuántos genes traían los dos signos. Así se puede revisar la regla más adelante sin
+  regenerar nada.
+
+**Desviación deliberada del código oficial.** `[docs]` El `parse_output_sentence` de la guía no
+deduplica, y al escribir el residual por índice la última aparición sobreescribe a la primera sin
+avisar: el pipeline oficial se queda, en silencio, con la mención peor rankeada. Nos apartamos de eso
+a propósito. La regla es `[hipotesis]`: es la lectura coherente con que la posición sea el rango
+`[paper Ec. M.8]`, pero no está verificada contra datos. Queda por falsar en el paso 3, comparando
+las dos reglas (primera frente a última aparición) contra el conjunto de validación de K562; con ~1 %
+de genes afectados, la diferencia esperada es pequeña, y eso también hay que decirlo.
+
+Esto todavía no cambia ninguna distribución de salidas, porque `biolab/inference.py` aún no usa este
+módulo. **Decidido:** el PR que conecte el módulo al Parquet añade las columnas de trazabilidad
+(`n_duplicates`, `duplicate_positions`) y sube `DATASET_VERSION` ahí, no antes.
+
+**Lo que queda por medir.** Solo conocemos una longitud real hasta EOS (923 tokens): a las otras
+cuatro las cortó el tope de 1024 que se puso a propósito. Hasta tener las cinco no se puede fijar el
+tope con margen. A 18.4 tokens/s medidos, una corrida con `--max-new-tokens 4096` cuesta como mucho
+~3.7 min por réplica, unos 19 min las cinco. Con listas que cierren alrededor de 1000 tokens, una
+fila limpia (M = 5) sale por ~5 min en NF4; bf16 con descarga a CPU sigue sin medir.
+
+**Medición que lo decide, y es barata.** `--allow-repeats` desactiva la parada y mide, sobre el texto
+completo, dónde cae cada repetición y qué fracción de los últimos 50 genes son repetidos
+(`tail_repeat_fraction`): cerca de 1 es bucle, cerca de 0 son deslices aislados. Con
+`--max-new-tokens 1024` cuesta un minuto por réplica. Las réplicas así generadas son diagnóstico, no
+datos limpios: el tope las trunca a propósito.
+
+### 4d. R8 — El residual depende de qué genes cubre cada réplica
+
+`decode_lfc` pone residual 0 a todo gen que la réplica no nombra, es decir, deja ese gen en la línea
+base del dataset. Eso es correcto por réplica: es lo que significa "residual". Deja de serlo al
+agregar M réplicas que cubren conjuntos distintos de genes.
+
+Un gen nombrado en *m* de las *M* réplicas tiene su media arrastrada hacia la línea base en una
+proporción (M − m)/M, y una varianza entre réplicas que mide **cobertura**, no biología. Con las
+longitudes medidas arriba (79 frente a 232 genes, un factor 3), los genes del final de la lista
+rankeada quedan sistemáticamente atenuados, y el `snr_median` de la fila depende de cuántas veces
+cada gen entró en la lista.
+
+Dos consecuencias que hay que mirar antes de fiarse de una fila `is_clean`:
+
+- El panel del juego son 29 genes `[repo]`. Si la lista de un knockdown no los incluye, esos 29 genes
+  se quedan en la línea base y la fila no lleva señal donde el juego mide, aunque pase la puerta.
+- La puerta de SNR puede aprobar o rechazar por cobertura. Hay que reportar, por gen, en cuántas
+  réplicas apareció, y no agregar genes con cobertura parcial sin decirlo.
