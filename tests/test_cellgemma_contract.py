@@ -163,3 +163,25 @@ def test_tail_repeat_fraction_distingue_bucle_de_desliz():
     desliz = cg.track_repeats(" ".join([f"+G{i}" for i in range(9)] + ["+G0"]))
     assert bucle.tail_repeat_fraction(last=10) == pytest.approx(0.8)
     assert desliz.tail_repeat_fraction(last=10) == pytest.approx(0.1)
+
+
+def test_dedupe_conserva_la_primera_aparicion_porque_la_posicion_es_el_rango():
+    up, down, stats = cg.dedupe_keep_first(["A", "B", "A", "C"], ["D", "B"])
+    assert up == ["A", "B", "C"]
+    assert down == ["D"]  # B ya habia aparecido como subido
+    assert stats["n_dropped_duplicates"] == 2
+    assert stats["dropped"] == ["A", "B"]
+
+
+def test_dedupe_senala_el_gen_con_los_dos_signos_como_contradiccion():
+    _up, _down, stats = cg.dedupe_keep_first(["A"], ["A"])
+    assert stats["both_signs"] == ["A"]
+    assert stats["n_both_signs"] == 1
+
+
+def test_decoder_features_rankea_sobre_la_lista_deduplicada():
+    """Con duplicados, el rango y len(up) sin deduplicar falsean los rasgos."""
+    features, indices = cg.decoder_features(["A", "B", "A"], [], {"A": 0, "B": 1})
+    assert indices == [0, 1]  # un indice por gen, sin repetir
+    assert [f[1] for f in features] == [0.0, 1.0]  # rangos consecutivos
+    assert {f[2] for f in features} == {2.0}  # len(up) cuenta 2, no 3

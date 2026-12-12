@@ -196,6 +196,39 @@ palabras, y la sonda de `gpu_first_load` mostró repeticiones de genes ribosomal
 corte top-K a la salida y dice que el modelo para por sí mismo. Que no pare es, por tanto, una
 desviación del comportamiento documentado, no un descuido de nuestra llamada.
 
+**RESUELTO (medido, 2026-12-11): era nuestro error.** Con `--max-new-tokens 1024` y sin cortar:
+
+| Semilla | Tiempo | Tokens | Genes | 1er repetido | Cola (50 últimos) | ¿EOS? |
+|---|---|---|---|---|---|---|
+| 0 | 53.9 s | 923 | 461 | #151 | 0.00 | **sí** |
+| 1 | 56.5 s | 1024 | 511 | #79 | 0.04 | no, tope |
+| 2 | 54.8 s | 1024 | 511 | #146 | 0.04 | no, tope |
+| 3 | 55.3 s | 1024 | 512 | #232 | 0.00 | no, tope |
+| 4 | 55.7 s | 1024 | 512 | #139 | 0.00 | no, tope |
+
+La fracción de repetidos entre los últimos 50 genes es 0.00–0.04: **no hay bucle**, son deslices
+aislados, 5 a 7 repetidos en ~500 genes (≈ 1 %). Y la semilla 0 **sí cerró con EOS**, a 923 tokens y
+461 genes, cuando el primer repetido había caído en el gen #151. Es decir: la lista legítima seguía
+300 genes más allá del punto donde la parada del PR #19 la cortaba. Cortar en el primer gen repetido
+mutilaba listas válidas, y descartarlas después borraba el 100 % de las réplicas. Corregido: la
+parada pasa a ser opcional (`--stop-on-repeat`, solo diagnóstico) y por defecto no se corta.
+
+**Qué se hace con los repetidos.** El contrato no lo dice, porque las secuencias de entrenamiento no
+los tienen `[paper Ec. M.8]`, y el código de la guía tampoco deduplica `[docs]`: al escribir el
+residual por índice, la última aparición sobreescribe a la primera sin avisar. `dedupe_keep_first`
+conserva la **primera** aparición, porque la posición *es* el rango y la primera es la mejor
+rankeada; la segunda mención es el artefacto. Los rangos y los tamaños `len(up)`/`len(down)` que
+recibe el decoder se calculan ya sobre la lista deduplicada. El recuento va al informe: si algún día
+sube de ese ~1 %, deja de ser un desliz. El mismo gen con los dos signos se cuenta aparte, porque es
+una contradicción, no un duplicado. Esto todavía no cambia ninguna distribución de salidas, porque
+`biolab/inference.py` aún no usa este módulo; cuando se conecte, sube `DATASET_VERSION`.
+
+**Lo que queda por medir.** Solo conocemos una longitud real hasta EOS (923 tokens): a las otras
+cuatro las cortó el tope de 1024 que se puso a propósito. Hasta tener las cinco no se puede fijar el
+tope con margen. A 18.4 tokens/s medidos, una corrida con `--max-new-tokens 4096` cuesta como mucho
+~3.7 min por réplica, unos 19 min las cinco. Con listas que cierren alrededor de 1000 tokens, una
+fila limpia (M = 5) sale por ~5 min en NF4; bf16 con descarga a CPU sigue sin medir.
+
 **Medición que lo decide, y es barata.** `--allow-repeats` desactiva la parada y mide, sobre el texto
 completo, dónde cae cada repetición y qué fracción de los últimos 50 genes son repetidos
 (`tail_repeat_fraction`): cerca de 1 es bucle, cerca de 0 son deslices aislados. Con

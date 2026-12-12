@@ -172,7 +172,7 @@ def cut_at_stop(tokens: Sequence[int], stops: set[int]) -> tuple[list[int], bool
 
 
 def generate(
-    smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch: int, stop_on_repeat: bool = True
+    smp, prompt: str, seeds: Sequence[int], max_new_tokens: int, batch: int, stop_on_repeat: bool = False
 ) -> list[dict]:
     """Genera una replica por semilla con los parametros del contrato.
 
@@ -387,10 +387,10 @@ def main(argv: list[str] | None = None) -> int:
         "si da OOM, bajarlo. No cambia el contrato: mismo prompt y mismos parametros",
     )
     ap.add_argument(
-        "--allow-repeats",
+        "--stop-on-repeat",
         action="store_true",
-        help="DIAGNOSTICO: no cortar en el primer gen repetido, para ver si la lista sigue con genes "
-        "nuevos (desliz aislado) o se degrada en bucle. Las replicas asi NO sirven para datos limpios",
+        help="DIAGNOSTICO, no por defecto: cortar en el primer gen repetido. Medido el 2026-12-11, "
+        "cortar ahi mutila listas legitimas (los repetidos son ~1 %% de deslices aislados, no un bucle)",
     )
     ap.add_argument("--dry-run", action="store_true", help="plan y coste, sin cargar el modelo")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "reports" / "calibrate_precision.json")
@@ -425,7 +425,7 @@ def main(argv: list[str] | None = None) -> int:
             "dataset": "k562",
             "offload_bf16": args.offload,
             "batch": args.batch,
-            "stop_on_repeat": not args.allow_repeats,
+            "stop_on_repeat": args.stop_on_repeat,
         },
         "per_perturbation": {},
     }
@@ -472,7 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         for target in targets:
             prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
             try:
-                rows = generate(smp, prompt, seeds, max_new, args.batch, stop_on_repeat=not args.allow_repeats)
+                rows = generate(smp, prompt, seeds, max_new, args.batch, stop_on_repeat=args.stop_on_repeat)
             except Exception as exc:
                 print("".join(traceback.format_exception(exc)).rstrip())
                 print(f"\nFALLO generando {target}/{precision}: {type(exc).__name__}: {exc}")
@@ -483,12 +483,11 @@ def main(argv: list[str] | None = None) -> int:
                 row["off_contract_repeat"] = row["stats"]["first_repeat"]
                 runs[target][(precision, row["seed"])] = row
                 st_ = row["stats"]
+                flag = "TRUNCADA" if row["truncated"] else "eos"
                 if row["off_contract_repeat"]:
-                    flag = f"REPITE {row['off_contract_repeat']} en #{st_['first_repeat_at']}"
+                    flag += f"  rep1=#{st_['first_repeat_at']}"
                     if st_["tail_repeat_fraction"] is not None:
                         flag += f" cola={st_['tail_repeat_fraction']:.2f}"
-                else:
-                    flag = "TRUNCADA" if row["truncated"] else "eos"
                 print(
                     f"  {target:<10} {precision:<5} semilla {row['seed']}  {row['seconds']:6.1f}s  "
                     f"{row['n_new_tokens']:5d} tokens  {st_['n_up_in_dataset'] + st_['n_down_in_dataset']:5d} genes  "

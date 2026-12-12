@@ -110,9 +110,48 @@ def parse_output_sentence(sentence: str, gene_to_idx: Mapping[str, int]) -> tupl
     return [g for g in up if g in gene_to_idx], [g for g in down if g in gene_to_idx]
 
 
+def dedupe_keep_first(up: Sequence[str], down: Sequence[str]) -> tuple[list[str], list[str], dict]:
+    """Quita los genes repetidos conservando la PRIMERA aparicion.
+
+    Medido el 2026-12-11: una replica de ~500 genes trae 5 a 7 repetidos (~1 %).
+    El contrato no dice que hacer con ellos porque las secuencias de entrenamiento
+    no los tienen `[paper Ec. M.8]`, y el codigo de la guia tampoco deduplica
+    `[docs]`: al escribir el residual, la ultima aparicion sobreescribe a la
+    primera sin avisar. Se conserva la primera porque la posicion ES el rango y la
+    primera es la mejor rankeada; la segunda mencion es el artefacto.
+
+    Devuelve tambien el recuento, que va al informe: un numero alto deja de ser un
+    desliz y pasa a ser degeneracion.
+    """
+    seen: set[str] = set()
+    kept: dict[str, list[str]] = {"up": [], "down": []}
+    dropped: list[str] = []
+    both: list[str] = []
+    for key, genes in (("up", up), ("down", down)):
+        for gene in genes:
+            if gene in seen:
+                dropped.append(gene)
+                continue
+            seen.add(gene)
+            kept[key].append(gene)
+    both = sorted(set(up) & set(down))
+    stats = {
+        "n_dropped_duplicates": len(dropped),
+        "dropped": dropped,
+        # el mismo gen con los dos signos es una contradiccion, no un duplicado
+        "both_signs": both,
+        "n_both_signs": len(both),
+    }
+    return kept["up"], kept["down"], stats
+
+
 def decoder_features(up: Sequence[str], down: Sequence[str], gene_to_idx: Mapping[str, int]) -> tuple[list, list]:
     """Rasgos del decoder: [direccion, rango, len(up), len(down)] + one-hot de la
-    tarea, mas el indice de cada gen. Sin genes conocidos, listas vacias."""
+    tarea, mas el indice de cada gen. Sin genes conocidos, listas vacias.
+
+    Los rangos y los tamanos se calculan sobre la lista YA deduplicada, porque el
+    contrato describe una lista de genes distintos."""
+    up, down, _stats = dedupe_keep_first(up, down)
     features, indices = [], []
     for is_up, genes in ((1.0, up), (0.0, down)):
         for rank, gene in enumerate(genes):
