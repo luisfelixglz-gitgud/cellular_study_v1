@@ -1,0 +1,71 @@
+# conjunto	hallmark_reactive_oxygen_species_pathway
+# nombre_fuente	HALLMARK_REACTIVE_OXYGEN_SPECIES_PATHWAY
+# coleccion	MSigDB Hallmark (H)
+# cita	Liberzon A, Birger C, Thorvaldsdottir H, Ghandi M, Mesirov JP, Tamayo P. The Molecular Signatures Database Hallmark Gene Set Collection. Cell Systems 2015;1(6):417-425. doi:10.1016/j.cels.2015.12.004
+# campo	GENE_SYMBOLS (no SOURCE_MEMBERS: ese campo trae SELS en vez de SELENOS y omite LAMTOR5 y PTPA)
+# n_miembros	49
+# fecha_acceso	2026-12-12
+# uso	puntuacion de RESPUESTA por turno sobre el LFC. NO se usa como capacidad
+#   basal: es un conjunto de VIA, asi que incluye produccion de radicales
+#   (NDUFB4, NDUFS2, complejo I mitocondrial) y mieloperoxidasa (MPO) junto a la
+#   defensa (CAT, GSR, PRDX*, TXN*, GCLC, GCLM, NQO1). Sumarlos con signo
+#   positivo mezclaria generacion con defensa, asi que la puntuacion de respuesta
+#   es competitiva y sin signo por gen: mediana del LFC de los miembros
+#   nombrados frente al fondo del transcriptoma.
+# ausentes_k562	ABCC1, LSP1, MSRA, NDUFA6, SOD2 (medido el 2026-12-12 sobre los 18238
+#   genes de controls_sample.json del dataset k562: 44 de 49 presentes). La
+#   ausencia de SOD2 es del vocabulario del dataset, no un fallo de mapeo
+#   nuestro: tampoco estan PTEN ni TNF, y si estan SOD1 y SOD3.
+# solape_mitocondrial	ninguno. La interseccion con el modulo mitocondrial es vacia
+#   por construccion: ese modulo se define por el prefijo MT-, o sea genes
+#   codificados en el ADN mitocondrial, y en este conjunto no hay ninguno
+#   (NDUFA6, NDUFB4 y NDUFS2 son subunidades NUCLEARES del complejo I).
+ABCC1
+ATOX1
+CAT
+CDKN2D
+EGLN2
+ERCC2
+FES
+FTL
+G6PD
+GCLC
+GCLM
+GLRX
+GLRX2
+GPX3
+GPX4
+GSR
+LAMTOR5
+HHEX
+HMOX2
+IPCEF1
+JUNB
+LSP1
+MBP
+MGST1
+MPO
+MSRA
+NDUFA6
+NDUFB4
+NDUFS2
+NQO1
+OXSR1
+PDLIM1
+PFKP
+PTPA
+PRDX1
+PRDX2
+PRDX4
+PRDX6
+PRNP
+SBNO2
+SCAF4
+SELENOS
+SOD1
+SOD2
+SRXN1
+STK25
+TXN
+TXNRD1
+TXNRD2
