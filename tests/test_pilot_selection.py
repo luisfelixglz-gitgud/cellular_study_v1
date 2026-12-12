@@ -104,3 +104,44 @@ def test_el_umbral_de_expresion_queda_registrado_en_la_eleccion():
     pilot = spt.select_pilot(list(expr), expr, 6, min_expression=6.0)
     assert pilot.min_expression == 6.0
     assert all(expr[t] > 6.0 for t in pilot.targets)
+
+
+# ------------------------------------------- dropout: el fallo medido el 2026-12-12
+def test_la_agregacion_da_media_y_tasa_de_deteccion():
+    genes = ["MYC", "CTBP2", "AUSENTE"]
+    cells = [
+        {"expression": [2.0, 0.0, 0.0]},
+        {"expression": [3.0, 4.0, 0.0]},
+    ]
+    mean, detected, n = spt.aggregate_control_cells(genes, cells)
+    assert n == 2
+    assert mean["MYC"] == pytest.approx(2.5)
+    assert detected["CTBP2"] == pytest.approx(0.5)
+    assert detected["AUSENTE"] == 0.0
+
+
+def test_un_gen_con_cero_en_una_celula_pero_detectado_en_otra_no_se_descarta():
+    """El fallo real: con `cells[0]` sueltas se tiraban 22 de 96 dianas, entre
+    ellas genes ubicuos (CTBP2, PIAS1, MED23, ADNP). En scRNA-seq de una celula
+    un gen de expresion media sale 0 por dropout."""
+    expression = {"MYC": 5.0, "CTBP2": 2.0, "AUSENTE": 0.0}
+    detection = {"MYC": 1.0, "CTBP2": 0.4, "AUSENTE": 0.0}
+    p = spt.select_pilot(["MYC", "CTBP2", "AUSENTE"], expression, 2, detection=detection)
+    assert set(p.targets) == {"MYC", "CTBP2"}
+    assert p.dropped_not_expressed == ("AUSENTE",)
+    assert p.filter_basis == "detection_rate"
+
+
+def test_sin_tasa_de_deteccion_se_cae_al_valor_de_expresion():
+    p = spt.select_pilot(["MYC", "AUSENTE"], {"MYC": 5.0, "AUSENTE": 0.0}, 1)
+    assert p.targets == ("MYC",) and p.filter_basis == "expression"
+
+
+def test_una_diana_sin_tasa_de_deteccion_se_aparta_en_vez_de_asumirse_expresada():
+    p = spt.select_pilot(["MYC", "RARO"], {"MYC": 5.0, "RARO": 3.0}, 2, detection={"MYC": 1.0})
+    assert p.missing_expression == ("RARO",) and p.targets == ("MYC",)
+
+
+def test_la_agregacion_falla_si_el_numero_de_genes_no_cuadra():
+    with pytest.raises(ValueError):
+        spt.aggregate_control_cells(["MYC", "TP53"], [{"expression": [1.0]}])

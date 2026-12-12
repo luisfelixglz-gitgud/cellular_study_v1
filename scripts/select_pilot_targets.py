@@ -10,13 +10,21 @@ expresion del propio gen diana en el control de la linea celular.
 
 El criterio, en dos pasos
 -------------------------
-1. **Se quitan las dianas cuyo transcrito no se expresa en el control.** Silenciar
-   un gen que la celula no expresa no puede producir respuesta, asi que ahi la
-   recuperacion mediria ruido y no capacidad del modelo. No es cribar por
-   resultado: la expresion basal del control no dice nada de lo que el modelo
-   vaya a predecir. El umbral `--min-expression` es sobre el perfil de control
-   del dataset, en sus propias unidades (pseudobulk log1p, ver
-   `cellgemma.load_control_cell`), y es PROVISIONAL.
+1. **Se quitan las dianas que no se detectan en NINGUNA celula de control.**
+   Silenciar un gen que la celula no expresa no puede producir respuesta, asi
+   que ahi la recuperacion mediria ruido y no capacidad del modelo. No es cribar
+   por resultado: la expresion basal del control no dice nada de lo que el
+   modelo vaya a predecir.
+
+   El criterio es la TASA DE DETECCION sobre todas las celulas de
+   `controls_sample.json`, no la expresion de una celula suelta. Medido el
+   2026-12-12: mirando solo `cells[0]`, el filtro tiraba 22 de 96 dianas, entre
+   ellas CTBP2, PIAS1, MED23, NCKAP1, ADNP, BRPF1, INO80B y NCAPH2, que son
+   ubicuos. En scRNA-seq de una sola celula un gen de expresion media sale 0 la
+   mayor parte de las veces por dropout: "0 en la celula 0" significa "no
+   capturado ahi", no "no expresado". Ese filtro sesgaba el piloto hacia los
+   genes mas expresados y ademas rompia los tercios, que se calculaban sobre un
+   vector dominado por ceros.
 2. **Muestreo reproducible estratificado por nivel de expresion.** Las dianas que
    quedan se reparten en tres tercios por expresion y se toma la misma
    proporcion de cada uno, ordenando dentro de cada tercio por un hash estable
@@ -51,6 +59,11 @@ if str(REPO_ROOT) not in sys.path:
 # gen se detecta), y se sube si se ve que los genes apenas detectados no dan
 # senal. Cambiarlo cambia el conjunto del piloto, asi que queda en el JSON.
 MIN_EXPRESSION = 0.0
+# Tasa de deteccion minima: fraccion de celulas de control donde el gen sale
+# distinto de cero. > 0.0 = "detectado en al menos una celula". PROVISIONAL, y
+# el minimo defendible: cualquier valor mayor exigiria una fuente que diga a
+# partir de que tasa un gen cuenta como expresado en K562.
+MIN_DETECTION = 0.0
 N_STRATA = 3
 
 
@@ -67,6 +80,11 @@ class Pilot:
     strata_taken: tuple[int, ...]
     min_expression: float
     n_strata: int
+    # Como se decidio la pertenencia: por tasa de deteccion sobre varias celulas
+    # (lo correcto) o por el valor de expresion suelto que se paso en --expression.
+    filter_basis: str = "expression"
+    min_detection: float | None = None
+    n_control_cells: int | None = None
     note: str = (
         "seleccion declarada antes de generar: ninguna prediccion intervino. "
         "El piloto es un subconjunto del conjunto retenido, asi que sus replicas "
@@ -88,19 +106,34 @@ def select_pilot(
     *,
     min_expression: float = MIN_EXPRESSION,
     n_strata: int = N_STRATA,
+    detection: Mapping[str, float] | None = None,
+    min_detection: float = MIN_DETECTION,
+    n_control_cells: int | None = None,
 ) -> Pilot:
     """Aplica el criterio de dos pasos. No mira ninguna prediccion.
 
-    Una diana sin dato de expresion NO se asume expresada: se aparta en
-    `missing_expression`, porque suponerla expresada seria inventar el dato que
-    decide si entra.
+    Con `detection` (tasa de deteccion por gen sobre las celulas de control), la
+    pertenencia la decide ESA tasa y no el valor de expresion: una celula suelta
+    esta dominada por dropout y da ceros que no son ausencia de expresion. Sin
+    ella se cae al valor de expresion, que es lo que se puede hacer cuando el
+    usuario pasa un fichero con un valor por gen.
+
+    La estratificacion usa siempre el valor de expresion (la media sobre las
+    celulas cuando viene de `controls_sample.json`): es la magnitud, no la
+    pertenencia.
+
+    Una diana sin dato NO se asume expresada: se aparta en `missing_expression`,
+    porque suponerla expresada seria inventar el dato que decide si entra.
     """
     if n < 1:
         raise ValueError(f"n debe ser >= 1, no {n}")
-    missing = tuple(t for t in targets if t not in expression)
-    with_expr = [t for t in targets if t in expression]
-    not_expressed = tuple(t for t in with_expr if expression[t] <= min_expression)
-    usable = sorted((t for t in with_expr if expression[t] > min_expression), key=lambda t: expression[t])
+    basis = "detection_rate" if detection is not None else "expression"
+    known = detection if detection is not None else expression
+    missing = tuple(t for t in targets if t not in known or t not in expression)
+    with_expr = [t for t in targets if t not in missing]
+    floor = min_detection if detection is not None else min_expression
+    not_expressed = tuple(t for t in with_expr if known[t] <= floor)
+    usable = sorted((t for t in with_expr if known[t] > floor), key=lambda t: expression[t])
 
     if not usable:
         return Pilot(
@@ -113,6 +146,9 @@ def select_pilot(
             strata_taken=(),
             min_expression=min_expression,
             n_strata=n_strata,
+            filter_basis=basis,
+            min_detection=min_detection if detection is not None else None,
+            n_control_cells=n_control_cells,
         )
 
     k = min(n_strata, len(usable))
@@ -146,6 +182,9 @@ def select_pilot(
         strata_taken=tuple(taken),
         min_expression=min_expression,
         n_strata=k,
+        filter_basis=basis,
+        min_detection=min_detection if detection is not None else None,
+        n_control_cells=n_control_cells,
     )
 
 
@@ -163,14 +202,37 @@ def read_expression(path: Path) -> dict[str, float]:
     return out
 
 
-def _expression_from_hub(dataset: str, model_id: str, cell_idx: int) -> dict[str, float]:
+def aggregate_control_cells(
+    genes: Sequence[str], cells: Sequence[Mapping]
+) -> tuple[dict[str, float], dict[str, float], int]:
+    """(expresion media, tasa de deteccion, n celulas) sobre TODAS las celulas.
+
+    La tasa de deteccion es la fraccion de celulas donde el gen sale > 0. Es lo
+    que decide si un gen se expresa: una sola celula de scRNA-seq esta dominada
+    por dropout y sus ceros no son ausencia de expresion.
+    """
+    import numpy as np
+
+    if not cells:
+        raise ValueError("controls_sample.json no trae celulas de control")
+    mat = np.array([list(c["expression"]) for c in cells], dtype=np.float64)
+    if mat.shape[1] != len(genes):
+        raise ValueError(f"expresion de {mat.shape[1]} genes frente a {len(genes)} nombres")
+    mean = mat.mean(axis=0)
+    detected = (mat > 0).mean(axis=0)
+    up = [str(g).upper() for g in genes]
+    return (
+        dict(zip(up, (float(x) for x in mean), strict=True)),
+        dict(zip(up, (float(x) for x in detected), strict=True)),
+        len(cells),
+    )
+
+
+def _expression_from_hub(dataset: str, model_id: str) -> tuple[dict[str, float], dict[str, float], int]:
     from biolab import cellgemma as cg
 
     controls = cg.load_hub_json("controls_sample.json", model_id)
-    cells = controls[dataset]["cells"]
-    genes = [str(g).upper() for g in controls[dataset]["genes"]]
-    expr = cells[cell_idx]["expression"]
-    return dict(zip(genes, (float(x) for x in expr), strict=True))
+    return aggregate_control_cells(controls[dataset]["genes"], controls[dataset]["cells"])
 
 
 def read_targets(path: Path) -> list[str]:
@@ -189,21 +251,38 @@ def main(argv: Iterable[str] | None = None) -> int:
     p.add_argument("--expression", type=Path, default=None, help="expresion del control en local (JSON o TSV)")
     p.add_argument("--dataset", default="k562")
     p.add_argument("--model-id", default="google/cellgemma-e4b")
-    p.add_argument("--cell-idx", type=int, default=0, help="celula control de controls_sample.json")
-    p.add_argument("--min-expression", type=float, default=MIN_EXPRESSION)
+    p.add_argument(
+        "--min-detection",
+        type=float,
+        default=MIN_DETECTION,
+        help="tasa de deteccion minima sobre las celulas de control (> 0.0 = detectado en alguna)",
+    )
+    p.add_argument("--min-expression", type=float, default=MIN_EXPRESSION, help="solo con --expression")
     p.add_argument("--out", type=Path, default=None)
     a = p.parse_args(list(argv) if argv is not None else None)
 
     targets = read_targets(a.holdout)
-    expression = (
-        read_expression(a.expression)
-        if a.expression is not None
-        else _expression_from_hub(a.dataset, a.model_id, a.cell_idx)
+    if a.expression is not None:
+        expression, detection, n_cells = read_expression(a.expression), None, None
+    else:
+        expression, detection, n_cells = _expression_from_hub(a.dataset, a.model_id)
+    pilot = select_pilot(
+        targets,
+        expression,
+        a.n,
+        min_expression=a.min_expression,
+        detection=detection,
+        min_detection=a.min_detection,
+        n_control_cells=n_cells,
     )
-    pilot = select_pilot(targets, expression, a.n, min_expression=a.min_expression)
 
     print(f"dianas del conjunto retenido: {len(targets)}")
-    print(f"sin expresion por encima de {a.min_expression}: {len(pilot.dropped_not_expressed)}")
+    if n_cells is not None:
+        print(f"celulas de control agregadas: {n_cells} (criterio: tasa de deteccion, no una celula suelta)")
+    floor_txt = (
+        f"deteccion por encima de {a.min_detection}" if detection is not None else f"expresion > {a.min_expression}"
+    )
+    print(f"descartadas por no superar {floor_txt}: {len(pilot.dropped_not_expressed)}")
     if pilot.dropped_not_expressed:
         print(f"  {list(pilot.dropped_not_expressed)}")
     if pilot.missing_expression:

@@ -361,3 +361,17 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
   (medido el 2026-12-12), no de una distribucion medida del numero de tentativas hasta M aprovechables.
 - Al agregar varias dianas hay que ESTRATIFICAR por `precision`: la calibracion NF4 vs bf16 no probo
   equivalencia (solo que la discrepancia inter no supera el ruido intra).
+
+## Sesgo por dropout en la seleccion del piloto (corregido 2026-12-12)
+
+- `scripts/select_pilot_targets.py` filtraba por la expresion de UNA celula de control
+  (`controls_sample.json` -> `cells[cell_idx]`). En scRNA-seq de una sola celula un gen de expresion
+  media sale 0 por dropout, asi que el filtro tiraba genes ubicuos: 22 de 96 dianas, entre ellas
+  CTBP2, PIAS1, MED23, NCKAP1, ADNP, BRPF1, INO80B, NCAPH2.
+- Corregido: la pertenencia la decide la TASA DE DETECCION sobre todas las celulas de control
+  (`aggregate_control_cells`); la estratificacion usa la media sobre esas celulas.
+- `MIN_DETECTION = 0.0` (detectado en al menos una celula) es PROVISIONAL: subirlo exige una fuente
+  que diga a partir de que tasa un gen cuenta como expresado en K562.
+- Pendiente: la seleccion de 20 del 2026-12-12 12:0xZ salio del criterio viejo. Hay que rehacerla con
+  el criterio corregido. Las replicas ya generadas NO se pierden: el piloto es un subconjunto del
+  conjunto retenido de 96 y cuentan igual.
