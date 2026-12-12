@@ -45,7 +45,7 @@ from .contracts import PlayerAction, SimulationState
 # 2.5.0: la puerta exige n_samples >= MIN_SAMPLES_CLEAN (5; antes 4). Valores
 # numericos iguales a 2.4.0; cambia solo que filas son is_clean (las de 4
 # muestras pasan a "muestreo_insuficiente"). El contrato sigue aceptando 4..32.
-DATASET_VERSION = "2.5.0"
+DATASET_VERSION = "3.0.0"
 # Replicas estocasticas minimas para admitir una fila (regla del proyecto: M >= 5
 # a T=0.7). El contrato de entrada acepta 4 por compatibilidad: esas filas se
 # guardan pero nunca son is_clean.
@@ -214,6 +214,10 @@ SOLUTION_SCHEMA = pa.schema(
         # --- procedencia del muestreo (v2.0.0): de donde salio el SNR
         pa.field("inference_backend", pa.dictionary(pa.int8(), pa.string()), nullable=False),
         pa.field("snr_provenance", pa.dictionary(pa.int8(), pa.string()), nullable=False),
+        # SOBRE QUE se mide el SNR (v3.0.0): el residual del combo, o el propio
+        # delta cuando la perturbacion es simple y el residual es cero por
+        # construccion. Las dos clases NO se agregan juntas (R12).
+        pa.field("snr_basis", pa.dictionary(pa.int8(), pa.string()), nullable=False),
         pa.field("admits_clean", pa.bool_(), nullable=False),
         pa.field("n_replicates", pa.int16(), nullable=False),
         # --- veredicto de la puerta, grabado en la propia fila
@@ -331,6 +335,7 @@ def _physiology_columns(state: SimulationState) -> dict:
 SAMPLING_FIELDS: tuple[str, ...] = (
     "inference_backend",
     "snr_provenance",
+    "snr_basis",
     "admits_clean",
     "n_replicates",
 )
@@ -345,12 +350,14 @@ def _sampling_columns(state: SimulationState) -> dict:
         return {
             "inference_backend": "unknown",
             "snr_provenance": "approximated",
+            "snr_basis": "residual_combo",
             "admits_clean": False,
             "n_replicates": 1,
         }
     return {
         "inference_backend": s.backend,
         "snr_provenance": s.snr_provenance,
+        "snr_basis": s.snr_basis,
         "admits_clean": s.admits_clean,
         "n_replicates": s.n_replicates,
     }

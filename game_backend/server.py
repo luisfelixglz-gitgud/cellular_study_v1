@@ -11,7 +11,7 @@ Endpoints:
   - POST /commit_discovery: Persists stabilized player trajectories into
     shared_data/player_datasets.parquet.
   - POST /commit_solution_v2: Ruta v2. Delega en game_backend.adapter_v2 y
-    escribe el SOLUTION_SCHEMA de biolab.dataset (96 columnas, particionado).
+    escribe el SOLUTION_SCHEMA de biolab.dataset (97 columnas, particionado).
     Convive con los endpoints legados sin tocarlos: ni comparten modelo de
     peticion, ni esquema, ni fichero de salida.
 """
