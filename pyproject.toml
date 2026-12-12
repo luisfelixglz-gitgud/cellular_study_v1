@@ -30,12 +30,21 @@ analytics = [
     "scipy>=1.13",
     "matplotlib>=3.9",
 ]
+# Descarga de artefactos del repo del modelo (decoder, perfiles de control):
+# biolab/cellgemma.py importa huggingface_hub DIRECTAMENTE. No es pila GPU: el
+# decoder es un MLP que corre en CPU, y scripts/normalized_recovery.py lo
+# necesita sin tocar la GPU. Fuera del runtime del servidor, que usa
+# --no-default-groups.
+hub = [
+    "huggingface_hub>=0.34",
+    "safetensors>=0.4",
+]
 
 [tool.uv]
 # El repo no se distribuye como paquete: uv solo gestiona el entorno.
 package = false
-# `uv sync` instala dev y analytics por defecto (tests en CI y en local).
-default-groups = ["dev", "analytics"]
+# `uv sync` instala dev, analytics y hub por defecto (tests en CI y en local).
+default-groups = ["dev", "analytics", "hub"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "game_backend"]

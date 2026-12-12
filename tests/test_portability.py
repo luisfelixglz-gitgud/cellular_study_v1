@@ -536,16 +536,25 @@ def test_el_dockerfile_no_fija_rutas_del_anfitrion():
     assert "USER biolab" in txt  # no corre como root
 
 
-def test_huggingface_hub_esta_declarado_porque_cellgemma_lo_importa():
-    """`biolab/cellgemma.py` importa huggingface_hub directamente. Hasta el
-    2026-12-12 solo llegaba de rebote como dependencia de transformers, y nada
-    en el repositorio lo mencionaba: un cambio suyo lo dejaria fuera sin aviso.
+def test_huggingface_hub_esta_en_las_dependencias_base_y_no_solo_en_la_pila_gpu():
+    """`biolab/cellgemma.py` importa huggingface_hub y safetensors directamente,
+    y `scripts/normalized_recovery.py` los necesita para bajar y cargar el
+    decoder SIN GPU. Declararlos solo en requirements-gpu.txt rompe el analisis
+    en una maquina de CPU: medido el 2026-12-12 en Colab, `ModuleNotFoundError:
+    No module named 'huggingface_hub'` con el entorno recien sincronizado.
     """
     src = (REPO_ROOT / "biolab" / "cellgemma.py").read_text(encoding="utf-8")
     assert "from huggingface_hub import" in src
+    cfg = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    hub = cfg.split("hub = [", 1)[1].split("]", 1)[0]
+    assert "huggingface_hub" in hub and "safetensors" in hub
+    # Y el grupo tiene que instalarse por defecto, o `uv sync` no lo traeria.
+    groups = cfg.split("default-groups = [", 1)[1].split("]", 1)[0]
+    assert '"hub"' in groups
+    # Sin duplicar: dos declaraciones del mismo paquete acaban divergiendo.
     reqs = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
     declared = [ln.strip() for ln in reqs.splitlines() if ln.strip() and not ln.startswith("#")]
-    assert any(ln.startswith("huggingface_hub") or ln.startswith("huggingface-hub") for ln in declared)
+    assert not [ln for ln in declared if ln.replace("-", "_").startswith(("huggingface_hub", "safetensors"))]
 
 
 def test_el_prefijo_con_signos_conserva_el_orden_y_corta_donde_la_puerta():
