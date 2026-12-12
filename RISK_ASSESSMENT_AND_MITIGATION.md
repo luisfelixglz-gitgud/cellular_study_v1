@@ -541,6 +541,27 @@ réplicas de la misma perturbación y la misma precisión comparten poco más de
 es lo que justifica exigir `MIN_SAMPLES_CLEAN` réplicas en vez de fiarse de una.
 
 
+### 4n. R14 — "truncada" confundia el tope de tokens con el corte por densidad (corregido)
+
+**Medido** el 2026-12-12 en el piloto de 20 dianas retenidas (120 replicas, L4 bf16): el 70 % de las
+replicas salian marcadas `truncada` con 1500-2900 tokens generados, muy por debajo del tope de 8192.
+
+**Causa.** `truncated` se calculaba como `not stopped_at_eos`. El cortador de densidad
+(`cellgemma.density_stopper`) es un `StoppingCriteria`: para la generacion sin emitir token de parada,
+asi que su corte era indistinguible del tope de tokens.
+
+**Por que importa.** Son dos cosas opuestas. El tope mutila una lista legitima y por eso
+`calibrate_precision.compare` descarta esas replicas; el cortador corta justo la cola que el criterio
+de `biolab/degeneration.py` iba a descartar, y su prefijo es valido. Con la etiqueta mezclada,
+`compare` descartaba replicas buenas y `eos_token_length` se calculaba sobre listas que nunca vieron
+un EOS.
+
+**Corregido.** Cada replica trae `stop_reason` en `{eos, density, max_tokens, other}`; `truncated`
+significa ahora solo `max_tokens`. `compare` descarta unicamente `max_tokens` y `eos_token_length`
+usa `stopped_at_eos`.
+
+**Riesgo abierto.** Los informes de calibracion anteriores al 2026-12-12 llevan el recuento viejo:
+sus `truncated_replicas` mezclan los dos motivos y hay que releerlos con eso en mente.
 ### 4o. R15 — SNR fabricado para los genes que el modelo no nombra (corregido)
 
 **Hallazgo** del hilo del transcrito el 2026-12-12, verificado en `main` 3817975.

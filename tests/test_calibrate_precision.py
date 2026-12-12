@@ -259,3 +259,23 @@ def test_si_la_copia_falla_la_corrida_sigue(tmp_path, capsys):
     cal._flush({}, {}, out, bloqueado / "sub" / "r.json")
     assert out.exists()
     assert "no se pudo escribir la copia" in capsys.readouterr().out
+
+
+# ----------------------------------------------- motivo de parada (piloto 2026-12-12)
+def test_el_motivo_de_parada_distingue_densidad_de_tope_de_tokens():
+    """El 70 % de las replicas del piloto salian marcadas "truncada" con 1500-2900
+    tokens de 8192: el cortador de densidad tampoco emite token de parada, asi que
+    `not stopped_at_eos` las contaba como mutiladas por el tope. Son cosas
+    distintas: el tope corta una lista legitima, el cortador corta la cola que se
+    iba a descartar.
+    """
+    assert cal.stop_reason(True, False, 900, 8192) == "eos"
+    assert cal.stop_reason(False, True, 2444, 8192) == "density"
+    assert cal.stop_reason(False, False, 8192, 8192) == "max_tokens"
+    assert cal.stop_reason(False, False, 300, 8192) == "other"
+
+
+def test_el_eos_gana_al_cortador_si_ambos_marcan():
+    """Si la secuencia trae token de parada, cerro: el cortador pudo marcar su
+    fila del grupo sin ser quien la termino."""
+    assert cal.stop_reason(True, True, 1000, 8192) == "eos"
