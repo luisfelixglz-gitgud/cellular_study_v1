@@ -238,3 +238,24 @@ def test_una_replica_sin_stats_no_cuenta_como_aprovechable():
     runs = {("nf4", 0): {"truncated": False}}
     assert cal.count_usable(runs, ["nf4"]) == {"nf4": 0}
     assert cal.unusable_detail(runs)["nf4/0"]["degenerate_throughout"] is None
+
+
+def test_el_informe_se_puede_escribir_dos_veces_para_sobrevivir_al_runtime(tmp_path):
+    """El volcado incremental no salva nada si el disco entero desaparece: el
+    2026-12-12 Colab recicló el runtime y se perdió el JSON de 20 generaciones."""
+    out = tmp_path / "a" / "r.json"
+    mirror = tmp_path / "unidad" / "r.json"
+    cal._flush({"plan": {"targets": ["MYC"]}}, {"MYC": {("nf4", 0): {"text": "+A"}}}, out, mirror)
+    assert json.loads(out.read_text(encoding="utf-8")) == json.loads(mirror.read_text(encoding="utf-8"))
+    assert json.loads(out.read_text(encoding="utf-8"))["raw"]["MYC"]["nf4/0"]["text"] == "+A"
+
+
+def test_si_la_copia_falla_la_corrida_sigue(tmp_path, capsys):
+    """Perder la copia es menos grave que perder una GPU en vuelo, así que el
+    fallo avisa y no levanta."""
+    out = tmp_path / "r.json"
+    bloqueado = tmp_path / "fichero"
+    bloqueado.write_text("no soy un directorio", encoding="utf-8")
+    cal._flush({}, {}, out, bloqueado / "sub" / "r.json")
+    assert out.exists()
+    assert "no se pudo escribir la copia" in capsys.readouterr().out

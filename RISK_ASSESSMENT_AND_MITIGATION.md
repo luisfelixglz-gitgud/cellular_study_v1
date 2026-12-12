@@ -500,3 +500,43 @@ Riesgo abierto: una partición al azar mezcla células de lotes o pocillos disti
 entonces el techo incluye variación técnica que el modelo no puede predecir. Al elegir el conjunto
 retenido hay que mirar si la verdad trae esa información y, si la trae, partir por lote.
 
+### §4m — Calibración NF4 vs bf16: cerrada, con tres cosas abiertas (2026-12-12)
+
+Corrida en una NVIDIA L4 de 23 GB, MYC y TP53, 5 réplicas, 20 generaciones, `T = 0.7`,
+`max_new_tokens = 8192`, dataset `k562`, sin offload. **El JSON del informe se perdió** porque Colab
+recicló `/content` al terminar la sesión; la salida estándar completa, réplica por réplica, está en
+`informes/calibracion_nf4_vs_bf16_L4_2026-12-12.md` de la carpeta compartida del proyecto.
+
+Medianas por tipo de pareja:
+
+| pareja | sign_agreement | jaccard_topk | rank_spearman | lfc_spearman |
+|---|---|---|---|---|
+| intra_bf16 | 0.9966 | 0.3819 | 0.8116 | 0.8858 |
+| intra_nf4 | 0.9940 | 0.3860 | 0.8393 | 0.8901 |
+| inter | 0.9954 | 0.4526 | 0.8510 | 0.9273 |
+
+Wilcoxon con corrección FDR: ninguna diferencia significativa; la más baja es `jaccard_topk`
+(p = 0.078, q = 0.3125).
+
+**Veredicto: NF4 es aceptable**, por el criterio acordado de antemano, que era comparar la discrepancia
+inter-precisión contra el ruido intra-precisión y no un umbral fijo. La discrepancia inter
+(`lfc_spearman` 0.927) no supera el ruido intra (0.886 y 0.890): las dos precisiones no se separan más
+entre sí que una precisión de sí misma. Velocidad medida: bf16 9.8 tok/s con 15.1 GiB de pico, NF4
+7.7 tok/s con 9.6 GiB, o sea bf16 un 28 % más rápido donde la VRAM da. La elección de precisión es por
+máquina, no de calidad.
+
+Lo que **no** se puede concluir, y queda abierto:
+
+1. **Wilcoxon no significativo no prueba equivalencia.** Con tan pocas parejas la prueba no tiene
+   potencia, y ausencia de evidencia no es evidencia de ausencia. Afirmar equivalencia exige un margen
+   definido de antemano (TOST) o un intervalo de confianza bootstrap de inter − intra.
+2. **Las métricas se calcularon con las colas degeneradas dentro**, antes de §4j y §4k. Hay que
+   recalcularlas sobre prefijos aprovechables antes de usarlas como línea base de nada.
+3. **`inter > intra` en `jaccard_topk` y `lfc_spearman`** debería ser al revés o igual. [hipotesis] La
+   explicación más simple es el reparto de réplicas degeneradas entre los conjuntos de parejas, más el
+   distinto número de parejas de cada conjunto; se falsa recalculando sobre prefijos, o sea con (2).
+
+Dato aprovechable de paso: `jaccard_topk` intra ≈ 0.38 mide el ruido de muestreo a `T = 0.7`. Dos
+réplicas de la misma perturbación y la misma precisión comparten poco más de un tercio del top-K, y eso
+es lo que justifica exigir `MIN_SAMPLES_CLEAN` réplicas en vez de fiarse de una.
+

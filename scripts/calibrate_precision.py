@@ -382,12 +382,27 @@ def compare(runs: dict, control, decoder, genes_of_interest: list[str]) -> dict:
     return out
 
 
-def _flush(report: dict, runs: dict, out: Path) -> None:
-    """Vuelca el informe con las generaciones que haya, sin pisar lo ya escrito
-    si todavia no hay nada. Se llama tras cada bloque y al final."""
+def _flush(report: dict, runs: dict, out: Path, mirror: Path | None = None) -> None:
+    """Vuelca el informe con las generaciones que haya. Se llama tras cada bloque
+    y al final.
+
+    `mirror` escribe una segunda copia en otra ruta, pensada para una unidad
+    montada. El volcado incremental no salva nada si el disco entero desaparece:
+    el 2026-12-12 Colab recicló el runtime al terminar y se perdió el JSON de una
+    corrida de 20 generaciones (RISK §4m). Un fallo al escribir la copia NO corta
+    la corrida, porque perder la copia es menos grave que perder la GPU en vuelo.
+    """
     report["raw"] = {t: {f"{p}/{s}": r for (p, s), r in v.items()} for t, v in runs.items()}
+    payload = json.dumps(report, indent=2, default=str, ensure_ascii=False)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(report, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
+    out.write_text(payload, encoding="utf-8")
+    if mirror is None:
+        return
+    try:
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        mirror.write_text(payload, encoding="utf-8")
+    except OSError as exc:
+        print(f"AVISO: no se pudo escribir la copia en {mirror}: {type(exc).__name__}: {exc}")
 
 
 def summarize(per_pert: dict) -> dict:
@@ -484,6 +499,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--dry-run", action="store_true", help="plan y coste, sin cargar el modelo")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "reports" / "calibrate_precision.json")
+    ap.add_argument(
+        "--mirror",
+        type=Path,
+        default=None,
+        help="segunda copia del informe, para una unidad montada (p. ej. Drive). En un entorno "
+        "efimero el volcado incremental no salva nada si el disco se recicla con el runtime: asi se "
+        "perdio el JSON de una corrida de 20 generaciones el 2026-12-12 (RISK §4m)",
+    )
     args = ap.parse_args(argv)
 
     from biolab import cellgemma as cg
@@ -607,7 +630,7 @@ def main(argv: list[str] | None = None) -> int:
         # replica) y todo lo que viene despues es barato y puede fallar. Escribir
         # solo al final significa perder la corrida entera por un fallo de
         # graficado, que es lo que paso el 2026-12-12.
-        _flush(report, runs, args.out)
+        _flush(report, runs, args.out, args.mirror)
 
     finished = [r["n_new_tokens"] for v in runs.values() for r in v.values() if not r["truncated"]]
     report["eos_token_length"] = (
@@ -656,8 +679,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  wilcoxon {t['metric']:<20} p={t['p']} q={t.get('q_fdr')}")
     else:
         report["note"] = f"solo {precisions[0]}: sin comparacion de precision"
-    _flush(report, runs, args.out)
-    print(f"\nInforme: {args.out}")
+    _flush(report, runs, args.out, args.mirror)
+    print(f"\nInforme: {args.out}" + (f" (copia en {args.mirror})" if args.mirror else ""))
     return 0
 
 
