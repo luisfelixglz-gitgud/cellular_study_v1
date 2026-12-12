@@ -466,6 +466,10 @@ def residuals_from_legacy(
     else:
         snr = replicate_snr(snr_matrix)
 
+    # Un gen sin dispersion entre replicas no tiene SNR definido (NaN): no se le
+    # inventa un valor ni se le cuela con el tope del estimador. Se queda fuera
+    # de las filas, asi que no entra ni en el top-K ni en `snr_median`.
+    defined = [i for i in range(len(genes)) if np.isfinite(snr[i])]
     rows = [
         GeneResidual(
             gene_symbol=g,
@@ -477,9 +481,14 @@ def residuals_from_legacy(
             network_degree=0.0,  # lo rellena el paso PPI (STRING) aguas abajo
             embed_cluster=_stable_cluster(g),
         )
-        for i, g in enumerate(genes)
+        for i, g in ((i, genes[i]) for i in defined)
     ]
-    rows.sort(key=lambda x: abs(x.robust_z), reverse=True)
+    # En una perturbacion simple el residual es cero por construccion (R12), asi
+    # que `robust_z` tambien lo es y ordenar por el no ordena nada: devolvia los
+    # primeros `top_k` genes del vocabulario, en su orden de entrada. Ahi la
+    # magnitud que existe es el propio delta.
+    key = (lambda x: abs(x.delta_combo)) if combo_set is None else (lambda x: abs(x.robust_z))
+    rows.sort(key=key, reverse=True)
     return rows[:top_k], combo_result, smp
 
 

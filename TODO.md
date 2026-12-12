@@ -375,3 +375,14 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 - Pendiente: la seleccion de 20 del 2026-12-12 12:0xZ salio del criterio viejo. Hay que rehacerla con
   el criterio corregido. Las replicas ya generadas NO se pierden: el piloto es un subconjunto del
   conjunto retenido de 96 y cuentan igual.
+
+## R15 (SNR fabricado) — pendientes
+
+- `replicate_snr` con M < 2 devuelve ceros en vez de NaN: mismo tipo de valor inventado que se
+  acaba de quitar para sd=0. No afecta a la puerta porque esas filas caen por `MIN_SAMPLES_CLEAN`.
+- Pendiente de otro hilo y sin tocar aqui: `CellGemmaSampler.sample_delta` no usa `usable_prefix` ni
+  la parada por densidad, asi que decodifica la cola degenerada; y `n_duplicates` /
+  `duplicate_positions` siguen sin llegar al Parquet pese a RISK 4c.
+- El LFC decodificado va contra `controls.cells[cell_idx]`, UNA celula (mismo dropout que el PR 45) y
+  en escala log1p natural, frente al `log2_fold_change` de Arc: hay que fijar la conversion antes de
+  calcular Normalized Recovery.

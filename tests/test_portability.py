@@ -331,8 +331,16 @@ def test_el_snr_empirico_usa_ddof_1():
     assert replicate_snr(r)[0] == pytest.approx(esperado)
 
 
-def test_el_snr_empirico_se_acota_sin_dispersion():
-    r = np.array([[2.0], [2.0], [2.0]])
+def test_sin_dispersion_el_snr_es_nan_y_no_el_tope_del_estimador():
+    """Un gen que el modelo no nombra en ninguna replica recibe el mismo delta en
+    todas: sd=0 y media!=0. Acotarlo en 100 le daba el SNR MAXIMO posible a un
+    gen del que no hay ninguna medida de dispersion, y en el camino delta_simple
+    eso es la mayoria de los genes. Un valor ausente es NaN."""
+    assert np.isnan(replicate_snr(np.array([[2.0], [2.0], [2.0]]))[0])
+
+
+def test_con_dispersion_el_snr_sigue_acotado_en_el_tope():
+    r = np.array([[1.0], [1.0 + 1e-12], [1.0]])
     assert replicate_snr(r)[0] == pytest.approx(100.0)
 
 
