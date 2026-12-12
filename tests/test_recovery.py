@@ -7,6 +7,8 @@ import pytest
 
 from biolab.recovery import (
     PUBLISHED_K562,
+    delta_from_means,
+    infer_mean_scale,
     mean_shift_delta,
     normalized_recovery,
     pearson,
@@ -108,3 +110,27 @@ def test_un_gen_con_control_cero_no_puede_subir_en_esta_escala():
     cualquier cosa es 0. Un gen inducido desde cero queda invisible."""
     delta = truth_delta(np.array([5.0]), np.array([0.0]))
     assert delta.tolist() == [0.0]
+
+
+def test_la_escala_de_las_medias_se_infiere_de_la_profundidad():
+    assert infer_mean_scale(1e6)[1] == "cpm"
+    assert infer_mean_scale(12142.0)[1] == "profundidad_informe"
+    assert infer_mean_scale(1.0)[1] == "fraccion"
+    # Y el factor lleva de CPM a la profundidad del informe.
+    assert infer_mean_scale(1e6)[0] == pytest.approx(12142.0 / 1e6)
+
+
+def test_una_profundidad_irreconocible_no_inventa_conversion():
+    factor, etiqueta = infer_mean_scale(37.0)
+    assert factor == 1.0 and etiqueta.startswith("desconocida")
+    assert infer_mean_scale(0.0) == (1.0, "desconocida")
+
+
+def test_el_delta_de_la_verdad_sale_de_sus_propias_medias():
+    """Con las medias absolutas no hace falta nuestra celula control, y un gen
+    inducido desde cero si se ve, al contrario que convirtiendo el log2FC."""
+    d = delta_from_means(np.array([200.0, 0.0]), np.array([100.0, 0.0]), 1.0)
+    assert d[0] == pytest.approx(np.log1p(200.0) - np.log1p(100.0))
+    assert d[1] == 0.0
+    subido = delta_from_means(np.array([50.0]), np.array([0.0]), 1.0)
+    assert subido[0] > 0.0

@@ -138,7 +138,7 @@ def test_la_verdad_se_lleva_a_la_escala_del_informe_cuando_hay_control():
     convertida = nr.rec.truth_delta(np.array([1.0, 1.0, 1.0]), np.array(list(ctrl.values())))
     pred = dict(zip("ABC", (float(x) for x in convertida), strict=True))
     row = nr.score_target(pred, truth, dict.fromkeys("ABC", 0.0), ctrl=ctrl)
-    assert row["truth_scale"] == "delta_log1p"
+    assert row["truth_scale"] == "delta_log1p_control_propio"
     # La prediccion ES la verdad convertida: correlacion perfecta en la escala
     # del informe, y sin embargo nada que ver con el log2FC crudo, que es
     # constante y no tiene varianza.
@@ -155,3 +155,17 @@ def test_el_minimo_de_dianas_para_una_mediana_esta_declarado():
     """Con tres dianas la mediana y el IQR son ruido: el script tiene que decirlo
     en vez de publicar un numero que parece un resultado."""
     assert nr.MIN_TARGETS_FOR_MEDIAN >= 10
+
+
+def test_con_las_medias_de_la_verdad_no_se_usa_nuestro_control():
+    """`de/K562.parquet` trae target_mean y ref_mean: el delta sale con el control
+    de SU experimento, que es mejor que convertir el log2FC con una celula nuestra."""
+    truth = {
+        "A": {"lfc": 1.0, "p_adj": 0.001, "target_mean": 200.0, "ref_mean": 100.0},
+        "B": {"lfc": 0.0, "p_adj": 0.9, "target_mean": 10.0, "ref_mean": 10.0},
+        "C": {"lfc": -1.0, "p_adj": 0.001, "target_mean": 5.0, "ref_mean": 10.0},
+    }
+    ctrl = dict.fromkeys("ABC", 99.0)  # deliberadamente absurdo: no debe usarse
+    row = nr.score_target({"A": 1.0, "B": 0.0, "C": -1.0}, truth, dict.fromkeys("ABC", 0.0), ctrl=ctrl)
+    assert row["truth_scale"] == "delta_log1p_medias_de_la_verdad"
+    assert row["pearson_delta"]["model"] == pytest.approx(0.9, abs=0.1)

@@ -146,3 +146,42 @@ def truth_delta(log2fc: np.ndarray, ctrl_expr: np.ndarray) -> np.ndarray:
     ctrl = np.asarray(ctrl_expr, dtype=float)
     counts = np.expm1(ctrl)
     return np.log1p(counts * np.power(2.0, np.asarray(log2fc, dtype=float))) - ctrl
+
+
+# Profundidad a la que el informe normaliza el pseudobulk antes del log1p
+# [paper M.2.2, Tabla M.4: 12.142 para Nadig & Replogle].
+REPORT_DEPTH = 12142.0
+
+
+def infer_mean_scale(total: float) -> tuple[float, str]:
+    """Factor para llevar las medias de la verdad a la profundidad del informe.
+
+    La verdad de Arc trae `target_mean` y `ref_mean`, las medias absolutas del
+    grupo perturbado y del control, pero no dice en que unidades. La suma sobre
+    todos los genes de una diana lo delata, porque es la profundidad de la
+    libreria: ~1e6 si son CPM, ~12.142 si ya vienen en la del informe, ~1 si son
+    fracciones. Se infiere del dato en vez de fijarlo a mano, y se registra la
+    etiqueta en el informe de salida para que la suposicion quede a la vista.
+
+    Devuelve (factor, etiqueta). Con una suma que no se parece a ninguna de las
+    tres, el factor es 1.0 y la etiqueta lo dice: no se inventa una conversion.
+    """
+    if total <= 0 or not np.isfinite(total):
+        return 1.0, "desconocida"
+    for esperado, etiqueta in ((1e6, "cpm"), (REPORT_DEPTH, "profundidad_informe"), (1.0, "fraccion")):
+        if 0.5 <= total / esperado <= 2.0:
+            return REPORT_DEPTH / esperado, etiqueta
+    return 1.0, f"desconocida_suma_{total:.3g}"
+
+
+def delta_from_means(target_mean: np.ndarray, ref_mean: np.ndarray, scale: float) -> np.ndarray:
+    """Delta de la verdad en la escala del informe, con SU propio control.
+
+    `delta = log1p(y_pert) - log1p(y_ctrl)` [paper Ec. M.3], que es exactamente lo
+    que mide nuestra prediccion. Mejor que convertir el log2FC con nuestra celula
+    control: aqui el control es el de su experimento, la media de las celulas
+    `non-targeting` de la linea, y un gen inducido desde cero no queda invisible.
+    """
+    t = np.asarray(target_mean, dtype=float) * float(scale)
+    r = np.asarray(ref_mean, dtype=float) * float(scale)
+    return np.log1p(t) - np.log1p(r)

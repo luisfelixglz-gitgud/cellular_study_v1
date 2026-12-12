@@ -94,7 +94,14 @@ def read_truth(
     if missing:
         raise ValueError(f"{path}: faltan columnas {sorted(missing)}; hay {sorted(cols)}")
     has_padj = "p_adj" in cols
-    columns = [target_col, gene_col, "log2_fold_change"] + (["p_adj"] if has_padj else [])
+    # Las medias absolutas son el camino bueno: con ellas el delta de la verdad
+    # sale en la escala del informe y con SU control, sin convertir el log2FC.
+    has_means = {"target_mean", "ref_mean"} <= cols
+    columns = [target_col, gene_col, "log2_fold_change"]
+    if has_padj:
+        columns.append("p_adj")
+    if has_means:
+        columns += ["target_mean", "ref_mean"]
     out: dict[str, dict[str, dict]] = {}
     for batch in pf.iter_batches(batch_size=200_000, columns=columns):
         data = batch.to_pydict()
@@ -102,10 +109,14 @@ def read_truth(
             target = str(tgt).upper()
             if keep is not None and target not in keep:
                 continue
-            out.setdefault(target, {})[str(data[gene_col][i]).upper()] = {
+            entry = {
                 "lfc": float(data["log2_fold_change"][i]),
                 "p_adj": float(data["p_adj"][i]) if has_padj else None,
             }
+            if has_means:
+                entry["target_mean"] = float(data["target_mean"][i])
+                entry["ref_mean"] = float(data["ref_mean"][i])
+            out.setdefault(target, {})[str(data[gene_col][i]).upper()] = entry
     return out
 
 
@@ -147,6 +158,7 @@ def score_target(
     truth_genes: Mapping[str, dict],
     ms_delta: Mapping[str, float],
     ctrl: Mapping[str, float] | None = None,
+    mean_scale: float = 1.0,
 ) -> dict:
     """Metricas de una diana para el modelo y para el mean-shift, sobre los
     mismos genes compartidos.
@@ -164,9 +176,17 @@ def score_target(
     lfc = {g: v["lfc"] for g, v in truth_genes.items() if g in ms_delta}
     model, obs_lfc, shared = align(pred, lfc)
     shift = np.array([ms_delta[g] for g in shared], dtype=float)
-    if ctrl is not None and shared:
+    con_medias = bool(shared) and all("ref_mean" in truth_genes[g] for g in shared)
+    if con_medias:
+        obs = rec.delta_from_means(
+            np.array([truth_genes[g]["target_mean"] for g in shared], dtype=float),
+            np.array([truth_genes[g]["ref_mean"] for g in shared], dtype=float),
+            mean_scale,
+        )
+        scale = "delta_log1p_medias_de_la_verdad"
+    elif ctrl is not None and shared:
         obs = rec.truth_delta(obs_lfc, np.array([ctrl[g] for g in shared], dtype=float))
-        scale = "delta_log1p"
+        scale = "delta_log1p_control_propio"
     else:
         obs = obs_lfc
         scale = "log2fc_crudo"
@@ -231,6 +251,13 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"FALLO leyendo la verdad {a.truth}: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
+    primera = next(iter(truth.values()), {})
+    total = sum(v.get("ref_mean", 0.0) or 0.0 for v in primera.values())
+    mean_scale, escala_medias = rec.infer_mean_scale(total) if total else (1.0, "sin_medias")
+    print(
+        f"escala de las medias de la verdad: {escala_medias} (suma de ref_mean {total:.4g}) -> factor {mean_scale:.4g}"
+    )
+
     faltan = sorted(set(run_targets(runs)) - set(truth))
     cobertura = {
         "n_targets_lote": len(runs),
@@ -277,6 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             "El delta se promedia sobre las replicas, y las replicas del piloto comparten celula "
             "control, asi que su dispersion mide ruido de muestreo y no variacion de estado celular.",
         ],
+        "escala_medias_verdad": escala_medias,
         "cobertura": cobertura,
         "by_target": {},
     }
@@ -295,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         if not pred:
             report["by_target"][target] = {"skipped": "ninguna replica con prefijo aprovechable"}
             continue
-        row = score_target(pred, truth[target], ms_delta, ctrl=ctrl_map)
+        row = score_target(pred, truth[target], ms_delta, ctrl=ctrl_map, mean_scale=mean_scale)
         row["n_replicates_used"] = n_used
         report["by_target"][target] = row
         p = row["pearson_delta"]

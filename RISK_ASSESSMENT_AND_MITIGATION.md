@@ -640,7 +640,13 @@ normalizado, `δ = ȳ_real − x̄_ctrl` [paper Ec. M.3, M.2.2, M.3.3.2], y la v
 log1p la dominan los genes muy expresados y el cociente los poco expresados. Correlacionar las dos no mide
 fidelidad biológica.
 
-**Mitigación implementada.** `recovery.truth_delta` convierte con el control que ya tenemos del contrato,
+**Mitigación implementada.** Camino bueno primero: el parquet de Arc trae `target_mean` y `ref_mean`, las
+medias absolutas del grupo perturbado y del control, así que `recovery.delta_from_means` calcula el delta de
+la verdad en la escala del informe y con SU control, que es la media de las células `non-targeting` de la
+línea. La profundidad de la librería se infiere de la suma de `ref_mean` (`recovery.infer_mean_scale`:
+CPM, profundidad del informe o fracción) y la etiqueta se registra en el informe de salida; una suma que no
+se parece a ninguna de las tres no inventa conversión. Como respaldo, cuando la verdad no trae medias,
+`recovery.truth_delta` convierte con el control que ya tenemos del contrato,
 `δ = log1p(expm1(x_ctrl)·2^log2FC) − x_ctrl`, y `scripts/normalized_recovery.py` guarda las dos escalas
 (`pearson_delta` convertida y `pearson_delta_log2fc_crudo`) para que el efecto de la conversión se vea.
 El informe de salida trae un bloque `cobertura` y el script grita cuando hay menos de
