@@ -550,3 +550,62 @@ def test_degenerate_scale_error_devuelve_500_y_no_422(client, env, monkeypatch):
     r = _post(client, str(uuid4()), 1)
     assert r.status_code == 500
     assert "escala robusta degenerada" in r.json()["detail"]
+
+
+def test_semaforo_gpu_devuelve_429_con_retry_after_y_libera_al_terminar(client, env, monkeypatch):
+    import game_backend.adapter_v2 as adapter_v2
+
+    monkeypatch.setenv("BIOLAB_MAX_CONCURRENT_INFERENCE", "1")
+    monkeypatch.setenv("BIOLAB_RETRY_AFTER_S", "7")
+    srv._INFERENCE_SEMAPHORES.clear()
+
+    orig = adapter_v2.resolve_turn_v2_with_state
+    in_flight = threading.Event()
+    release = threading.Event()
+
+    def slow_resolve(action, state=None):
+        if action.turn == 1 and not in_flight.is_set():
+            in_flight.set()
+            assert release.wait(timeout=10), "peticion 1 no se libero a tiempo"
+        return orig(action, state=state)
+
+    monkeypatch.setattr(adapter_v2, "resolve_turn_v2_with_state", slow_resolve)
+
+    out: dict[str, object] = {}
+
+    def run_first():
+        out["first"] = _post(client, str(uuid4()), 1)
+
+    th = threading.Thread(target=run_first)
+    th.start()
+    assert in_flight.wait(timeout=10)
+
+    r_busy = _post(client, str(uuid4()), 1)
+    assert r_busy.status_code == 429
+    assert r_busy.headers.get("Retry-After") == "7"
+
+    release.set()
+    th.join(timeout=10)
+    assert out["first"].status_code == 200
+    # tras liberar, una nueva peticion entra normal
+    assert _post(client, str(uuid4()), 1).status_code == 200
+
+
+def test_semaforo_gpu_libera_slot_si_inferencia_falla(client, env, monkeypatch):
+    import game_backend.adapter_v2 as adapter_v2
+
+    monkeypatch.setenv("BIOLAB_MAX_CONCURRENT_INFERENCE", "1")
+    srv._INFERENCE_SEMAPHORES.clear()
+
+    orig = adapter_v2.resolve_turn_v2_with_state
+    called = {"n": 0}
+
+    def fail_once(action, state=None):
+        called["n"] += 1
+        if called["n"] == 1:
+            raise ValueError("fallo simulado")
+        return orig(action, state=state)
+
+    monkeypatch.setattr(adapter_v2, "resolve_turn_v2_with_state", fail_once)
+    assert _post(client, str(uuid4()), 1).status_code == 422
+    assert _post(client, str(uuid4()), 1).status_code == 200
