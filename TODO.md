@@ -325,7 +325,11 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
       Excluir `ARID1A`, `PTPN1` y `TGFBR2`, que Norman retiene en entrenamiento, y cruzar con los
       18.238 genes del vocabulario y con `kg_sentences.json`.
 - [ ] `Normalized Recovery` [paper Ec. M.13] en `biolab/analytics.py` contra ese conjunto, con suelo y
-      techo medidos, como puerta real de Go/No-Go.
+      techo medidos, como puerta real de Go/No-Go. El techo ya está: `biolab/split_half.py`
+      (ver RISK §4l). Falta el suelo (control sin perturbar) y el cociente.
+- [ ] Al elegir el conjunto retenido, comprobar si la verdad trae lote o pocillo por célula: si lo trae,
+      el techo se mide partiendo por lote, porque una partición al azar mete variación técnica que el
+      modelo no puede predecir (RISK §4l).
 - [ ] Correr `scripts/build_holdout_set.py` con la lista de dianas de test de VCC 2025 para saber
       cuántos genes sobreviven a los dos cruces (vocabulario del dataset k562 y `kg_sentences.json`)
       **antes** de gastar GPU. Si quedan pocos, el problema siguiente es la potencia estadística de la
