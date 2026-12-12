@@ -279,3 +279,12 @@ def test_el_eos_gana_al_cortador_si_ambos_marcan():
     """Si la secuencia trae token de parada, cerro: el cortador pudo marcar su
     fila del grupo sin ser quien la termino."""
     assert cal.stop_reason(True, True, 1000, 8192) == "eos"
+
+
+def test_el_tope_de_genes_gana_a_la_densidad_pero_no_al_eos():
+    """Orden de precedencia: si la secuencia cerro, cerro. Si no, el tope de
+    genes es un corte limpio dentro del contrato y la densidad es la red de
+    seguridad para lo que degenere antes de llegar al tope."""
+    assert cal.stop_reason(True, True, 1000, 8192, True) == "eos"
+    assert cal.stop_reason(False, True, 1000, 8192, True) == "gene_cap"
+    assert cal.stop_reason(False, True, 1000, 8192, False) == "density"

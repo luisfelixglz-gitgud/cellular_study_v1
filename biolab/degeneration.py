@@ -163,3 +163,25 @@ def usable_prefix(
         degeneration_start=start,
         degenerate_throughout=throughout,
     )
+
+
+def prefix_text(text: str) -> str:
+    """El texto de la replica recortado a su prefijo aprovechable, CON signos.
+
+    `usable_prefix().genes` quita el signo, y el decodificador lo necesita: el
+    signo es el primer rasgo del vector de entrada [paper M.1.3]. Aqui se cuentan
+    las mismas piezas con signo que conto `gene_sequence`, en el mismo orden, y
+    se devuelven las primeras `n_genes`. Una replica degenerada de principio a
+    fin devuelve cadena vacia, no el texto entero.
+    """
+    keep = usable_prefix(text).n_genes
+    if keep == 0:
+        return ""
+    out: list[str] = []
+    for piece in text.split():
+        if piece[:1] not in "+-" or not piece[1:].strip():
+            continue
+        out.append(piece)
+        if len(out) == keep:
+            break
+    return " ".join(out)

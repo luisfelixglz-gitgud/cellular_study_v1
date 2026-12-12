@@ -221,8 +221,10 @@ def cut_at_stop(tokens: Sequence[int], stops: set[int]) -> tuple[list[int], bool
     return [int(x) for x in tokens], False
 
 
-def stop_reason(stopped_at_eos: bool, by_density: bool, n_new: int, max_new_tokens: int) -> str:
-    """Por que acabo la generacion: "eos", "density", "max_tokens" u "other".
+def stop_reason(
+    stopped_at_eos: bool, by_density: bool, n_new: int, max_new_tokens: int, by_gene_cap: bool = False
+) -> str:
+    """Por que acabo: "eos", "gene_cap", "density", "max_tokens" u "other".
 
     Hace falta distinguirlos porque solo una de las paradas es un problema. El
     EOS cierra la lista; el cortador de densidad corta justo la cola que se iba a
@@ -232,6 +234,8 @@ def stop_reason(stopped_at_eos: bool, by_density: bool, n_new: int, max_new_toke
     """
     if stopped_at_eos:
         return "eos"
+    if by_gene_cap:
+        return "gene_cap"
     if by_density:
         return "density"
     if n_new >= max_new_tokens:
@@ -247,6 +251,7 @@ def generate(
     batch: int,
     stop_on_repeat: bool = False,
     stop_on_density: bool = True,
+    max_genes: int | None = None,
 ) -> list[dict]:
     """Genera una replica por semilla con los parametros del contrato.
 
@@ -285,6 +290,9 @@ def generate(
         density = cg.density_stopper(tok, dg.MIN_SEGMENT, dg.THRESHOLD, dg.MIN_SEGMENT) if stop_on_density else None
         if density is not None:
             stoppers.append(density)
+        cap = cg.gene_count_stopper(tok, max_genes) if max_genes else None
+        if cap is not None:
+            stoppers.append(cap)
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
@@ -310,7 +318,8 @@ def generate(
             new, stopped_at_eos = cut_at_stop(out[row_i, n_prompt:].tolist(), stops)
             n_new = len(new)
             by_density = bool(density.hit[row_i]) if density is not None else False
-            reason = stop_reason(stopped_at_eos, by_density, n_new, max_new_tokens)
+            by_cap = bool(cap.hit[row_i]) if cap is not None else False
+            reason = stop_reason(stopped_at_eos, by_density, n_new, max_new_tokens, by_cap)
             rows.append(
                 {
                     "seed": seed,
@@ -333,6 +342,7 @@ def generate(
                     # el tope de tokens se cuentan igual, y son dos cosas distintas:
                     # la primera perdio solo la cola que se iba a descartar.
                     "stopped_by_density": by_density,
+                    "stopped_by_gene_cap": by_cap,
                     # Un gen repetido es salida fuera del contrato (lista de genes
                     # distintos, [paper Ec. M.8]): se corta ahi. No es una lista mas
                     # larga, y de no cortarla llenaria la cache KV hasta el tope.

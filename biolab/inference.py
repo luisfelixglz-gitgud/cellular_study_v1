@@ -439,6 +439,7 @@ class CellGemmaSampler(ReplicateSampler):
                 "no hay desviacion que medir y el SNR no es estimable"
             )
         from biolab import cellgemma as cg
+        from biolab import degeneration as dg
 
         dataset, target = cg.resolve_dataset(cell_line, parts)
         self._load()
@@ -454,6 +455,13 @@ class CellGemmaSampler(ReplicateSampler):
             # una semilla por replica, derivada de rng_seed: reproducible y
             # distinta en cada replica, que es lo que hace el muestreo util
             torch.manual_seed((rng_seed + m) % (2**63 - 1))
+            # Tope en GENES, no en tokens: el informe evalua a 1.000 ranuras de
+            # gen [paper Tabla A.3] y la secuencia objetivo es una lista de genes
+            # [paper Ec. M.8]. `max_new_tokens` queda como red de seguridad.
+            stoppers = [
+                cg.gene_count_stopper(self._tokenizer, cg.OFFICIAL_GENE_SLOTS),
+                cg.density_stopper(self._tokenizer, dg.MIN_SEGMENT, dg.THRESHOLD, dg.MIN_SEGMENT),
+            ]
             with torch.no_grad():
                 out = self._model.generate(
                     **ids,
@@ -461,8 +469,17 @@ class CellGemmaSampler(ReplicateSampler):
                     temperature=self.settings.temperature,
                     max_new_tokens=cg.OFFICIAL_MAX_NEW_TOKENS,
                     eos_token_id=stops,
+                    stopping_criteria=stoppers,
                 )
             text = self._tokenizer.decode(out[0][ids["input_ids"].shape[-1] :], skip_special_tokens=True)
+            # Solo el prefijo aprovechable: la cola degenerada no es prediccion, y
+            # decodificarla metia sus genes en el residual. Misma puerta que el
+            # lote (biolab/degeneration.py), no una regla nueva.
+            if not dg.usable_prefix(text).usable:
+                raise InferenceUnavailable(
+                    "replica degenerada de principio a fin: no hay prefijo aprovechable del que sacar un residual"
+                )
+            text = dg.prefix_text(text)
             res = cg.decode_lfc(text, control, decoder)
             if res.n_genes_used == 0:
                 raise InferenceUnavailable(
