@@ -219,36 +219,95 @@ enriquecido en la respuesta del modelo, y con 25 de 29 genes sin señal `is_clea
       subir `DATASET_VERSION` en el mismo PR que cambie la lectura.
 - [ ] Repetir la medida de cobertura con la diana elegida antes de generar el primer lote.
 
-## Aparcado por el foco en el núcleo científico (decisión del propietario, 2026-12-12)
+## Aplazado hasta el Go/No-Go en GPU (2026-12-12)
 
-El propietario fijó el foco en la salida científica pura: CellGemma, módulos sobre los 18.238 genes y
-SNR sobre el delta directo en knockdown simple, **sin `HomeostasisState` encima**. Lo visual y el juego
-quedan como interfaz aparte que no debe modificar las predicciones. Nada de esto se abandona; se retoma
-después del Go/No-Go del paso 3.
+El propietario fijo foco 100 % cientifico: CellGemma, modulos sobre los 18.238 genes y SNR sobre
+el delta directo en knockdown simple, sin `HomeostasisState` encima. Nada de esta seccion se toca
+hasta que el Go/No-Go (Normalized Recovery) este resuelto. Escrito para retomarlo sin reconstruir
+el contexto.
 
-- [ ] **Capacidades por módulo** (`mito_capacity`, `antiox_capacity`). Son cantidades del motor de
-      juego, no de la ciencia, así que salen del camino científico. Cuando se retomen, lo que ya está
-      decidido y documentado: estimador de **mediana de cocientes** (`biolab.modules.module_capacity`,
-      ver R13) y, si se quiere un conjunto para la capacidad, no vale GO:0016209 tal cual en K562
-      porque incluye globinas (`HBA1`, `HBA2`, `HBB`, `MB`) y peroxidasas generadoras (`MPO`, `LPO`,
-      `EPX`, `TPO`, `DUOX2`, `PTGS1`, `PTGS2`): clasifica por actividad enzimática, no por papel neto.
-- [ ] **Arreglar `homeostasis._panel_capacity`** con el estimador de mediana (R13). Sube
-      `DATASET_VERSION` porque cambia dos columnas del Parquet.
+### Impacto hoy en los resultados: nulo (verificado en el codigo, main 4a578a1)
+
+- `scripts/calibrate_precision.py` no importa `biolab/homeostasis.py`: las corridas NF4 de MYC en
+  K562 no pasan por el motor.
+- Aunque pasaran: sin dosis, el bucle `for d in state.doses` deja `occupancy` en 0 para los tres
+  ejes y `gain_atp`, `gain_cost`, `sens` quedan en 1.0 (neutros), `anti` en 0. Una perturbacion
+  genetica pura no entra en el decaimiento hormonal ni en la ocupacion.
+- Regla provisional vigente (R9, doble reloj): no mezclar filas con distinto `turn_duration_s` en
+  un mismo analisis.
+
+### R9 — escala temporal del eje endocrino
+
+Estado: `decay_turns` insulina 2, cortisol 3, T3 6, con retardos 1/2/4, contados en TURNOS
+(`turn - d.fire_turn`, `biolab/homeostasis.py`), mientras el metabolismo ya corre en segundos
+(`turn_duration_s`). Consecuencia: dos filas con la misma dosis y distinto `turn_duration_s`
+describen farmacocineticas incompatibles y las dos pasan el esquema.
+
+Opciones (la decision sigue abierta):
+
+- A) Factor global unico de compresion temporal. NO SIRVE: las proporciones reales son
+  1 : ~16 : ~288 (insulina : cortisol : T3) y el motor usa 1 : 1.5 : 3. Un solo factor no puede
+  arreglar una relacion equivocada entre ejes; es error de modelo, no de unidad.
+- B) Semivida por eje en turnos, calibrada por separado. Arregla las proporciones pero mantiene el
+  doble reloj: la fila sigue sin saber cuanto dura un turno.
+- C) Segundos reales por eje (recomendada). Cierra el doble reloj. Exige subir `DATASET_VERSION`
+  porque cambia las distribuciones, y un parametro `hormone_time_scale` explicito solo de juego,
+  con rechazo de la fila (`is_clean=False`) cuando sea distinto de 1.0, para que la compresion
+  jugable nunca contamine el dataset cientifico.
+
+PK verificada (lista para usar cuando se retome):
+
+| Hormona | Semivida | Fuente |
+|---|---|---|
+| Insulina | biexponencial: rapida 2.8 min, lenta 5.0 min, fraccion lenta 28 % | Menge et al., Diabetes 60(8):2160-2167, 2011 |
+| Cortisol | 81 +/- 18 min (adultos sanos) | J Clin Endocrinol Metab 83(4):1247, 1998 |
+| Cortisol | 71.2 +/- 8.6 min (n=6, bolo IV 20 mg) | Dorin et al., J Endocr Soc, 2022 (modelo 2) |
+| T3 | 1.0 dia (recambio fraccional 0.68/dia) | Nicoloff et al., J Clin Invest 51(3):473-83, 1972 |
+
+Descartada: Hindmarsh & Charmandari 2015 (76.5 min) es cohorte pediatrica con hiperplasia
+suprarrenal congenita, no adultos sanos; la sustituyen las dos filas de cortisol de arriba.
+
+- [ ] Duda abierta: `occupancy` representa nivel de hormona o efecto en el receptor? Hoy el codigo
+      interpola linealmente de neutro a efecto pleno con la ocupacion, que es una lectura de
+      ocupacion de receptor. Si la respuesta es "efecto", hace falta farmacodinamica (EC50 y Hill
+      por eje), no solo farmacocinetica, y las semividas de la tabla no bastan.
+
+### R10 — `cell_density`
+
+`cell_density` es columna NO NULABLE del Parquet (`biolab/dataset.py`) y no entra en ninguna
+ecuacion (el docstring de `step` lo dice). El riesgo no es el coste: invita a correlacionarla
+luego con la salida, y cualquier correlacion sera confundida. Decidir entre darle una ecuacion con
+fuente (quorum sensing o agotamiento del medio compartido) o degradarla a metadato declarado como
+tal en el esquema.
+
+### Estimador de capacidad de modulo (hallazgo 2026-12-12)
+
+`_panel_capacity` (`biolab/homeostasis.py`) normaliza la MEDIA DE EXPRESION ABSOLUTA de los
+miembros del panel por la mediana del perfil. Con media de valores absolutos, el miembro mas
+expresado domina el modulo: en la practica `mito_capacity` la fija MT-CO1 casi en solitario,
+porque es de los genes mas expresados en cualquier celula. Afecta a toda fila ya generada con las
+columnas `mito_capacity` y `antiox_capacity`, modo juego incluido.
+
+- [ ] Arreglo acordado para cuando se retome: mediana de cocientes gen a gen (cada miembro contra
+      su propia referencia) en vez de media de absolutos. Cambia las distribuciones, asi que sube
+      `DATASET_VERSION` en el mismo PR.
+
+### Capacidades por módulo y receptores (foco científico, 2026-12-12)
+
+Las capacidades (`mito_capacity`, `antiox_capacity`) son cantidades del motor de juego, no de la
+ciencia, así que salen del camino científico junto con el resto de esta sección.
+
+- [ ] Si se quiere un conjunto de genes para la capacidad antioxidante, **GO:0016209 no vale tal cual
+      en K562**: incluye globinas (`HBA1`, `HBA2`, `HBB`, `MB`), que en una eritroleucemia medirían
+      diferenciación eritroide, y peroxidasas generadoras (`MPO`, `LPO`, `EPX`, `TPO`, `DUOX2`,
+      `PTGS1`, `PTGS2`). Clasifica por actividad enzimática, no por papel neto. El conjunto elegido
+      para la **respuesta** es `HALLMARK_REACTIVE_OXYGEN_SPECIES_PATHWAY`
+      (`shared_data/gene_sets/hallmark_reactive_oxygen_species_pathway.tsv`, 44 de 49 presentes).
 - [ ] **`ATTENUATION_FLOOR`**: decisión pendiente sobre bajarlo a 1e-3, quitarlo con aviso ruidoso o
       dejarlo documentado. Medido por otro agente: en colapso severo censura el 95 % de los turnos e
       infla la atenuación 11.1×. No contamina el dataset limpio porque `is_clean()` ya rechaza por
       `homeostatic_collapse` y por `transcriptional_attenuation < 0.25`.
-- [ ] **R9, doble reloj del eje endocrino.** Las semividas con cita ya están reunidas: insulina
-      biexponencial en humanos no diabéticos, t½ rápida 2.8 min y lenta 5.0 min con fracción lenta 28 %
-      (Menge et al., Diabetes 60(8):2160-2167, 2011); cortisol en adultos sanos 81 ± 18 min
-      (JCEM 83(4):1247, 1998) y 71.2 ± 8.6 min (n = 6, bolo IV de 20 mg, Dorin et al., 2022); T3
-      1.0 día (n = 8 eutiroideos, Nicoloff et al., J Clin Invest 1972, doi:10.1172/JCI106835,
-      verificado). Las razones reales son 1 : 12.75 : 240 y los `decay_turns` del motor son 2/4/6, o sea
-      1 : 2 : 3: **no es un error de unidad, es de modelo**. A 1 s por turno, `decay_turns = t½/ln2` da
-      519 para insulina, 6622 para cortisol y 124 649 para T3, y este último supera el tope del contrato
-      (`turn <= 10000`), así que con turnos de 1 s el eje endocrino es invisible en cualquier partida
-      legal.
-- [ ] **Receptores hormonales** (`NR3C1`, `INSR`, `THRB`). Verificado que los tres **sí** están en el
+- [ ] **Receptores hormonales** (`NR3C1`, `INSR`, `THRB`): verificado que los tres **sí** están en el
       vocabulario del dataset k562, así que el eje tiene lectura posible cuando se retome.
 
 ## Para el Go/No-Go del paso 3
@@ -259,7 +318,10 @@ después del Go/No-Go del paso 3.
 - [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables.
 - [ ] **Conjunto de K562 retenido contra el que medir.** Es lo único que no depende de código: sin
       verdad observada no hay `Normalized Recovery`, porque su suelo es el control sin perturbar y su
-      techo es el split-half de las réplicas reales del dataset, no de nuestras generaciones. Hay que
-      decidir de dónde sale.
+      techo es el split-half de las réplicas reales del dataset, no de nuestras generaciones. Decidido
+      por el propietario (2026-12-12): los objetivos de test de VCC 2025 y Norman que el informe pone
+      en cuarentena en las cuatro líneas de Nadig & Replogle, con verdad CRISPRi de GEO GSE264667.
+      Excluir `ARID1A`, `PTPN1` y `TGFBR2`, que Norman retiene en entrenamiento, y cruzar con los
+      18.238 genes del vocabulario y con `kg_sentences.json`.
 - [ ] `Normalized Recovery` [paper Ec. M.13] en `biolab/analytics.py` contra ese conjunto, con suelo y
       techo medidos, como puerta real de Go/No-Go.
