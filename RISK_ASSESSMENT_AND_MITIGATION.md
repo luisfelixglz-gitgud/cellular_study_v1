@@ -213,15 +213,42 @@ aislados, 5 a 7 repetidos en ~500 genes (≈ 1 %). Y la semilla 0 **sí cerró c
 mutilaba listas válidas, y descartarlas después borraba el 100 % de las réplicas. Corregido: la
 parada pasa a ser opcional (`--stop-on-repeat`, solo diagnóstico) y por defecto no se corta.
 
-**Qué se hace con los repetidos.** El contrato no lo dice, porque las secuencias de entrenamiento no
+**Qué se hace con los repetidos (regla blindada, confirmada por el propietario el 2026-12-12).** El contrato no lo dice, porque las secuencias de entrenamiento no
 los tienen `[paper Ec. M.8]`, y el código de la guía tampoco deduplica `[docs]`: al escribir el
 residual por índice, la última aparición sobreescribe a la primera sin avisar. `dedupe_keep_first`
 conserva la **primera** aparición, porque la posición *es* el rango y la primera es la mejor
 rankeada; la segunda mención es el artefacto. Los rangos y los tamaños `len(up)`/`len(down)` que
 recibe el decoder se calculan ya sobre la lista deduplicada. El recuento va al informe: si algún día
 sube de ese ~1 %, deja de ser un desliz. El mismo gen con los dos signos se cuenta aparte, porque es
-una contradicción, no un duplicado. Esto todavía no cambia ninguna distribución de salidas, porque
-`biolab/inference.py` aún no usa este módulo; cuando se conecte, sube `DATASET_VERSION`.
+una contradicción, no un duplicado.
+
+Cómo queda blindada, a pedido del propietario:
+
+- **Un solo camino.** La regla vive en `cellgemma.dedupe_keep_first`, la llama `decoder_features` y de
+  ahí sale todo. `calibrate_precision.py` no la reimplementa: llama a la misma función. `decode_lfc`
+  devuelve un `DecodedResidual` con campos nombrados, así que añadir trazabilidad no rompe a quien
+  llama ni invita a indexar por posición.
+- **Seguro, no confianza.** `decoder_features` lanza `DecoderContractViolation` si al decoder llegan
+  índices repetidos o si el número de filas de rasgos no coincide con el de índices. Si alguien quita
+  o invierte la deduplicación, eso salta en vez de escribir dos veces el mismo residual.
+- **Tests de regresión.** Uno sustituye `dedupe_keep_first` por una versión que no deduplica y exige
+  que el seguro salte; otro fija que se conserva la primera aparición y no la última; otro, que
+  `decode_lfc` registre los duplicados y sus posiciones.
+- **Trazabilidad por fila.** Cada réplica registra cuántos duplicados tenía, en qué posiciones y qué
+  genes eran, y cuántos genes traían los dos signos. Así se puede revisar la regla más adelante sin
+  regenerar nada.
+
+**Desviación deliberada del código oficial.** `[docs]` El `parse_output_sentence` de la guía no
+deduplica, y al escribir el residual por índice la última aparición sobreescribe a la primera sin
+avisar: el pipeline oficial se queda, en silencio, con la mención peor rankeada. Nos apartamos de eso
+a propósito. La regla es `[hipotesis]`: es la lectura coherente con que la posición sea el rango
+`[paper Ec. M.8]`, pero no está verificada contra datos. Queda por falsar en el paso 3, comparando
+las dos reglas (primera frente a última aparición) contra el conjunto de validación de K562; con ~1 %
+de genes afectados, la diferencia esperada es pequeña, y eso también hay que decirlo.
+
+Esto todavía no cambia ninguna distribución de salidas, porque `biolab/inference.py` aún no usa este
+módulo. **Decidido:** el PR que conecte el módulo al Parquet añade las columnas de trazabilidad
+(`n_duplicates`, `duplicate_positions`) y sube `DATASET_VERSION` ahí, no antes.
 
 **Lo que queda por medir.** Solo conocemos una longitud real hasta EOS (923 tokens): a las otras
 cuatro las cortó el tope de 1024 que se puso a propósito. Hasta tener las cinco no se puede fijar el
