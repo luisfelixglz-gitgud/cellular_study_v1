@@ -31,13 +31,22 @@ lo instala por defecto; la imagen Docker no.
 from __future__ import annotations
 
 import logging
+import os
 from itertools import combinations
 from pathlib import Path
 from typing import Any
 
-import matplotlib
+# MPLBACKEND se lee y se VALIDA al importar matplotlib, asi que un backend
+# interactivo puesto por el entorno (Colab fija module://matplotlib_inline...)
+# revienta el import antes de que `use()` pueda hacer nada, y con el revienta
+# cualquier cosa que importe este modulo, aunque solo quiera `bh_fdr`. Eso
+# costo 25 minutos de GPU el 2026-12-12. Se fija ANTES del import; `force=True`
+# cubre el caso de que pyplot ya estuviera importado por otro modulo.
+os.environ["MPLBACKEND"] = "Agg"
 
-matplotlib.use("Agg")  # sin pantalla: corre igual en CI, Docker o por SSH
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg", force=True)  # sin pantalla: corre igual en CI, Docker, Colab o por SSH
 
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402

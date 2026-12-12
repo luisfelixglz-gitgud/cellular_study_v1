@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 
 import numpy as np
 import pytest
@@ -162,3 +163,31 @@ def test_parse_stats_sin_repeticiones_no_inventa_posicion():
     assert st["first_repeat"] is None
     assert st["first_repeat_at"] is None
     assert st["n_repeat_positions"] == 0
+
+
+# --------------------------------------------- guardado incremental y backend
+def test_el_informe_se_guarda_antes_de_resumir(tmp_path):
+    """Regresion de un fallo que costo 25 minutos de GPU el 2026-12-12: el script
+    escribia el JSON solo al final, asi que un fallo en summarize() perdia las 20
+    generaciones. _flush vuelca lo que haya con las generaciones dentro."""
+    out = tmp_path / "r.json"
+    report = {"plan": {"x": 1}}
+    runs = {"MYC": {("nf4", 0): {"text": "+MYC", "n_new_tokens": 10}}}
+    cal._flush(report, runs, out)
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert saved["raw"]["MYC"]["nf4/0"]["text"] == "+MYC"
+    assert saved["plan"] == {"x": 1}
+
+
+def test_analytics_fuerza_el_backend_sin_pantalla(monkeypatch):
+    """CLAUDE.md §3 pide Agg. MPLBACKEND se VALIDA al importar matplotlib, asi que
+    un backend interactivo del entorno (Colab) revienta el import y con el
+    cualquier importacion de analytics, aunque solo quiera bh_fdr."""
+    import importlib
+
+    monkeypatch.setenv("MPLBACKEND", "module://matplotlib_inline.backend_inline")
+    mod = importlib.import_module("biolab.analytics")
+    importlib.reload(mod)
+    import matplotlib
+
+    assert matplotlib.get_backend().lower() == "agg"
