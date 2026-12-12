@@ -238,13 +238,22 @@ class CellGemmaSampler(ReplicateSampler):
     real se comprueba al cargar y, si no entra, falla con el numero en el mensaje
     en vez de con un OOM opaco de CUDA.
 
-    SIN VERIFICAR EN ESTA MAQUINA. No hay pesos locales ni GPU disponible en el
-    entorno donde se escribio, asi que la ruta de carga e inferencia esta
-    implementada pero no ejecutada. Los tests cubren la resolucion de modo, la
-    construccion del prompt y que el fallo sea ruidoso; NO cubren una generacion
-    real. El id por defecto (google/cellgemma-e4b) viene de la configuracion y no
-    esta comprobado contra el Hub: si no existe o requiere aceptar licencia, la
-    carga fallara con el error del Hub, que es la informacion util.
+    CONTRATO OFICIAL (v3.0.0). El prompt, el muestreo y la decodificacion los
+    pone `biolab/cellgemma.py`, que implementa la guia de gemma.ai: preambulo
+    fijo, frase del grafo de conocimiento para el knockdown, `Source:` con los
+    1000 genes mas expresados de la celula control, `Mean Global prediction:` y
+    `Target:`, envuelto en los turnos de Gemma 4. La salida es una lista rankeada
+    `+GEN`/`-GEN` que el `ExpressionDecoder` del dataset convierte en LFC por gen
+    sobre TODO el vocabulario del dataset (18.238 genes en k562), no sobre un
+    panel de 29.
+
+    El prompt casero anterior (`cell_line: ... deltas:`, que pedia N floats) era
+    un formato ajeno al entrenamiento del modelo: devolvia `+GEN`/`-GEN` y el
+    parseo lo rechazaba. Ver R0b en RISK_ASSESSMENT_AND_MITIGATION.md.
+
+    La carga y la generacion necesitan GPU, pesos y `torch`, asi que no se
+    ejecutan en CI: los tests cubren la resolucion de modo, el contrato puro de
+    `cellgemma.py` y que el fallo sea ruidoso.
     """
 
     backend = "cellgemma"
@@ -256,6 +265,10 @@ class CellGemmaSampler(ReplicateSampler):
         self._model = None
         self._tokenizer = None
         self._genes: tuple[str, ...] | None = None
+        # contrato oficial, cacheado por dataset: (ControlCell, decoder, kg)
+        self._contracts: dict[str, tuple] = {}
+        self._kg: dict | None = None
+        self._controls: dict | None = None
 
     # ------------------------------------------------------------- carga
     def _device_map(self, device: str, auto_cls):
@@ -381,22 +394,60 @@ class CellGemmaSampler(ReplicateSampler):
         )
 
     # --------------------------------------------------------- muestreo
+    # ---------------------------------------------- contrato oficial
+    def _contract(self, dataset: str):
+        """(ControlCell, decoder, kg_sentences) del dataset, cacheado.
+
+        Los tres artefactos salen del repo del modelo. La primera llamada los
+        descarga; despues salen de HF_HOME. Se cachean por dataset porque el
+        `Source:` y la linea base son los MISMOS para todas las replicas y todos
+        los brazos: si cambiaran, los vectores no serian restables.
+        """
+        from biolab import cellgemma as cg
+
+        if dataset in self._contracts:
+            return self._contracts[dataset]
+        if self._kg is None:
+            self._kg = cg.load_hub_json("kg_sentences.json", self.settings.model_id)
+        if self._controls is None:
+            self._controls = cg.load_hub_json("controls_sample.json", self.settings.model_id)
+        decoder, mean_delta = cg.load_decoder(dataset, self.settings.model_id)
+        control = cg.load_control_cell(dataset, 0, self._controls, mean_delta)
+        self._contracts[dataset] = (control, decoder, self._kg)
+        return self._contracts[dataset]
+
+    def _stop_token_ids(self) -> list[int]:
+        """La parada de la guia oficial, literal: fin de secuencia y cierre de
+        turno. La guia NO aplica corte top-K y dice que el modelo para solo."""
+        turn_end = self._tokenizer.convert_tokens_to_ids("<turn|>")
+        stops = [self._tokenizer.eos_token_id]
+        if turn_end is not None and turn_end != self._tokenizer.unk_token_id:
+            stops.append(turn_end)
+        return [t for t in stops if t is not None]
+
     def sample_delta(self, cell_line, parts, *, n_samples, rng_seed) -> ReplicateSet:
+        """M replicas del LFC por gen sobre TODO el vocabulario del dataset.
+
+        El prompt es identico en las M replicas a proposito: la variacion tiene
+        que venir solo del muestreo a T=CELLGEMMA_TEMPERATURE. Si el prompt
+        cambiara, la desviacion entre replicas mediria dos cosas a la vez y el
+        SNR dejaria de ser atribuible al muestreo.
+        """
         if n_samples < 2:
             raise ValueError(
                 "el modo cientifico necesita n_samples >= 2: con una sola replica "
                 "no hay desviacion que medir y el SNR no es estimable"
             )
+        from biolab import cellgemma as cg
+
+        dataset, target = cg.resolve_dataset(cell_line, parts)
         self._load()
         import torch
 
-        from game_backend.server import load_basal_profile  # perezoso: evita ciclo
-
-        basal = load_basal_profile(cell_line)
-        genes = self.gene_panel(cell_line, basal)
-        ppi = load_string_context(genes, self.settings)
-        prompt = self.build_prompt(cell_line, parts, genes, ppi)
-        ids = self._tokenizer(prompt, return_tensors="pt").to(self._model.device)
+        control, decoder, kg = self._contract(dataset)
+        prompt = cg.wrap_turns(cg.build_prompt(cg.knockdown_text(target, kg), control))
+        ids = self._tokenizer(prompt, return_tensors="pt", add_special_tokens=False).to(self._model.device)
+        stops = self._stop_token_ids()
 
         deltas: list[Mapping[str, float]] = []
         for m in range(n_samples):
@@ -408,34 +459,19 @@ class CellGemmaSampler(ReplicateSampler):
                     **ids,
                     do_sample=True,
                     temperature=self.settings.temperature,
-                    max_new_tokens=8 * len(genes),
+                    max_new_tokens=cg.OFFICIAL_MAX_NEW_TOKENS,
+                    eos_token_id=stops,
                 )
             text = self._tokenizer.decode(out[0][ids["input_ids"].shape[-1] :], skip_special_tokens=True)
-            deltas.append(self._parse(text, genes))
+            res = cg.decode_lfc(text, control, decoder)
+            if res.n_genes_used == 0:
+                raise InferenceUnavailable(
+                    "replica sin ningun gen del vocabulario del dataset: el residual "
+                    "quedaria identicamente cero y eso es imputacion silenciosa a la "
+                    "linea base, no una prediccion de 'sin efecto'"
+                )
+            deltas.append(dict(zip(control.genes, (float(x) for x in res.lfc), strict=True)))
         return ReplicateSet(tuple(deltas), self.backend, self.snr_provenance)
-
-    @staticmethod
-    def _parse(text: str, genes: Sequence[str]) -> dict[str, float]:
-        """Parseo estricto: una replica mal formada se descarta con error, no se
-        rellena con ceros. Rellenar introduciria un sesgo hacia 'sin efecto' que
-        bajaria la varianza y subiria el SNR de forma artificial."""
-        vals: list[float] = []
-        for tok in text.replace("\n", ",").split(","):
-            tok = tok.strip()
-            if not tok:
-                continue
-            try:
-                vals.append(float(tok))
-            except ValueError:
-                continue
-            if len(vals) == len(genes):
-                break
-        if len(vals) != len(genes):
-            raise InferenceUnavailable(
-                f"replica mal formada: {len(vals)} valores para {len(genes)} genes. "
-                "No se rellena con ceros: sesgaria la varianza a la baja."
-            )
-        return dict(zip(genes, vals, strict=True))
 
 
 # ------------------------------------------------------------------ fabrica
