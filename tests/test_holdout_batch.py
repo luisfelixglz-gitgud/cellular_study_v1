@@ -1,0 +1,142 @@
+"""Reanudado y fragmentacion del lote retenido (scripts/generate_holdout_batch.py).
+
+Sin GPU ni red: solo las funciones puras que deciden QUE se genera. Lo que
+genera de verdad vive en calibrate_precision.generate, que ya tiene sus tests.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+
+import pytest
+
+from biolab.config import REPO_ROOT
+
+_spec = importlib.util.spec_from_file_location(
+    "generate_holdout_batch", REPO_ROOT / "scripts" / "generate_holdout_batch.py"
+)
+ghb = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = ghb
+_spec.loader.exec_module(ghb)
+
+CONTRACT = {"model_id": "google/cellgemma-e4b", "dataset": "k562", "temperature": 0.7, "max_new_tokens": 8192}
+
+
+def row(seed: int, usable: bool) -> dict:
+    return {"seed": seed, "stats": {"usable": usable, "n_genes_prefix": 300 if usable else 20}}
+
+
+# ------------------------------------------------------------------ entradas
+def test_lee_el_campo_usable_del_conjunto_retenido(tmp_path):
+    p = tmp_path / "k562_holdout_targets.json"
+    p.write_text(json.dumps({"dataset": "k562", "usable": ["myc", "TP53"], "missing_from_kg": ["X"]}), encoding="utf-8")
+    assert ghb.read_targets(p) == ["MYC", "TP53"]
+
+
+def test_un_txt_con_un_gen_por_linea_tambien_vale(tmp_path):
+    p = tmp_path / "lista.txt"
+    p.write_text("# cabecera\nmyc\n\n TP53 \n", encoding="utf-8")
+    assert ghb.read_targets(p) == ["MYC", "TP53"]
+
+
+def test_un_json_sin_usable_ni_targets_falla_en_vez_de_devolver_vacio(tmp_path):
+    p = tmp_path / "otro.json"
+    p.write_text(json.dumps({"n_declared": 100}), encoding="utf-8")
+    with pytest.raises(ValueError):
+        ghb.read_targets(p)
+
+
+# -------------------------------------------------------------- fragmentacion
+def test_los_fragmentos_son_disjuntos_y_cubren_el_conjunto_entero():
+    targets = [f"G{i}" for i in range(96)]
+    a, b = ghb.shard(targets, 0, 2), ghb.shard(targets, 1, 2)
+    assert set(a) & set(b) == set()
+    assert sorted(a + b) == sorted(targets)
+
+
+def test_el_fragmento_es_round_robin_no_un_bloque():
+    """Un bloque dejaria a una maquina con un extremo de la estratificacion por
+    expresion; el round-robin hace que los dos fragmentos la recorran entera."""
+    assert ghb.shard(["A", "B", "C", "D", "E"], 0, 2) == ["A", "C", "E"]
+
+
+def test_un_fragmento_fuera_de_rango_falla():
+    with pytest.raises(ValueError):
+        ghb.shard(["A"], 2, 2)
+
+
+# ------------------------------------------------------------------ reanudado
+def test_sin_fichero_se_generan_todas_las_tentativas():
+    r = ghb.plan_target(None, precision="nf4", min_usable=5, max_attempts=12, contract=CONTRACT)
+    assert not r.done and r.seeds == tuple(range(12))
+
+
+def test_una_diana_ya_completa_no_se_vuelve_a_generar():
+    existing = {"precision": "nf4", "contract": CONTRACT, "replicates": [row(i, True) for i in range(5)]}
+    r = ghb.plan_target(existing, precision="nf4", min_usable=5, max_attempts=12, contract=CONTRACT)
+    assert r.done and r.n_usable == 5 and r.seeds == ()
+
+
+def test_se_continua_en_la_semilla_siguiente_a_la_mayor_vista():
+    """Reutilizar una semilla daria la MISMA replica: no aporta informacion y
+    falsearia la cuenta de aprovechables."""
+    existing = {
+        "precision": "nf4",
+        "contract": CONTRACT,
+        "replicates": [row(0, True), row(1, False), row(2, True)],
+    }
+    r = ghb.plan_target(existing, precision="nf4", min_usable=5, max_attempts=12, contract=CONTRACT)
+    assert r.n_usable == 2
+    assert r.seeds[0] == 3
+    assert len(r.seeds) == 12 - 3  # las tentativas gastadas no se recuperan
+
+
+def test_no_se_mezclan_precisiones_dentro_de_una_diana():
+    """La equivalencia NF4/bf16 no esta probada (RISK 4m): mezclarlas dentro de
+    una diana romperia el emparejamiento sin que se vea en el agregado."""
+    existing = {"precision": "bf16", "contract": CONTRACT, "replicates": [row(0, True)]}
+    r = ghb.plan_target(existing, precision="nf4", min_usable=5, max_attempts=12, contract=CONTRACT)
+    assert not r.done and r.skip_reason is not None and "bf16" in r.skip_reason
+
+
+def test_un_contrato_distinto_tambien_se_salta_con_aviso():
+    existing = {
+        "precision": "nf4",
+        "contract": {**CONTRACT, "max_new_tokens": 1024},
+        "replicates": [row(0, True)],
+    }
+    r = ghb.plan_target(existing, precision="nf4", min_usable=5, max_attempts=12, contract=CONTRACT)
+    assert r.skip_reason is not None and "max_new_tokens" in r.skip_reason
+
+
+def test_agotadas_las_tentativas_se_avisa_en_vez_de_seguir_generando():
+    existing = {"precision": "nf4", "contract": CONTRACT, "replicates": [row(i, i < 2) for i in range(6)]}
+    r = ghb.plan_target(existing, precision="nf4", min_usable=5, max_attempts=6, contract=CONTRACT)
+    assert not r.done and r.seeds == () and "agotadas" in r.skip_reason
+
+
+def test_una_replica_sin_stats_no_cuenta_como_aprovechable():
+    """Igual que count_usable: sin stats no se sabe si sirve, y suponer que si
+    seria admitir una fila a ciegas."""
+    assert ghb.n_usable_rows([{"seed": 0}, row(1, True)]) == 1
+
+
+# -------------------------------------------------------------------- escritura
+def test_la_escritura_es_atomica_y_no_deja_temporales(tmp_path):
+    p = tmp_path / "sub" / "MYC.json"
+    ghb.write_atomic(p, {"target": "MYC"})
+    assert json.loads(p.read_text(encoding="utf-8"))["target"] == "MYC"
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_un_json_roto_se_trata_como_ausente(tmp_path):
+    p = tmp_path / "MYC.json"
+    p.write_text("{roto", encoding="utf-8")
+    assert ghb.read_existing(p) is None
+
+
+def test_el_payload_marca_complete_solo_al_llegar_al_minimo():
+    assert ghb.payload("MYC", "nf4", CONTRACT, [row(0, True)], 1, 5)["complete"] is False
+    assert ghb.payload("MYC", "nf4", CONTRACT, [], 5, 5)["complete"] is True

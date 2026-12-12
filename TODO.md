@@ -341,3 +341,14 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
       **antes** de gastar GPU. Si quedan pocos, el problema siguiente es la potencia estadística de la
       puerta, no la generación. El contenedor de la nube no alcanza `huggingface.co` ni
       `ftp.ncbi.nlm.nih.gov`, así que esto se corre en la máquina del propietario.
+
+## Lote del conjunto retenido (PR generate_holdout_batch)
+
+- `scripts/generate_holdout_batch.py` genera por diana hasta `MIN_SAMPLES_CLEAN` replicas con prefijo
+  aprovechable, es reanudable (un JSON por diana en `--out-dir`) y fragmentable (`--shard i/N`).
+- Pendiente: el consumidor de esos JSON (paso 3). Hoy nadie los lee: `Normalized Recovery` tendra que
+  tomar los prefijos aprovechables de `--out-dir` y la verdad experimental de Nadig&Replogle K562.
+- Pendiente: `--max-attempts 12` es provisional. Sale de que la mitad de las replicas degeneran a T=0.7
+  (medido el 2026-12-12), no de una distribucion medida del numero de tentativas hasta M aprovechables.
+- Al agregar varias dianas hay que ESTRATIFICAR por `precision`: la calibracion NF4 vs bf16 no probo
+  equivalencia (solo que la discrepancia inter no supera el ruido intra).
