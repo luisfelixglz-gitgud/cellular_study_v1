@@ -325,3 +325,8 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
       18.238 genes del vocabulario y con `kg_sentences.json`.
 - [ ] `Normalized Recovery` [paper Ec. M.13] en `biolab/analytics.py` contra ese conjunto, con suelo y
       techo medidos, como puerta real de Go/No-Go.
+- [ ] Correr `scripts/build_holdout_set.py` con la lista de dianas de test de VCC 2025 para saber
+      cuántos genes sobreviven a los dos cruces (vocabulario del dataset k562 y `kg_sentences.json`)
+      **antes** de gastar GPU. Si quedan pocos, el problema siguiente es la potencia estadística de la
+      puerta, no la generación. El contenedor de la nube no alcanza `huggingface.co` ni
+      `ftp.ncbi.nlm.nih.gov`, así que esto se corre en la máquina del propietario.
