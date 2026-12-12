@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import threading
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -86,6 +87,48 @@ def get_state_store(settings=None) -> StateBackend:
             store = SessionStateStore() if cfg[0] == "memory" else SqliteStateStore(cfg[1], ttl_s=cfg[2])
             _STATE_STORES[cfg] = store
         return store
+
+
+# Semaforo de inferencia (pieza del PR D): protege la GPU (RTX 5070) frente a
+# concurrencia simultanea devolviendo HTTP 429 + Retry-After sin bloquear el hilo.
+# Por defecto 1 en backend `cellgemma` y 0 (sin limite) en smoke test sintetico,
+# salvo que BIOLAB_MAX_CONCURRENT_INFERENCE fije un valor explicito.
+_INFERENCE_SEMAPHORES: dict[int, threading.BoundedSemaphore] = {}
+_INFERENCE_SEMAPHORE_LOCK = threading.Lock()
+DEFAULT_RETRY_AFTER_S = 5
+
+
+def _inference_concurrency_limit(settings) -> int:
+    raw = os.environ.get("BIOLAB_MAX_CONCURRENT_INFERENCE")
+    if raw is not None and raw.strip() != "":
+        try:
+            limit = int(raw)
+        except ValueError as exc:
+            raise InferenceConfigError(f"BIOLAB_MAX_CONCURRENT_INFERENCE invalido: {raw!r}") from exc
+        if limit < 0:
+            raise InferenceConfigError(f"BIOLAB_MAX_CONCURRENT_INFERENCE debe ser >= 0: {limit}")
+        return limit
+    return 1 if settings.backend == "cellgemma" else 0
+
+
+def _retry_after_s() -> int:
+    raw = os.environ.get("BIOLAB_RETRY_AFTER_S")
+    if raw is None or raw.strip() == "":
+        return DEFAULT_RETRY_AFTER_S
+    try:
+        val = int(raw)
+    except ValueError:
+        return DEFAULT_RETRY_AFTER_S
+    return max(1, val)
+
+
+def _get_inference_semaphore(limit: int) -> threading.BoundedSemaphore:
+    with _INFERENCE_SEMAPHORE_LOCK:
+        sem = _INFERENCE_SEMAPHORES.get(limit)
+        if sem is None:
+            sem = threading.BoundedSemaphore(limit)
+            _INFERENCE_SEMAPHORES[limit] = sem
+        return sem
 
 
 STRING_API_URL = "https://string-db.org/api/json/network"
@@ -791,6 +834,17 @@ async def commit_solution_v2(
         )
     start, carry_warning = store.start_state(session_key, turn)
     try:
+        limit = _inference_concurrency_limit(settings)
+    except InferenceConfigError as exc:
+        raise HTTPException(status_code=503, detail=f"configuracion de inferencia invalida: {exc}") from exc
+    sem = _get_inference_semaphore(limit) if limit > 0 else None
+    if sem is not None and not sem.acquire(blocking=False):
+        raise HTTPException(
+            status_code=429,
+            detail="servidor ocupado: inferencia en curso, reintenta mas tarde",
+            headers={"Retry-After": str(_retry_after_s())},
+        )
+    try:
         state, encounter, state_out = resolve_turn_v2_with_state(request.action, state=start)
     except InferenceUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -805,6 +859,9 @@ async def commit_solution_v2(
         # turno solo hormonal: el cliente leia un fallo del servidor donde habia
         # un problema de la peticion.
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        if sem is not None:
+            sem.release()
 
     # Se guarda en cuanto el turno se resuelve, antes de escribir la fila: la
     # celula vivio el turno aunque la fila no pase el filtro de limpieza.
