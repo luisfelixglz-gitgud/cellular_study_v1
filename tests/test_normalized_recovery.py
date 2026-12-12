@@ -76,3 +76,54 @@ def test_una_replica_sin_prefijo_aprovechable_no_entra_en_la_media():
         cg.decode_lfc = original
     assert n == 1 and len(calls) == 1
     assert pred == {"MYC": 1.0, "TP53": 2.0}
+
+
+def _parquet(tmp_path, rows):
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+
+    path = tmp_path / "truth.parquet"
+    pq.write_table(pa.table(rows), path)
+    return path
+
+
+def test_la_verdad_solo_materializa_las_dianas_del_lote(tmp_path):
+    """El parquet de K562 lleva una fila por (diana, gen) de toda la libreria
+    esencial: leerlo entero no cabe en memoria, y el lote solo pide sus dianas."""
+    path = _parquet(
+        tmp_path,
+        {
+            "target": ["MYC", "MYC", "OTRA", "OTRA"],
+            "feature": ["A", "B", "A", "B"],
+            "log2_fold_change": [1.0, -1.0, 5.0, 5.0],
+            "p_adj": [0.001, 0.5, 0.001, 0.001],
+        },
+    )
+    truth = nr.read_truth(path, wanted=["myc"])
+    assert set(truth) == {"MYC"}
+    assert truth["MYC"]["A"] == {"lfc": 1.0, "p_adj": 0.001}
+
+
+def test_sin_filtro_la_verdad_trae_todas_las_dianas(tmp_path):
+    path = _parquet(
+        tmp_path,
+        {"target": ["MYC", "OTRA"], "feature": ["A", "A"], "log2_fold_change": [1.0, 2.0]},
+    )
+    truth = nr.read_truth(path)
+    assert set(truth) == {"MYC", "OTRA"}
+    assert truth["MYC"]["A"]["p_adj"] is None
+
+
+def test_una_verdad_sin_las_columnas_del_contrato_falla_nombrandolas(tmp_path):
+    path = _parquet(tmp_path, {"target": ["MYC"], "feature": ["A"]})
+    with pytest.raises(ValueError, match="log2_fold_change"):
+        nr.read_truth(path)
+
+
+def test_las_dianas_del_lote_salen_del_campo_target_no_del_nombre(tmp_path):
+    import json
+
+    (tmp_path / "cualquiera.json").write_text(json.dumps({"target": "myc"}), encoding="utf-8")
+    (tmp_path / "roto.json").write_text("{no es json", encoding="utf-8")
+    (tmp_path / "SINCAMPO.json").write_text(json.dumps({"replicates": []}), encoding="utf-8")
+    assert sorted(nr.run_targets(sorted(tmp_path.glob("*.json")))) == ["MYC", "SINCAMPO"]

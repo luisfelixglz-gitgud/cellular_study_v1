@@ -34,7 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -46,7 +46,7 @@ if str(REPO_ROOT) not in sys.path:
 from biolab import degeneration as dg  # noqa: E402
 from biolab import recovery as rec  # noqa: E402
 
-EXIT_ENV, EXIT_LOAD = 2, 4
+EXIT_ENV, EXIT_LOAD, EXIT_TRUTH = 2, 4, 5
 FDR = 0.05
 
 
@@ -62,29 +62,57 @@ def align(pred: Mapping[str, float], truth: Mapping[str, float]) -> tuple[np.nda
     return a, b, shared
 
 
-def read_truth(path: Path, target_col: str = "target", gene_col: str = "feature") -> dict[str, dict[str, dict]]:
+def read_truth(
+    path: Path,
+    wanted: Iterable[str] | None = None,
+    target_col: str = "target",
+    gene_col: str = "feature",
+) -> dict[str, dict[str, dict]]:
     """La verdad de Arc, agrupada por diana: `{diana: {gen: {lfc, p_adj}}}`.
 
     Se queda con el log2FC y el p ajustado: lo primero es el delta observado y lo
     segundo define el conjunto de DEG significativos que pide la metrica.
+
+    Se lee por lotes y solo con las cuatro columnas que hacen falta, y si se pasa
+    `wanted` se descarta cada lote antes de convertirlo a objetos de Python. El
+    parquet de K562 pesa 295 MB comprimidos y lleva una fila por (diana, gen) de
+    toda la libreria esencial: materializarlo entero en diccionarios se come mas
+    memoria que la que tiene una maquina de Colab, y el piloto solo necesita 20
+    dianas de las ~2.000 del archivo.
     """
     import pyarrow.parquet as pq
 
-    table = pq.read_table(path)
-    cols = set(table.column_names)
+    keep = {str(t).upper() for t in wanted} if wanted is not None else None
+    pf = pq.ParquetFile(path)
+    cols = set(pf.schema_arrow.names)
     missing = {target_col, gene_col, "log2_fold_change"} - cols
     if missing:
         raise ValueError(f"{path}: faltan columnas {sorted(missing)}; hay {sorted(cols)}")
-    data = table.to_pydict()
     has_padj = "p_adj" in cols
+    columns = [target_col, gene_col, "log2_fold_change"] + (["p_adj"] if has_padj else [])
     out: dict[str, dict[str, dict]] = {}
-    for i, tgt in enumerate(data[target_col]):
-        gene = str(data[gene_col][i]).upper()
-        entry = {
-            "lfc": float(data["log2_fold_change"][i]),
-            "p_adj": float(data["p_adj"][i]) if has_padj else None,
-        }
-        out.setdefault(str(tgt).upper(), {})[gene] = entry
+    for batch in pf.iter_batches(batch_size=200_000, columns=columns):
+        data = batch.to_pydict()
+        for i, tgt in enumerate(data[target_col]):
+            target = str(tgt).upper()
+            if keep is not None and target not in keep:
+                continue
+            out.setdefault(target, {})[str(data[gene_col][i]).upper()] = {
+                "lfc": float(data["log2_fold_change"][i]),
+                "p_adj": float(data["p_adj"][i]) if has_padj else None,
+            }
+    return out
+
+
+def run_targets(paths: Iterable[Path]) -> list[str]:
+    """Dianas que hay en el lote, para no leer de la verdad las ~2.000 restantes."""
+    out: list[str] = []
+    for path in paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        out.append(str(data.get("target", path.stem)).upper())
     return out
 
 
@@ -160,13 +188,24 @@ def main(argv: list[str] | None = None) -> int:
 
     from biolab import cellgemma as cg
 
+    runs = sorted(a.run_dir.glob("*.json"))
+    if not runs:
+        print(f"FALLO: {a.run_dir} no tiene ningun JSON de lote")
+        return EXIT_ENV
+
     try:
-        truth = read_truth(a.truth)
+        truth = read_truth(a.truth, wanted=run_targets(runs))
+    except Exception as exc:
+        print(f"FALLO leyendo la verdad {a.truth}: {type(exc).__name__}: {exc}")
+        return EXIT_TRUTH
+    print(f"verdad: {len(truth)} dianas del lote presentes en {a.truth.name}")
+
+    try:
         controls = cg.load_hub_json("controls_sample.json", a.model_id)
         decoder, mean_deltas = cg.load_decoder(a.dataset, a.model_id)
         control = cg.load_control_cell(a.dataset, a.cell_idx, controls, mean_deltas)
     except Exception as exc:
-        print(f"FALLO cargando: {type(exc).__name__}: {exc}")
+        print(f"FALLO cargando el decoder/control de {a.dataset}: {type(exc).__name__}: {exc}")
         return EXIT_LOAD
 
     md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
@@ -191,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         "by_target": {},
     }
 
-    for path in sorted(a.run_dir.glob("*.json")):
+    for path in runs:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
