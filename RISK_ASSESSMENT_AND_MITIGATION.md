@@ -433,3 +433,21 @@ Tres consecuencias:
    (una réplica cerró con EOS y traía 93 duplicados) y ahora se ve el otro lado: una réplica truncada
    puede llevar un prefijo limpio largo. Por eso TP53/bf16 contó 3 y MYC/NF4 contó 4, por debajo de
    `MIN_SAMPLES_CLEAN`. El recuento tiene que ser de **prefijos usables**, no de EOS.
+
+### §4j — El criterio de cola y el recuento de réplicas, en un solo sitio (2026-12-12)
+
+El criterio de cola degenerada vivía en `scripts/analyze_repeat_profile.py` y la generación contaba
+réplicas con EOS. Eran dos cosas incompatibles: el informe decía qué parte de cada réplica sirve y el
+recuento de `usable_replicas` decidía con otro criterio cuántas filas hay. Medido el 2026-12-12 en la
+L4: contar EOS dejó MYC/nf4 en 4 y TP53/bf16 en 3, por debajo de `MIN_SAMPLES_CLEAN`, con prefijos que
+sí servían; y una réplica cerró con EOS trayendo 93 genes repetidos de 1344.
+
+Ahora el criterio vive en `biolab/degeneration.py` (`usable_prefix` es la puerta única) y lo usan el
+analizador y `scripts/calibrate_precision.py`, que cuenta prefijos aprovechables con `count_usable` y
+registra en `unusable_replicas` por qué cae cada réplica, distinguiendo el tope de tokens de la
+degeneración. Mismo motivo que la regla de deduplicación: una regla, un sitio.
+
+`THRESHOLD = 0.05` y `MIN_SEGMENT = 100` siguen siendo **provisionales y sin fuente**: salen del hueco
+entre lo medido el 2026-12-11 (colas limpias 0.000-0.020, degeneradas 0.109-0.260) y se fijan con más
+perturbaciones.
+

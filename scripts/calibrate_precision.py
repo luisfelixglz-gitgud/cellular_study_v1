@@ -45,6 +45,8 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from biolab.degeneration import usable_prefix  # noqa: E402
+
 TOP_K_JACCARD = 100
 EXIT_ENV, EXIT_LOAD, EXIT_GEN = 2, 4, 5
 
@@ -136,9 +138,17 @@ def parse_stats(text: str, gene_to_idx) -> dict:
     up, down = cg.parse_output_sentence(text, gene_to_idx)
     named = [t[1:].upper() for t in signed]
     tracker = cg.track_repeats(text)
+    # Criterio compartido con el analizador (biolab/degeneration.py): aqui se
+    # mide por replica para poder contar PREFIJOS aprovechables en vez de
+    # replicas con EOS, que no es criterio de calidad.
+    up_prefix = usable_prefix(text)
     # misma funcion que usa el decoder: no se reimplementa la regla aqui
     _up, _down, dedup = cg.dedupe_keep_first(up, down)
     return {
+        "usable": up_prefix.usable,
+        "n_genes_prefix": up_prefix.n_genes,
+        "degeneration_start": up_prefix.degeneration_start,
+        "degenerate_throughout": up_prefix.degenerate_throughout,
         "n_duplicates_in_dataset": dedup["n_dropped_duplicates"],
         "duplicate_positions": dedup["dropped_positions"],
         "duplicates": dedup["dropped"],
@@ -158,6 +168,38 @@ def parse_stats(text: str, gene_to_idx) -> dict:
         "n_distinct_named": len(set(named)),
         "n_repeated_mentions": len(named) - len(set(named)),
         "both_signs_same_gene": len(set(up) & set(down)),
+    }
+
+
+def count_usable(rows: dict, precisions: Sequence[str]) -> dict[str, int]:
+    """Replicas con PREFIJO APROVECHABLE por precision, no replicas con EOS.
+
+    EOS no es criterio de calidad (medido: una replica cerro con EOS y traia 93
+    genes repetidos de 1344, y una truncada en el tope puede traer un prefijo
+    limpio largo). Contar EOS dejo MYC/nf4 en 4 y TP53/bf16 en 3 el 2026-12-12,
+    por debajo de MIN_SAMPLES_CLEAN, con prefijos que si servian. El criterio es
+    el compartido de `biolab/degeneration.py`.
+
+    `stats` falta si la replica no se llego a parsear: entonces no cuenta, porque
+    no se sabe si sirve y suponer que si seria admitir una fila a ciegas.
+    """
+    return {
+        p: sum(1 for (pp, _s), r in rows.items() if pp == p and (r.get("stats") or {}).get("usable"))
+        for p in precisions
+    }
+
+
+def unusable_detail(rows: dict) -> dict[str, dict]:
+    """Por que cada replica descartada no sirve: hay que poder distinguir el tope
+    de tokens de la degeneracion, que son dos problemas distintos."""
+    return {
+        f"{p}/{s}": {
+            "truncated": r["truncated"],
+            "degenerate_throughout": (r.get("stats") or {}).get("degenerate_throughout"),
+            "n_genes_prefix": (r.get("stats") or {}).get("n_genes_prefix"),
+        }
+        for (p, s), r in rows.items()
+        if not (r.get("stats") or {}).get("usable")
     }
 
 
@@ -545,16 +587,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\nLongitud hasta EOS (tokens): {report['eos_token_length']}")
     truncated = {t: [f"{p}/{s}" for (p, s), r in v.items() if r["truncated"]] for t, v in runs.items()}
     report["truncated_replicas"] = {t: v for t, v in truncated.items() if v}
-    report["usable_replicas"] = {
-        t: {p: sum(1 for (pp, _s), r in v.items() if pp == p and not r["truncated"]) for p in precisions}
-        for t, v in runs.items()
-    }
+    report["usable_replicas"] = {t: count_usable(v, precisions) for t, v in runs.items()}
+    unusable = {t: unusable_detail(v) for t, v in runs.items()}
+    report["unusable_replicas"] = {t: v for t, v in unusable.items() if v}
     short = {
         t: {p: n for p, n in counts.items() if n < MIN_SAMPLES_CLEAN} for t, counts in report["usable_replicas"].items()
     }
     report["below_min_samples_clean"] = {t: v for t, v in short.items() if v}
     if report["truncated_replicas"]:
-        print(f"\nAVISO: replicas truncadas (descartadas): {report['truncated_replicas']}")
+        print(f"\nAVISO: replicas truncadas en el tope de tokens: {report['truncated_replicas']}")
+    if report["unusable_replicas"]:
+        print(f"AVISO: replicas sin prefijo aprovechable: {report['unusable_replicas']}")
     if report["below_min_samples_clean"]:
         print(
             f"AVISO: por debajo de MIN_SAMPLES_CLEAN={MIN_SAMPLES_CLEAN} tras descartar truncadas: "

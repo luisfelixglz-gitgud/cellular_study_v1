@@ -312,7 +312,8 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 
 ## Para el Go/No-Go del paso 3
 
-- [ ] Contar **prefijos usables** en el informe de calibración, no réplicas con EOS (ver R12 y §4i).
+- [x] Contar **prefijos usables** en el informe de calibración, no réplicas con EOS (ver §4i y §4j).
+      Hecho: criterio compartido en `biolab/degeneration.py`, recuento en `count_usable`.
 - [ ] **Parada por densidad** de repetidos durante la generación, con el mismo umbral del criterio de
       cola. Ahorra la cola degenerada sin sesgar las listas legítimas.
 - [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables.
