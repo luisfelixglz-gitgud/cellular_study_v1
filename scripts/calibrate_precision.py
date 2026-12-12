@@ -221,6 +221,24 @@ def cut_at_stop(tokens: Sequence[int], stops: set[int]) -> tuple[list[int], bool
     return [int(x) for x in tokens], False
 
 
+def stop_reason(stopped_at_eos: bool, by_density: bool, n_new: int, max_new_tokens: int) -> str:
+    """Por que acabo la generacion: "eos", "density", "max_tokens" u "other".
+
+    Hace falta distinguirlos porque solo una de las paradas es un problema. El
+    EOS cierra la lista; el cortador de densidad corta justo la cola que se iba a
+    descartar; el tope de tokens SI mutila una lista legitima. "other" es
+    cualquier otro criterio de parada activo (el de gen repetido, que es de
+    diagnostico).
+    """
+    if stopped_at_eos:
+        return "eos"
+    if by_density:
+        return "density"
+    if n_new >= max_new_tokens:
+        return "max_tokens"
+    return "other"
+
+
 def generate(
     smp,
     prompt: str,
@@ -291,6 +309,8 @@ def generate(
             # hasta el primer token de parada, no hasta el final del tensor.
             new, stopped_at_eos = cut_at_stop(out[row_i, n_prompt:].tolist(), stops)
             n_new = len(new)
+            by_density = bool(density.hit[row_i]) if density is not None else False
+            reason = stop_reason(stopped_at_eos, by_density, n_new, max_new_tokens)
             rows.append(
                 {
                     "seed": seed,
@@ -301,11 +321,18 @@ def generate(
                     "n_prompt_tokens": int(n_prompt),
                     "n_new_tokens": n_new,
                     "stopped_at_eos": stopped_at_eos,
-                    "truncated": not stopped_at_eos,
+                    "stop_reason": reason,
+                    # truncada = la corto el TOPE DE TOKENS, y solo eso. Un corte
+                    # por densidad tambien deja la secuencia sin token de parada,
+                    # asi que `not stopped_at_eos` marcaba como truncadas las que
+                    # el cortador habia cerrado a proposito: el 70 % de las
+                    # replicas del piloto del 2026-12-12, con 1500-2900 tokens de
+                    # 8192. Eso falseaba el recuento de motivos.
+                    "truncated": reason == "max_tokens",
                     # Sin esto, una replica cortada por densidad y otra cortada por
                     # el tope de tokens se cuentan igual, y son dos cosas distintas:
                     # la primera perdio solo la cola que se iba a descartar.
-                    "stopped_by_density": bool(density.hit[row_i]) if density is not None else False,
+                    "stopped_by_density": by_density,
                     # Un gen repetido es salida fuera del contrato (lista de genes
                     # distintos, [paper Ec. M.8]): se corta ahi. No es una lista mas
                     # larga, y de no cortarla llenaria la cache KV hasta el tope.
@@ -336,7 +363,11 @@ def compare(runs: dict, control, decoder, genes_of_interest: list[str]) -> dict:
     gene_to_idx = {g: i for i, g in enumerate(control.genes)}
     # Regla cero: una replica truncada no entra. Sus genes no emitidos no son
     # "sin cambio", y el decoder les pondria residual 0: imputacion en silencio.
-    runs = {k: r for k, r in runs.items() if not r["truncated"]}
+    # Solo se descartan las que corto el TOPE DE TOKENS: una lista mutilada ahi no
+    # dice "este gen no cambia". Las cortadas por densidad conservan su prefijo.
+    runs = {
+        k: r for k, r in runs.items() if r.get("stop_reason", "max_tokens" if r["truncated"] else "eos") != "max_tokens"
+    }
     parsed = {k: cg.parse_output_sentence(r["text"], gene_to_idx) for k, r in runs.items()}
     signed = {k: as_signed(*v) for k, v in parsed.items()}
     lfc = {}
@@ -605,7 +636,9 @@ def main(argv: list[str] | None = None) -> int:
                 row["off_contract_repeat"] = row["stats"]["first_repeat"]
                 runs[target][(precision, row["seed"])] = row
                 st_ = row["stats"]
-                flag = "TRUNCADA" if row["truncated"] else "eos"
+                flag = {"eos": "eos", "density": "cortada-densidad", "max_tokens": "TRUNCADA"}.get(
+                    row["stop_reason"], row["stop_reason"]
+                )
                 if row["off_contract_repeat"]:
                     flag += f"  rep1=#{st_['first_repeat_at']}"
                     if st_["tail_repeat_fraction"] is not None:
@@ -632,7 +665,8 @@ def main(argv: list[str] | None = None) -> int:
         # graficado, que es lo que paso el 2026-12-12.
         _flush(report, runs, args.out, args.mirror)
 
-    finished = [r["n_new_tokens"] for v in runs.values() for r in v.values() if not r["truncated"]]
+    # longitud hasta EOS: solo las que cerraron de verdad, no las cortadas por densidad
+    finished = [r["n_new_tokens"] for v in runs.values() for r in v.values() if r["stopped_at_eos"]]
     report["eos_token_length"] = (
         {
             "n": len(finished),

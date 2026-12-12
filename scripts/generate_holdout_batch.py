@@ -416,10 +416,11 @@ def main(argv: list[str] | None = None) -> int:
                     n_ok += 1
                 s_ = row["stats"]
                 flag = "aprovechable" if s_["usable"] else "DESCARTADA"
-                if row["truncated"]:
-                    flag += " truncada"
-                if row.get("stopped_by_density"):
-                    flag += " cortada-densidad"
+                flag += " " + {
+                    "eos": "eos",
+                    "density": "cortada-densidad",
+                    "max_tokens": "TRUNCADA-tope",
+                }.get(row["stop_reason"], row["stop_reason"])
                 print(
                     f"  {target:<10} semilla {row['seed']:<3} {row['seconds']:6.1f}s  "
                     f"{row['n_new_tokens']:5d} tokens  prefijo {s_['n_genes_prefix']} genes  "
