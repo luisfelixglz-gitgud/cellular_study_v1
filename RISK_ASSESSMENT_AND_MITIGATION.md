@@ -17,7 +17,8 @@ Estado base: `main` con el PR #14 mergeado. La versión del dataset y el número
 | **R0b** | **Contrato del modelo distinto del nuestro (confirmado)** | Crítico, bloqueante | Medido el 2026-12-10 en la RTX 5070: con nuestro prompt el modelo devuelve una lista `+GEN`/`-GEN` (ribosomales y mitocondriales, con repeticiones), no 29 números; `_parse` la rechaza. La [guía de inferencia](https://gemma.ai/models/cellgemma/inference/) y la [model card](https://gemma.ai/models/cellgemma/model-card/) definen otro contrato. **Entrada:** preámbulo fijo, frase de `kg_sentences.json` para knockdowns, `Source:` con los 1000 genes más expresados del control, `Mean Global prediction:` y `Target:`, envuelto en `<bos><|turn>user … <turn|><|turn>model`. **Salida:** lista ordenada de DEG residuales con signo; un `ExpressionDecoder` por dataset (`decoders/<dataset>/`, p. ej. `k562` CRISPR, `tahoe` fármacos) la convierte en LFC por gen. Nuestro prompt no lleva nada de eso (STRING no forma parte del contrato) y el perfil basal tiene 29 genes, no 1000. La guía dice además que **NF4 no está evaluado**, que bf16 pide ~18 GB y que hace falta `max_new_tokens` de hasta 8192. | Ninguna fila `cellgemma` es válida hasta adoptar el contrato oficial (decisión del propietario). Comparar siempre contra la línea base `mean_delta_global`: un [análisis en scverse](https://discourse.scverse.org/t/things-to-check-before-trusting-cellgemmas-perturbation-predictions/4183) encontró que esa base sola acertaba la dirección en K562 el 88 % de las veces, frente al 86 % del modelo. |
 | **R1** | **Degradación de señal por cuantización NF4** | Alto | `CELLGEMMA_LOAD_4BIT=1` por defecto. La cuantización puede reducir la varianza entre réplicas o desplazar las predicciones. Magnitud desconocida para este modelo [sin medir]. | Medirlo, no suponerlo: el mismo lote piloto en NF4 y en `bfloat16` (si cabe en VRAM; el cargador exige ≥ 6 GiB libres), y comparar `snr_median` por `combo_key` con Wilcoxon pareado. **Medido (2026-12-10, RTX 5070, 11.91 GiB, 10.78 libres):** la carga NF4 con `device_map="auto"` falla ("Some modules are dispatched on the CPU or the disk"): lo que bnb no cuantiza (embeddings) queda en bf16 y el total no cabe. Plan de memoria [2b] medido: 7.731 B params, ~8.85 GiB en GPU sin offload (`embed_tokens_per_layer` 5.65 GiB y `embed_tokens` 1.35 GiB en bf16; el resto, 4-bit), cota inferior sin overhead de bnb ni activaciones. Causa probable del fallo: `device_map="auto"` reserva en GPU el módulo más grande cuando hay CPU en el plan. **Ruta 1 (por defecto):** todo en la GPU 0 (`{"": 0}`), ~1.9 GiB de margen; si no cabe, OOM ruidoso. **Ruta 2:** `CELLGEMMA_CPU_OFFLOAD=embed_tokens_per_layer`, que lleva ese módulo a CPU en fp32 (~11.3 GiB de RAM; el script comprueba la RAM libre antes) y nunca a disco. Cuesta latencia, y los módulos descargados quedan en fp32, más precisos, no menos. Las filas generadas con configuraciones de carga distintas no se mezclan sin registrar la configuración (ver `TODO.md`). |
 | **R2** | **Fuera de dominio** | Alto | `shared_data/basal_profiles.json` solo tiene **A549, HEK293T, HeLa y K562**. Que el corpus de CellGemma se concentre en líneas oncológicas/inmunes es [sin fuente: verificar en la *model card*]. | Las campañas `is_clean=True` se limitan a esos cuatro linajes. Añadir uno nuevo exige su perfil basal con fuente. |
-| **R3** | **Panel de genes pequeño** | Medio | El panel es `min(CELLGEMMA_N_GENES, genes del perfil)`: con 29 genes por linaje en el perfil actual, se modelan **29**, no 1000. El prompt sí incluye contexto STRING (hasta 200 aristas). | Documentar en cada informe el tamaño real del panel. Ampliar el perfil basal con fuente (p. ej. expresión de CCLE/DepMap) es un cambio de salida: sube `DATASET_VERSION`. |
+| **R3** | **Panel de genes pequeño** | Medio | El panel es `min(CELLGEMMA_N_GENES, genes del perfil)`: con 29 genes por linaje en el perfil actual, se modelan **29**, no 1000. El prompt sí incluye contexto STRING (hasta 200 aristas). | Documentar en cada informe el tamaño real del panel. Ampliar el perfil basal con fuente (p. ej. expresión de CCLE/DepMap) es un cambio de salida: sube `DATASET_VERSION`. **R3 quedó superado por R11:** el problema medido no es que el panel sea pequeño, sino que no está enriquecido en lo que el modelo predice. |
+| **R11** | **El panel del juego no está enriquecido en la salida del modelo** | Crítico, bloqueante | Medido 2026-12-12: de los 29 genes del panel, 4 en la unión y 1 en la intersección de 5 réplicas de MYC; hipergeométrico p = 0,086 y p = 0,272, o sea indistinguible de un sorteo al azar. Pedir genes nominales a un predictor de listas DEG es un error de interfaz. Con 25 de 29 sin señal, `snr_median` cae y `is_clean` rechaza por `"snr_bajo"`. Ver §4e. | Leer módulos sobre el vector completo de 18.238 genes en vez de genes nominales (decisión del propietario, pendiente). Ninguna campaña `is_clean=True` en K562 hasta resolverlo. |
 | **R4** | **Falsa dinámica multiturno** | Medio | CellGemma predice un estado post-perturbación estático; `HomeostasisState` encadena turnos. | `biolab/analytics.py` reporta por separado los turnos de descanso (`turn_kind="rest"`) y el colapso homeostático (`homeostatic_collapse`), para detectar oscilaciones artificiales. |
 | **R5** | **Contaminación o exposición temprana** | Crítico | Hasta el PR D, un cliente que no declara nada cuenta como ciencia (`DESIGN.md`, "Límite de seguridad"). Además, `data/` puede contener filas de versiones anteriores. | Servidor solo en `127.0.0.1` hasta mergear el PR D (origen decidido por el servidor; ver `DESIGN.md`). El análisis lee solo `BIOLAB_DATASET_DIR` (nunca `data/` entero, que incluye `data/playtest`) y filtra por la `DATASET_VERSION` vigente. |
 
@@ -280,3 +281,83 @@ Dos consecuencias que hay que mirar antes de fiarse de una fila `is_clean`:
   se quedan en la línea base y la fila no lleva señal donde el juego mide, aunque pase la puerta.
 - La puerta de SNR puede aprobar o rechazar por cobertura. Hay que reportar, por gen, en cuántas
   réplicas apareció, y no agregar genes con cobertura parcial sin decirlo.
+
+### 4e. R11 — El panel del juego no está enriquecido en la respuesta del modelo (medido, 2026-12-12)
+
+Hallazgo bloqueante, anterior al paso 3. No es un problema del modelo ni de la perturbación elegida:
+es un error de interfaz entre el motor y el contrato de CellGemma.
+
+**Medido** sobre la corrida MYC / NF4 / M=5 del 2026-12-11, con
+`scripts/analyze_repeat_profile.py` sobre los prefijos no degenerados `[repo]`:
+
+| Conjunto | Genes | Fracción de los 18.238 del dataset | Aciertos esperados al azar en 29 | Observados | p(≥ obs) |
+|---|---|---|---|---|---|
+| Unión de las 5 réplicas | 1.065 | 5,8 % | 1,69 | 4 | 0,086 |
+| Intersección de las 5 | 198 | 1,1 % | 0,31 | 1 | 0,272 |
+
+Prueba hipergeométrica con N = 18.238. **Ninguno de los dos es significativo: el panel de 29 genes se
+comporta como una muestra al azar del transcriptoma, sin enriquecimiento en el programa de respuesta a
+la caída de MYC.** El único gen de la intersección es `MT-CO1`, mitocondrial y de los más expresados de
+cualquier célula, que entra en casi toda lista de DEG por efecto techo de expresión y no por biología
+de la perturbación.
+
+**Causa raíz.** Los 29 genes de `shared_data/basal_profiles.json` son genes canónicos de libro de
+texto (`EGFR`, `IL6`, `TNF`, `GSTM1`, `BRCA1`…), no derivados de la biología de K562. Varios no se
+expresan de forma apreciable en una eritroleucemia, y `GSTM1` está delecionado en línea germinal en
+una fracción grande de la población `[hipotesis: no verificado en una fuente primaria en este repo]`.
+Un gen que no se expresa no puede estar diferencialmente expresado, así que el modelo no lo nombra
+nunca: **eso es una respuesta correcta, no un hueco de cobertura.** CellGemma emite una lista rankeada
+de los genes que **sí** cambian de forma significativa, con un umbral de entrada de Wilcoxon ≥ 3,7 en
+Nadig & Replogle `[paper Tabla M.4]`. Pedirle 29 genes nominales a un predictor de listas DEG es
+erróneo por construcción.
+
+**Por qué es una puerta dura y no solo una pérdida semántica.** Camino verificado en el código:
+`game_backend/adapter_v2.py:374` toma `genes = list(single_sets[0].deltas[0])`, que es el panel que
+devuelve `ReplicateSampler.gene_panel` (`biolab/inference.py:349`); sobre **ese** conjunto se calculan
+`residual_degs`, `epistasis_index`, el encuentro de boss y
+`snr_median = np.median([g.snr for g in residuals])` (`adapter_v2.py:629`). Con 25 de los 29 genes sin
+nombrar, su residual y su dispersión entre réplicas son ≈ 0, la mediana cae por debajo de 2,0 y
+`biolab/dataset.py:554` rechaza la fila con `"snr_bajo"`. **El primer lote científico en K562 saldría
+vacío con el modelo funcionando bien.** R11 es la misma raíz que R8 vista desde el otro extremo: R8
+dice que la cobertura contamina la varianza, R11 dice que donde el juego mide no hay cobertura.
+
+**Mitigación (decisión del propietario, pendiente).** Leer **módulos** sobre el vector completo de
+18.238 genes que ya produce el decoder, en lugar de genes nominales. Los módulos del motor ya son
+agregados y no genes sueltos: `mito_capacity` y `antiox_capacity` se calculan en
+`biolab/homeostasis.py:339` como expresión media del panel dividida por la mediana del perfil, hoy con
+3 genes cada uno (`MITO_GENES`, `ANTIOX_GENES`, `HORMONE_RECEPTORS`). Ampliar cada módulo a un conjunto
+de genes definido y presente en K562 conserva la semántica fisiológica, usa la salida que el modelo da
+de verdad y mide el SNR sobre genes que se mueven. Alternativas descartadas por peores: rederivar el
+panel desde la intersección de 198 genes ata el motor a una sola perturbación, y cambiar el menú de
+perturbaciones para que peguen al panel es ajustar la biología al código. Cualquiera de las tres sube
+`DATASET_VERSION`.
+
+**Medida que falta.** `plan.panel_genes_in_dataset` del informe (`scripts/calibrate_precision.py:444`):
+cuántos de los 29 están en el vocabulario del dataset k562. Si son 29, el panel está presente y el
+modelo no lo mueve; si son menos, parte del panel no es ni direccionable.
+
+### 4f. Corrección del criterio de cola degenerada (medido, 2026-12-12)
+
+El criterio del PR #25 (primera ventana de 50 genes con densidad de repetidos ≥ 8 %) **recortaba listas
+limpias**, que es el sesgo que se había quitado al retirar la parada por primer gen repetido. Medido:
+la réplica nf4/3 tiene 8 repetidos en 649 genes (tasa 0,012) y cerró con EOS, y el criterio le marcaba
+degeneración en el gen 351, descartando 299 genes válidos. Con 8 repetidos sueltos basta que 4 caigan
+por azar en la misma ventana.
+
+Tasas de repetidos de la **cola** a partir del punto que marcaba ese criterio `[repo]`:
+
+| Réplica | Genes | Repetidos | Tasa global | Corte viejo | Tasa de la cola |
+|---|---|---|---|---|---|
+| nf4/0 | 461 | 6 | 0,013 | — | — |
+| nf4/3 | 649 | 8 | 0,012 | 351 | **0,020** |
+| nf4/4 | 1.345 | 93 | 0,069 | 551 | 0,109 |
+| nf4/1 | 2.048 | 312 | 0,152 | 501 | 0,199 |
+| nf4/2 | 2.048 | 362 | 0,177 | 701 | 0,260 |
+
+La separación es de un orden de magnitud, así que el umbral del 5 % cae en el hueco. El criterio nuevo
+exige un **escalón**, no solo una cola sucia: se corta en la posición que maximiza (tasa de la cola −
+tasa del prefijo) entre las que tienen la cola ≥ 5 % y el prefijo por debajo, con al menos 100 genes a
+cada lado. Pedir el escalón es lo que evita el fallo opuesto: una lista degenerada de principio a fin
+(tasa global 0,177 en nf4/2) se cortaría en el gen 1 y se perdería entera. Tres tests de regresión fijan
+las dos direcciones del error. El 5 % y los 100 genes siguen siendo **provisionales, sin fuente**, y se
+fijan con más perturbaciones.

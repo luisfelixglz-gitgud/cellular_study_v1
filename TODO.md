@@ -204,3 +204,17 @@ Verificado en el informe tecnico; ninguna de estas lineas es trabajo del PR actu
 - [ ] **MEDIA** Backend `INFERENCE_BACKEND=replay`: releer replicas GPU ya
       verificadas desde Parquet para desarrollar sin GPU. `admits_clean=True`
       solo si la procedencia original era `cellgemma`.
+
+## R11 — Lectura del motor sobre la salida del modelo (bloqueante, decisión del propietario)
+
+Medido el 2026-12-12 (ver `RISK_ASSESSMENT_AND_MITIGATION.md` §4e): el panel de 29 genes no está
+enriquecido en la respuesta del modelo, y con 25 de 29 genes sin señal `is_clean` rechaza la fila por
+`"snr_bajo"`. Pendientes, por orden:
+
+- [ ] El propietario elige cómo lee el motor la salida: módulos sobre los 18.238 genes (recomendado),
+      rederivar el panel desde K562, o medir 3 dianas más antes de decidir.
+- [ ] Medir `plan.panel_genes_in_dataset` del informe: cuántos de los 29 están en el vocabulario k562.
+- [ ] Si se eligen módulos: definir cada conjunto (mitocondrial, antioxidante, receptores hormonales)
+      con genes presentes en K562 y fuente, ampliar `_panel_capacity` en `biolab/homeostasis.py`, y
+      subir `DATASET_VERSION` en el mismo PR que cambie la lectura.
+- [ ] Repetir la medida de cobertura con la diana elegida antes de generar el primer lote.

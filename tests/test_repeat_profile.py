@@ -29,26 +29,28 @@ def test_density_profile_usa_ventanas_consecutivas_no_solapadas():
     assert arp.density_profile(flags, window=10) == [0.0, 1.0]
 
 
-def test_degeneration_start_localiza_la_primera_ventana_que_pasa_el_umbral():
+def test_degeneration_start_localiza_el_escalon():
     flags = [0] * 20 + [1] * 10  # limpia y luego degenerada
-    assert arp.degeneration_start(flags, window=10, threshold=0.5) == 21
+    assert arp.degeneration_start(flags, window=10, threshold=0.5, min_segment=10) == 21
 
 
 def test_sin_cola_degenerada_no_se_recorta_nada():
     """Una lista entera por debajo del umbral se conserva completa."""
-    genes = [f"+G{i}" for i in range(120)]
-    out = arp.analyze_replica(" ".join(genes), window=50, threshold=0.08)
+    genes = [f"+G{i}" for i in range(400)]
+    out = arp.analyze_replica(" ".join(genes), window=50)
     assert out["degeneration_start"] is None
-    assert out["n_genes_prefix"] == out["n_genes"] == 120
+    assert out["n_genes_prefix"] == out["n_genes"] == 400
+    assert out["tail_rate"] is None
 
 
-def test_el_prefijo_corta_donde_sube_la_densidad():
-    limpia = [f"+G{i}" for i in range(100)]
-    cola = ["+G0"] * 50  # ventana entera de repetidos
-    out = arp.analyze_replica(" ".join(limpia + cola), window=50, threshold=0.08)
-    assert out["degeneration_start"] == 101
-    assert out["n_genes_prefix"] == 100
+def test_el_prefijo_corta_donde_esta_el_escalon():
+    limpia = [f"+G{i}" for i in range(200)]
+    cola = ["+G0"] * 150
+    out = arp.analyze_replica(" ".join(limpia + cola), window=50)
+    assert out["degeneration_start"] == 201
+    assert out["n_genes_prefix"] == 200
     assert out["duplicate_rate_prefix"] == 0.0
+    assert out["tail_rate"] == 1.0
 
 
 def test_cobertura_cuenta_cuantas_replicas_nombran_cada_gen():
@@ -82,8 +84,8 @@ def test_extremo_a_extremo_sobre_un_informe_minimo(tmp_path, capsys):
     report = {
         "raw": {
             "MYC": {
-                "nf4/0": {"text": " ".join(f"+G{i}" for i in range(60))},
-                "nf4/1": {"text": " ".join([f"+G{i}" for i in range(60)] + ["+G0"] * 50)},
+                "nf4/0": {"text": " ".join(f"+G{i}" for i in range(200))},
+                "nf4/1": {"text": " ".join([f"+G{i}" for i in range(200)] + ["+G0"] * 150)},
             }
         }
     }
@@ -95,20 +97,56 @@ def test_extremo_a_extremo_sobre_un_informe_minimo(tmp_path, capsys):
     assert "=== MYC ===" in printed
     analysis = json.loads(out.read_text(encoding="utf-8"))
     reps = analysis["per_target"]["MYC"]["replicas"]
-    # La resolucion es el tamano de ventana: el corte cae al principio de la
-    # ventana que pasa el umbral (51), no en el gen exacto donde empieza la cola
-    # (61). Recorta por el lado seguro: antes se pierden genes validos que se
-    # cuelan genes degenerados.
-    assert reps["nf4/1"]["degeneration_start"] == 51
-    assert reps["nf4/1"]["n_genes_prefix"] == 50
+    # El corte cae en un multiplo de la ventana: aqui el escalon esta justo en 201,
+    # que es multiplo de 50, asi que no se pierde ningun gen valido. Cuando no lo
+    # es, el corte cae en el multiplo anterior: recorta por el lado seguro.
+    assert reps["nf4/1"]["degeneration_start"] == 201
+    assert reps["nf4/1"]["n_genes_prefix"] == 200
+    assert reps["nf4/1"]["tail_rate"] == 1.0
     assert "prefix_genes" not in reps["nf4/0"]  # no se vuelca la lista entera
-    assert analysis["per_target"]["MYC"]["coverage"]["n_intersection"] == 50
+    assert analysis["per_target"]["MYC"]["coverage"]["n_intersection"] == 200
 
 
 def test_el_umbral_es_un_parametro_no_un_numero_a_dedo():
-    flags = [0] * 50 + [1] * 5 + [0] * 45
-    assert arp.degeneration_start(flags, window=50, threshold=0.05) == 51
+    flags = [0] * 200 + [1] * 20 + [0] * 180  # cola de 200 genes al 10 %
+    assert arp.degeneration_start(flags, window=50, threshold=0.05) == 201
     assert arp.degeneration_start(flags, window=50, threshold=0.20) is None
+
+
+def test_una_lista_degenerada_de_principio_a_fin_no_se_corta_en_el_gen_1():
+    """Regresion del fallo opuesto: exigir solo "cola sucia" tiraria la lista entera.
+
+    nf4/2 tiene tasa global 0.177; si el criterio devolviera el primer corte con la
+    cola por encima del umbral, cortaria en el gen 1. Se exige el ESCALON, o sea
+    prefijo limpio ademas de cola sucia.
+    """
+    flags = [1 if i % 5 == 0 else 0 for i in range(600)]  # 20 % homogeneo
+    assert arp.degeneration_start(flags, window=50) is None
+
+
+def test_una_replica_limpia_con_repetidos_agrupados_por_azar_se_conserva():
+    """Regresion de nf4/3, medida el 2026-12-11 y mal recortada por mi criterio viejo.
+
+    649 genes, 8 repetidos (tasa 0.012), cerro con EOS. Cuatro de los ocho caen en
+    la misma ventana de 50, que es lo que disparaba el umbral del 8 % por ventana y
+    tiraba 299 genes validos. Ninguna cola de esta lista llega al 5 %.
+    """
+    flags = [0] * 649
+    for i in (120, 240, 350, 360, 370, 380, 500, 600):
+        flags[i] = 1
+    assert sum(flags) == 8
+    assert max(arp.density_profile(flags, window=50)) >= 0.08  # el criterio viejo cortaba aqui
+    assert arp.degeneration_start(flags, window=50) is None
+
+
+def test_degeneracion_progresiva_corta_donde_empieza_y_no_antes():
+    """Forma de nf4/2: 700 genes al 1.6 % y luego 1348 al 26 %."""
+    flags = [0] * 700 + [1 if i % 4 == 0 else 0 for i in range(1348)]
+    for i in range(0, 700, 64):
+        flags[i] = 1
+    start = arp.degeneration_start(flags, window=50)
+    assert start is not None
+    assert 650 <= start <= 750
 
 
 def test_lista_mas_corta_que_la_ventana_no_da_perfil():

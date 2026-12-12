@@ -16,9 +16,25 @@ Responde a tres preguntas que la corrida del 2026-12-11 dejo abiertas (R7 y R8 d
    replicas nombran cada gen, cuanto mide la interseccion y cuantos genes del panel
    del juego quedan dentro.
 
-El umbral de densidad es un parametro, no un numero a dedo: por defecto
-`--threshold 0.08`, que es ~6 veces la densidad de fondo medida (~1.2 %), y queda
-marcado como provisional hasta fijarlo con mas perturbaciones.
+CRITERIO (corregido el 2026-12-12 tras medirlo). La primera version cortaba en la
+primera VENTANA de 50 genes que pasaba el 8 %, y eso recortaba listas limpias: la
+replica nf4/3 tiene 8 repetidos en 649 genes, cerro con EOS, y aun asi le marcaba
+degeneracion en el gen 351, tirando 299 genes validos. Con 8 repetidos sueltos
+basta que 4 caigan por azar en la misma ventana. Reintroducia el mismo sesgo que
+quitamos al retirar la parada por primer gen repetido.
+
+El criterio que lo sustituye mira la tasa del SUFIJO, no la de una ventana, y
+exige un escalon: se corta en la posicion k que maximiza (tasa de la cola - tasa
+del prefijo), entre las que cumplen tasa de la cola >= `--threshold` (5 %) y tasa
+del prefijo por debajo de ese mismo umbral, con al menos `--min-segment` genes
+(100) a cada lado. Si ninguna posicion lo cumple, no hay cola que recortar y la
+lista entera se conserva.
+
+Medido sobre la corrida del 2026-12-11 (MYC, NF4, M=5), tasas de cola a partir del
+punto que marcaba la version anterior: nf4/3 0.020 y nf4/0 sin corte, frente a
+nf4/4 0.109, nf4/1 0.199 y nf4/2 0.260. La separacion es de un orden de magnitud,
+asi que el 5 % cae en el hueco; sigue siendo provisional, sin fuente, y se fija
+con mas perturbaciones.
 
 Uso:
     uv run python scripts/analyze_repeat_profile.py
@@ -39,9 +55,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 WINDOW = 50
-# ~6x la densidad de fondo medida el 2026-12-11 (6 y 8 repetidos en 461 y 649
-# genes = 1.3 % y 1.2 %). Provisional, sin fuente: se reporta y se puede cambiar.
-THRESHOLD = 0.08
+# Tasa de repetidos en la COLA que marca degeneracion. Provisional, sin fuente: cae
+# en el hueco entre lo medido el 2026-12-11 (colas limpias 0.000-0.020, colas
+# degeneradas 0.109-0.260). Se reporta en el informe y se puede cambiar.
+THRESHOLD = 0.05
+# Genes minimos a cada lado del corte. Sin este minimo, los ultimos genes de
+# cualquier lista disparan el umbral por ruido de muestra pequena.
+MIN_SEGMENT = 100
 
 
 def gene_sequence(text: str) -> list[str]:
@@ -75,22 +95,53 @@ def density_profile(flags: list[int], window: int = WINDOW) -> list[float]:
     return [float(np.mean(flags[i : i + window])) for i in range(0, len(flags) - window + 1, window)]
 
 
-def degeneration_start(flags: list[int], window: int = WINDOW, threshold: float = THRESHOLD) -> int | None:
-    """Posicion (1-based) donde empieza la primera ventana que pasa el umbral.
+def degeneration_start(
+    flags: list[int],
+    window: int = WINDOW,
+    threshold: float = THRESHOLD,
+    min_segment: int = MIN_SEGMENT,
+) -> int | None:
+    """Posicion (1-based) del primer gen de la cola degenerada, o None si no hay.
 
-    None si ninguna lo pasa: entonces la lista entera esta por debajo del umbral y
-    no hay cola que recortar.
+    Punto de cambio sobre la tasa de repetidos: de los cortes candidatos (multiplos
+    de `window`, con al menos `min_segment` genes a cada lado) se eligen los que
+    tienen la cola en `threshold` o por encima Y el prefijo por debajo, y de esos el
+    que maximiza la diferencia entre ambas tasas. Ese maximo es el escalon.
+
+    Pedir el escalon, y no solo una cola sucia, es lo que evita el fallo de la
+    version anterior: si se devolviera el primer corte con la cola por encima del
+    umbral, una lista degenerada de principio a fin (tasa global 0.177 en nf4/2) se
+    cortaria en el gen 1 y se perderia entera.
     """
-    for w, density in enumerate(density_profile(flags, window)):
-        if density >= threshold:
-            return w * window + 1
-    return None
+    n = len(flags)
+    if n < 2 * min_segment:
+        return None
+    cum = np.cumsum([0, *flags])
+    best: int | None = None
+    best_gap = 0.0
+    for k in range(window, n - min_segment + 1, window):
+        if k < min_segment:
+            continue
+        prefix_rate = float(cum[k]) / k
+        tail_rate = float(cum[n] - cum[k]) / (n - k)
+        if tail_rate < threshold or prefix_rate >= threshold:
+            continue
+        gap = tail_rate - prefix_rate
+        if gap > best_gap:
+            best_gap = gap
+            best = k + 1
+    return best
 
 
-def analyze_replica(text: str, window: int = WINDOW, threshold: float = THRESHOLD) -> dict:
+def analyze_replica(
+    text: str,
+    window: int = WINDOW,
+    threshold: float = THRESHOLD,
+    min_segment: int = MIN_SEGMENT,
+) -> dict:
     genes = gene_sequence(text)
     flags = duplicate_flags(genes)
-    start = degeneration_start(flags, window, threshold)
+    start = degeneration_start(flags, window, threshold, min_segment)
     prefix = genes[: start - 1] if start else genes
     return {
         "n_genes": len(genes),
@@ -100,6 +151,7 @@ def analyze_replica(text: str, window: int = WINDOW, threshold: float = THRESHOL
         "n_genes_prefix": len(prefix),
         "duplicate_rate_prefix": (sum(duplicate_flags(prefix)) / len(prefix)) if prefix else None,
         "density_profile": [round(d, 3) for d in density_profile(flags, window)],
+        "tail_rate": (sum(flags[start - 1 :]) / (len(flags) - start + 1)) if start else None,
         "prefix_genes": prefix,
     }
 
@@ -142,7 +194,13 @@ def main(argv: list[str] | None = None) -> int:
         "--threshold",
         type=float,
         default=THRESHOLD,
-        help="densidad de repetidos que marca el inicio de la cola degenerada (provisional, sin fuente)",
+        help="tasa de repetidos en la cola que marca degeneracion (provisional, sin fuente)",
+    )
+    ap.add_argument(
+        "--min-segment",
+        type=int,
+        default=MIN_SEGMENT,
+        help="genes minimos a cada lado del corte",
     )
     ap.add_argument("--cell-line", default="K562", help="linea del panel del juego en basal_profiles.json")
     ap.add_argument("--out", type=Path, default=None, help="guardar el analisis en JSON")
@@ -163,28 +221,36 @@ def main(argv: list[str] | None = None) -> int:
     analysis: dict = {
         "window": args.window,
         "threshold": args.threshold,
-        "threshold_note": "provisional, sin fuente: ~6x la densidad de fondo medida (~1.2 %)",
+        "min_segment": args.min_segment,
+        "threshold_note": (
+            "tasa de la cola, no de una ventana; provisional, sin fuente: cae en el hueco entre "
+            "las colas limpias (0.000-0.020) y las degeneradas (0.109-0.260) medidas el 2026-12-11"
+        ),
         "per_target": {},
     }
     for target, replicas in raw.items():
         per_replica = {}
         for key, row in replicas.items():
             text = row.get("text", "") if isinstance(row, dict) else ""
-            per_replica[key] = analyze_replica(text, args.window, args.threshold)
+            per_replica[key] = analyze_replica(text, args.window, args.threshold, args.min_segment)
         cov = coverage(per_replica, panel)
         for v in per_replica.values():
             v.pop("prefix_genes", None)  # no se vuelca la lista entera al informe
         analysis["per_target"][target] = {"replicas": per_replica, "coverage": cov}
 
         print(f"\n=== {target} ===")
-        print(f"{'replica':<12}{'genes':>7}{'reps':>6}{'tasa':>8}{'degen':>8}{'prefijo':>9}{'tasa_pref':>11}")
+        print(
+            f"{'replica':<12}{'genes':>7}{'reps':>6}{'tasa':>8}{'degen':>8}"
+            f"{'prefijo':>9}{'tasa_pref':>11}{'tasa_cola':>11}"
+        )
         for key, v in sorted(per_replica.items()):
             rate = "-" if v["duplicate_rate"] is None else f"{v['duplicate_rate']:.3f}"
             pref = "-" if v["duplicate_rate_prefix"] is None else f"{v['duplicate_rate_prefix']:.3f}"
+            tail = "-" if v["tail_rate"] is None else f"{v['tail_rate']:.3f}"
             start = v["degeneration_start"] if v["degeneration_start"] else "-"
             print(
                 f"{key:<12}{v['n_genes']:>7}{v['n_duplicates']:>6}{rate:>8}"
-                f"{str(start):>8}{v['n_genes_prefix']:>9}{pref:>11}"
+                f"{str(start):>8}{v['n_genes_prefix']:>9}{pref:>11}{tail:>11}"
             )
         print(f"\ncobertura sobre los prefijos: union {cov.get('n_union')}, interseccion {cov.get('n_intersection')}")
         print(f"genes por numero de replicas que los nombran: {cov.get('genes_by_coverage')}")
