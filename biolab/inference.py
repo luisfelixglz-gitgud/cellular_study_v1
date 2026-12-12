@@ -503,9 +503,16 @@ def replicate_snr(residuals: np.ndarray) -> np.ndarray:
         snr_g = |mean_m r| / sd_m r
 
     sd con ddof=1 (estimador no sesgado): con M pequeno, usar ddof=0 infla el SNR
-    justo donde menos margen hay. Si la desviacion es ~0 el SNR se acota en vez de
-    irse a infinito, que es lo que pasa en el modo smoke con la perturbacion de
-    semilla minima.
+    justo donde menos margen hay.
+
+    **Desviacion exactamente cero -> NaN, no 100.** Antes se acotaba en 100, el
+    tope del estimador, y eso FABRICA un valor: un gen que el modelo no nombra en
+    ninguna replica recibe el mismo delta en todas (la linea base del dataset),
+    asi que sd=0 y media!=0, y salia con el SNR maximo posible. En el camino
+    `delta_simple` eso es la mayoria de los genes, y `snr_median` se iba al tope
+    con datos que no contienen ninguna medida de dispersion. La regla del
+    repositorio es que un valor ausente es NaN, nunca un numero inventado; quien
+    llame decide que hacer con los NaN, pero no puede confundirlos con señal.
     """
     r = np.atleast_2d(np.asarray(residuals, dtype=float))
     if r.shape[0] < 2:
@@ -514,4 +521,5 @@ def replicate_snr(residuals: np.ndarray) -> np.ndarray:
     sd = np.std(r, axis=0, ddof=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         snr = np.abs(mean) / sd
-    return np.clip(np.nan_to_num(snr, nan=0.0, posinf=100.0), 0.0, 100.0)
+    snr = np.where(sd > 0, snr, np.nan)
+    return np.where(np.isnan(snr), np.nan, np.clip(np.nan_to_num(snr, nan=0.0), 0.0, 100.0))

@@ -562,3 +562,29 @@ usa `stopped_at_eos`.
 
 **Riesgo abierto.** Los informes de calibracion anteriores al 2026-12-12 llevan el recuento viejo:
 sus `truncated_replicas` mezclan los dos motivos y hay que releerlos con eso en mente.
+### 4o. R15 — SNR fabricado para los genes que el modelo no nombra (corregido)
+
+**Hallazgo** del hilo del transcrito el 2026-12-12, verificado en `main` 3817975.
+
+`cellgemma.decode_lfc` deja en la linea base del dataset todo gen que la respuesta no nombra. Ese
+valor es el MISMO en todas las replicas, asi que su desviacion es exactamente cero y su media no lo
+es. `inference.replicate_snr` acotaba el cociente en 100 (`posinf=100.0`), de modo que un gen del que
+no existe ninguna medida de dispersion recibia el SNR **maximo** del estimador.
+
+**Por que es grave.** En el camino `delta_simple` (R12) el modelo nombra unos cientos de genes de
+18.238, asi que la gran mayoria caia en ese caso y `snr_median` se iba al tope. Una fila con
+procedencia real (`cellgemma`, M>=5, T=0.7) pasaba la puerta `snr_median < 2.0` sin que el numero
+midiera nada. La procedencia, que es la regla cero, no protege de esto: la fila SI venia de muestreo
+estocastico real.
+
+**Segundo fallo del mismo camino.** En perturbacion simple `robust_z` es cero para todos los genes
+(el residual lo es por construccion), y `adapter_v2` ordenaba el top-K por `abs(robust_z)`: devolvia
+los primeros `top_k` genes en su orden de entrada, no los de mayor efecto.
+
+**Corregido.** `replicate_snr` devuelve NaN donde la desviacion es exactamente cero, nunca 100; los
+genes con SNR indefinido no forman fila, asi que no entran en el top-K ni en `snr_median`; y en
+perturbacion simple el top-K se ordena por `abs(delta_combo)`. `DATASET_VERSION` sube a 3.1.0.
+
+**Riesgo abierto.** Con menos de dos replicas `replicate_snr` sigue devolviendo ceros en vez de NaN.
+No afecta a la puerta (esas filas se rechazan por `MIN_SAMPLES_CLEAN`), pero es el mismo tipo de valor
+inventado y conviene unificarlo.

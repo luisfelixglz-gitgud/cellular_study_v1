@@ -102,3 +102,45 @@ def test_el_camino_aproximado_no_cambia(monkeypatch):
     sim, _ = resolve_turn_v2(_act([_opto()]))
     assert sim.sampling.snr_provenance == "approximated"
     assert sim.sampling.snr_median == 1.0
+
+
+# ------------------------------- R15: SNR fabricado para los genes no nombrados
+def test_un_gen_sin_dispersion_no_entra_con_el_tope_del_estimador(monkeypatch):
+    """El fallo que convertia R12 en algo peor que el rechazo: en `delta_simple`
+    el modelo no nombra la mayoria de los genes, esos reciben el MISMO delta en
+    todas las replicas (la linea base del dataset), y `replicate_snr` los acotaba
+    en 100. Resultado: `snr_median` al tope del estimador con datos sin ninguna
+    medida de dispersion, y la fila pasaba la puerta de 2.0 con procedencia real.
+
+    Ahora esos genes tienen SNR indefinido y no forman fila, asi que no entran ni
+    en el top-K ni en la mediana.
+
+    El sampler de humo no sirve para reproducirlo: mueve la semilla un epsilon,
+    asi que su sd es diminuta pero NO cero y el 100 que da es el tope legitimo
+    del estimador. El caso que importa es sd exactamente cero, que se fuerza
+    aqui sustituyendo el estimador.
+    """
+    import game_backend.adapter_v2 as av
+    from biolab.inference import replicate_snr as real_snr
+
+    base, _, _ = residuals_from_legacy(_act([_opto()]), sampler=_smoke())
+
+    def half_undefined(matrix):
+        out = np.asarray(real_snr(matrix), dtype=float).copy()
+        out[::2] = np.nan  # un gen de cada dos, sin dispersion
+        return out
+
+    monkeypatch.setattr(av, "replicate_snr", half_undefined)
+    rows, _, _ = residuals_from_legacy(_act([_opto()]), sampler=_smoke())
+    assert rows
+    assert all(np.isfinite(g.snr) for g in rows)
+    assert len(rows) < len(base)
+
+
+def test_en_simple_el_top_k_se_ordena_por_magnitud_del_delta_no_por_z():
+    """Con el residual cero por construccion, `robust_z` es cero para todos y
+    ordenar por el devolvia los primeros genes del vocabulario en su orden de
+    entrada, no los de mayor efecto."""
+    rows, _, _ = residuals_from_legacy(_act([_opto()]), sampler=_smoke())
+    magnitudes = [abs(g.delta_combo) for g in rows]
+    assert magnitudes == sorted(magnitudes, reverse=True)

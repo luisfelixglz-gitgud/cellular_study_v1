@@ -45,7 +45,7 @@ from .contracts import PlayerAction, SimulationState
 # 2.5.0: la puerta exige n_samples >= MIN_SAMPLES_CLEAN (5; antes 4). Valores
 # numericos iguales a 2.4.0; cambia solo que filas son is_clean (las de 4
 # muestras pasan a "muestreo_insuficiente"). El contrato sigue aceptando 4..32.
-DATASET_VERSION = "3.0.0"
+DATASET_VERSION = "3.1.0"
 # Replicas estocasticas minimas para admitir una fila (regla del proyecto: M >= 5
 # a T=0.7). El contrato de entrada acepta 4 por compatibilidad: esas filas se
 # guardan pero nunca son is_clean.
