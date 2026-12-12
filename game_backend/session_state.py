@@ -46,6 +46,23 @@ DEFAULT_BUSY_TIMEOUT_MS = 5000
 # SQLITE_BUSY. Los codigos extendidos (BUSY_RECOVERY, BUSY_SNAPSHOT, BUSY_TIMEOUT)
 # comparten el byte bajo, asi que se compara con `& 0xFF`.
 _SQLITE_BUSY = 5
+
+
+def _is_busy(exc: sqlite3.Error) -> bool:
+    """SQLITE_BUSY, por codigo y, si falta, por mensaje.
+
+    `sqlite_errorcode` existe desde Python 3.11 y el modulo lo pone en todo error
+    que venga de SQLite: verificado en el camino real que falla, el PRAGMA de
+    `_connect` (ver tests/test_sqlite_busy_retry.py). El respaldo por mensaje esta
+    para que un error sin el atributo (un envoltorio de terceros, una build donde
+    no se rellene) no desactive el reintento EN SILENCIO, que es el modo de fallo
+    peor: el arreglo parece estar y no actua."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if isinstance(code, int):
+        return (code & 0xFF) == _SQLITE_BUSY
+    return "is locked" in str(exc) or "is busy" in str(exc)
+
+
 # Cota de cordura, no de diseno: un TTL de mas de un ano casi seguro es un error
 # de unidades (milisegundos donde se esperaban segundos).
 MAX_TTL_S = 365 * 24 * 3600.0
@@ -285,7 +302,7 @@ class SqliteStateStore:
             try:
                 return op()
             except sqlite3.OperationalError as exc:
-                if (getattr(exc, "sqlite_errorcode", 0) & 0xFF) != _SQLITE_BUSY:
+                if not _is_busy(exc):
                     raise
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:

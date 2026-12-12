@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import traceback
 
 import pytest
 
 from biolab.homeostasis import HomeostasisState
-from game_backend.session_state import SessionKey, SqliteStateStore
+from game_backend.session_state import SessionKey, SqliteStateStore, _is_busy
 
 KEY = SessionKey("science", "local", "s1")
 
@@ -100,3 +101,59 @@ def test_busy_real_con_lock_de_escritura_tomado(tmp_path):
         holder.close()
     st.save(KEY, 1, HomeostasisState(turn=1))
     assert st.latest_turn(KEY) == 1
+
+
+def test_el_busy_real_de_la_apertura_trae_sqlite_errorcode(tmp_path):
+    """Cierra el hueco de los tests de arriba, que FABRICAN sqlite_errorcode.
+
+    El modo de fallo diagnosticado es BUSY al abrir la base, no en BEGIN
+    IMMEDIATE, y el reintento solo actua si ese error trae el atributo. Aqui el
+    BUSY es real y se produce en el PRAGMA de `_connect`: un lock EXCLUSIVE
+    ajeno sobre una base todavia en journal rollback hace fallar
+    `PRAGMA journal_mode=WAL`. Si una version de Python dejara de rellenar
+    sqlite_errorcode en ese camino, este test lo ve.
+    """
+    path = tmp_path / "s.db"
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("CREATE TABLE marca(x)")
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(sqlite3.OperationalError) as ei:
+            SqliteStateStore(path, busy_timeout_ms=100)
+        assert ei.value.sqlite_errorcode & 0xFF == 5
+        assert _is_busy(ei.value)
+        frames = [t.name for t in traceback.extract_tb(ei.value.__traceback__)]
+        assert "_connect" in frames, frames
+        assert "_retry_busy" in frames, frames  # el reintento SI vio este error
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+    SqliteStateStore(path, busy_timeout_ms=100).save(KEY, 1, HomeostasisState(turn=1))
+
+
+def test_un_busy_sin_el_atributo_se_sigue_reintentando(tmp_path, monkeypatch):
+    """Si el atributo faltara, el reintento NO debe desactivarse en silencio."""
+    st = SqliteStateStore(tmp_path / "s.db")
+    real = st._connect
+    calls: list[int] = []
+
+    def connect(**kw):
+        calls.append(1)
+        if len(calls) <= 2:
+            raise sqlite3.OperationalError("database is locked")  # sin sqlite_errorcode
+        return real(**kw)
+
+    monkeypatch.setattr(st, "_connect", connect)
+    st.save(KEY, 1, HomeostasisState(turn=1))
+    assert len(calls) == 3
+
+
+def test_el_reintento_tras_un_commit_efectivo_no_da_409(tmp_path, monkeypatch):
+    """Idempotencia frente a StaleTurnError: si el commit entro y el error se
+    reporto despues, el reintento repite el mismo turno. La comprobacion es
+    `turn < latest`, estricta, asi que con latest == turn no salta."""
+    st = SqliteStateStore(tmp_path / "s.db")
+    st.save(KEY, 3, HomeostasisState(turn=3, atp_stock=0.25))
+    st.save(KEY, 3, HomeostasisState(turn=3, atp_stock=0.75))  # el reintento
+    assert st.latest_turn(KEY) == 3
+    assert st.start_state(KEY, 4)[0].atp_stock == pytest.approx(0.75)
