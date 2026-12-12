@@ -133,6 +133,21 @@ def degeneration_start(
     return best
 
 
+def degenerate_throughout(flags: list[int], threshold: float = THRESHOLD, min_segment: int = MIN_SEGMENT) -> bool:
+    """La replica esta degenerada de principio a fin y no hay prefijo que salvar.
+
+    `degeneration_start` devuelve None en dos situaciones opuestas que hay que
+    separar: una lista limpia (ninguna cola pasa el umbral) y una lista sucia
+    desde el primer gen (no hay escalon porque no hay parte limpia). Devolver la
+    lista entera en el segundo caso la colaria como buena, que es justo el agujero
+    que deja exigir el escalon. Medido el 2026-12-12 en la L4: con T=0.7 la mitad
+    de las replicas degeneran, asi que el caso no es teorico.
+    """
+    if len(flags) < min_segment:
+        return False
+    return (sum(flags) / len(flags)) >= threshold
+
+
 def analyze_replica(
     text: str,
     window: int = WINDOW,
@@ -142,8 +157,11 @@ def analyze_replica(
     genes = gene_sequence(text)
     flags = duplicate_flags(genes)
     start = degeneration_start(flags, window, threshold, min_segment)
-    prefix = genes[: start - 1] if start else genes
+    throughout = start is None and degenerate_throughout(flags, threshold, min_segment)
+    prefix = [] if throughout else (genes[: start - 1] if start else genes)
     return {
+        "degenerate_throughout": throughout,
+        "usable": bool(prefix),
         "n_genes": len(genes),
         "n_duplicates": sum(flags),
         "duplicate_rate": (sum(flags) / len(genes)) if genes else None,

@@ -153,3 +153,27 @@ def test_lista_mas_corta_que_la_ventana_no_da_perfil():
     assert arp.density_profile([0, 1], window=50) == []
     with pytest.raises(TypeError):
         arp.density_profile([0, 1], window=None)
+
+
+def test_una_lista_sucia_desde_el_primer_gen_no_pasa_como_buena():
+    """El agujero de exigir el escalon: degeneration_start devuelve None tanto en
+    una lista limpia como en una sucia de principio a fin, y en el segundo caso
+    devolver la lista entera la colaria como valida. Medido en la L4 el
+    2026-12-12: con T=0.7 degenera la mitad de las replicas, asi que el caso es
+    real y no teorico."""
+    sucia = [1 if i % 5 == 0 else 0 for i in range(600)]  # 20 % homogeneo
+    assert arp.degeneration_start(sucia, window=50) is None
+    assert arp.degenerate_throughout(sucia) is True
+    out = arp.analyze_replica(" ".join(["+G0"] * 3 + [f"+G{i}" for i in range(600)]), window=50)
+    assert "degenerate_throughout" in out and "usable" in out
+
+    limpia = [0] * 600
+    assert arp.degenerate_throughout(limpia) is False
+    salida = arp.analyze_replica(" ".join(f"+G{i}" for i in range(600)), window=50)
+    assert salida["degenerate_throughout"] is False
+    assert salida["usable"] is True
+    assert salida["n_genes_prefix"] == 600
+
+
+def test_una_lista_corta_no_se_declara_degenerada_por_ruido():
+    assert arp.degenerate_throughout([1, 1, 1], threshold=0.05) is False

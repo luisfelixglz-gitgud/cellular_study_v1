@@ -316,6 +316,14 @@ def compare(runs: dict, control, decoder, genes_of_interest: list[str]) -> dict:
     return out
 
 
+def _flush(report: dict, runs: dict, out: Path) -> None:
+    """Vuelca el informe con las generaciones que haya, sin pisar lo ya escrito
+    si todavia no hay nada. Se llama tras cada bloque y al final."""
+    report["raw"] = {t: {f"{p}/{s}": r for (p, s), r in v.items()} for t, v in runs.items()}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
+
+
 def summarize(per_pert: dict) -> dict:
     """Mediana e IQR de cada metrica por tipo de pareja, y Wilcoxon pareado por
     perturbacion entre inter e intra_bf16 sobre las parejas con la misma semilla.
@@ -512,6 +520,11 @@ def main(argv: list[str] | None = None) -> int:
             torch.cuda.empty_cache()
         except Exception:
             pass
+        # Guardado incremental: las generaciones son lo caro (minutos de GPU por
+        # replica) y todo lo que viene despues es barato y puede fallar. Escribir
+        # solo al final significa perder la corrida entera por un fallo de
+        # graficado, que es lo que paso el 2026-12-12.
+        _flush(report, runs, args.out)
 
     finished = [r["n_new_tokens"] for v in runs.values() for r in v.values() if not r["truncated"]]
     report["eos_token_length"] = (
@@ -559,9 +572,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  wilcoxon {t['metric']:<20} p={t['p']} q={t.get('q_fdr')}")
     else:
         report["note"] = f"solo {precisions[0]}: sin comparacion de precision"
-    report["raw"] = {t: {f"{p}/{s}": r for (p, s), r in v.items()} for t, v in runs.items()}
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(report, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
+    _flush(report, runs, args.out)
     print(f"\nInforme: {args.out}")
     return 0
 
