@@ -85,3 +85,27 @@ def test_un_json_ilegible_se_informa_en_vez_de_romper_el_resumen(tmp_path):
     runs = shr.read_run(tmp_path)
     assert {r.get("target") for r in runs} == {"ROTO", "MYC"}
     assert [r for r in runs if r.get("error")][0]["target"] == "ROTO"
+
+
+# ------------------------------------------- ¿amputa el cortador de densidad?
+def _rep(reason: str, n: int) -> dict:
+    return {
+        "text": "+MYC",
+        "stop_reason": reason,
+        "stats": {"usable": True, "n_genes_prefix": n, "degeneration_start": None},
+    }
+
+
+def test_el_prefijo_se_separa_por_quien_corto_la_replica():
+    """La prueba de amputacion: si el cortador amputa, sus prefijos salen mas
+    cortos que las listas que el modelo cerro solo. Mezclados no se ve."""
+    data = {"target": "MYC", "replicates": [_rep("eos", 900), _rep("density", 500), _rep("density", 700)]}
+    s = shr.summarize_target(data)
+    assert s.prefix_by_stop_reason["eos"]["median"] == 900.0
+    assert s.prefix_by_stop_reason["density"]["median"] == 600.0
+    assert s.prefix_genes["median"] == 700.0
+
+
+def test_una_diana_con_un_solo_motivo_no_inventa_el_otro():
+    s = shr.summarize_target({"target": "MYC", "replicates": [_rep("eos", 900)]})
+    assert "density" not in s.prefix_by_stop_reason
