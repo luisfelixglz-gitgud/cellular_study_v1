@@ -317,7 +317,12 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 - [x] **Parada por densidad** de repetidos durante la generación (`cellgemma.density_stopper`, activa
       por defecto, ver RISK §4k). Pendiente de medir en la próxima corrida: cuántas réplicas corta y
       cuántos minutos de GPU ahorra de verdad.
-- [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables.
+- [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables. Las
+      dianas del piloto las elige `scripts/select_pilot_targets.py` con criterio declarado antes de
+      generar (quitar las no expresadas en el control + muestreo reproducible estratificado por
+      expresión). El tamaño del piloto es presupuesto de GPU y lo decide el propietario.
+- [ ] `MIN_EXPRESSION` de `scripts/select_pilot_targets.py` es provisional (> 0, el mínimo defendible).
+      Subirlo si se ve que los genes apenas detectados no dan señal.
 - [ ] **Conjunto de K562 retenido contra el que medir.** Es lo único que no depende de código: sin
       verdad observada no hay `Normalized Recovery`, porque su suelo es el control sin perturbar y su
       techo es el split-half de las réplicas reales del dataset, no de nuestras generaciones. Decidido
