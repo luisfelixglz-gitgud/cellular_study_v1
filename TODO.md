@@ -375,3 +375,12 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 - Pendiente: la seleccion de 20 del 2026-12-12 12:0xZ salio del criterio viejo. Hay que rehacerla con
   el criterio corregido. Las replicas ya generadas NO se pierden: el piloto es un subconjunto del
   conjunto retenido de 96 y cuentan igual.
+
+## Resumen del lote retenido (scripts/summarize_holdout_run.py)
+
+- Contesta sin GPU: motivos de parada por replica, distribucion de `degeneration_start` frente a
+  `MIN_SEGMENT`, longitudes de prefijo y cobertura por gen (R8: en cuantas replicas aparece cada gen).
+- Reconstruye el motivo de parada en ficheros anteriores a RISK 4n, donde `truncated` mezclaba el tope
+  de tokens con el corte por densidad.
+- Pendiente de decidir con sus numeros: si `degeneration_start` se amontona cerca de `MIN_SEGMENT`,
+  el umbral esta cortando prefijos legitimos y hay que revisar THRESHOLD/MIN_SEGMENT.
