@@ -47,6 +47,11 @@ from biolab import degeneration as dg  # noqa: E402
 from biolab import recovery as rec  # noqa: E402
 
 EXIT_ENV, EXIT_LOAD, EXIT_TRUTH = 2, 4, 5
+# Minimo de dianas para que una mediana y su IQR digan algo. Provisional y
+# declarado como tal: no sale del informe, sale de que con menos de diez dianas
+# el IQR es ruido. Por debajo de este numero el informe sale marcado y el script
+# lo grita, en vez de publicar una mediana de tres.
+MIN_TARGETS_FOR_MEDIAN = 10
 FDR = 0.05
 
 
@@ -141,11 +146,30 @@ def score_target(
     pred: Mapping[str, float],
     truth_genes: Mapping[str, dict],
     ms_delta: Mapping[str, float],
+    ctrl: Mapping[str, float] | None = None,
 ) -> dict:
     """Metricas de una diana para el modelo y para el mean-shift, sobre los
-    mismos genes compartidos."""
-    model, obs, shared = align(pred, {g: v["lfc"] for g, v in truth_genes.items()})
-    shift, _obs2, _ = align(ms_delta, {g: v["lfc"] for g, v in truth_genes.items()})
+    mismos genes compartidos.
+
+    `ctrl` es la expresion del control por gen. Con ella el log2FC de la verdad se
+    lleva a la escala del informe (diferencia de log1p, `rec.truth_delta`), que es
+    la unica en la que la correlacion con nuestra prediccion significa algo. Sin
+    ella se correlaciona contra el log2FC crudo, que es lo que se midio el
+    2026-12-12 y dio ~0 incluso para el mean-shift.
+    """
+    # Los tres vectores se alinean sobre los MISMOS genes. Alinear el mean-shift
+    # por separado parecia equivalente porque cubre las 18.238 entradas del
+    # decoder, pero con un control o un prior incompletos daba vectores de
+    # longitudes distintas y reventaba al correlacionar.
+    lfc = {g: v["lfc"] for g, v in truth_genes.items() if g in ms_delta}
+    model, obs_lfc, shared = align(pred, lfc)
+    shift = np.array([ms_delta[g] for g in shared], dtype=float)
+    if ctrl is not None and shared:
+        obs = rec.truth_delta(obs_lfc, np.array([ctrl[g] for g in shared], dtype=float))
+        scale = "delta_log1p"
+    else:
+        obs = obs_lfc
+        scale = "log2fc_crudo"
     sig = np.array(
         [truth_genes[g]["p_adj"] is not None and truth_genes[g]["p_adj"] < FDR for g in shared],
         dtype=bool,
@@ -153,16 +177,25 @@ def score_target(
     out = {
         "n_genes_shared": len(shared),
         "n_significant": int(sig.sum()),
+        "truth_scale": scale,
         "pearson_delta": {
             "model": rec.pearson(model, obs).value,
             "mean_shift": rec.pearson(shift, obs).value,
+        },
+        "pearson_delta_log2fc_crudo": {
+            "model": rec.pearson(model, obs_lfc).value,
+            "mean_shift": rec.pearson(shift, obs_lfc).value,
         },
         "de_spearman_lfc": {
             "model": rec.spearman(model[sig], obs[sig]).value if sig.sum() >= 3 else None,
             "mean_shift": rec.spearman(shift[sig], obs[sig]).value if sig.sum() >= 3 else None,
         },
     }
-    for metric, pub in (("pearson_delta", "pearson_delta"), ("de_spearman_lfc", "de_spearman_lfc")):
+    for metric, pub in (
+        ("pearson_delta", "pearson_delta"),
+        ("pearson_delta_log2fc_crudo", "pearson_delta"),
+        ("de_spearman_lfc", "de_spearman_lfc"),
+    ):
         ref = rec.PUBLISHED_K562[pub]
         out[metric]["nr_model"] = rec.normalized_recovery(out[metric]["model"], ref["control"], ref["upper"])
         out[metric]["nr_mean_shift"] = rec.normalized_recovery(out[metric]["mean_shift"], ref["control"], ref["upper"])
@@ -198,7 +231,23 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"FALLO leyendo la verdad {a.truth}: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
-    print(f"verdad: {len(truth)} dianas del lote presentes en {a.truth.name}")
+    faltan = sorted(set(run_targets(runs)) - set(truth))
+    cobertura = {
+        "n_targets_lote": len(runs),
+        "n_targets_en_la_verdad": len(truth),
+        "ausentes_de_la_verdad": faltan,
+        "minimo_para_mediana": MIN_TARGETS_FOR_MEDIAN,
+        "suficiente_para_mediana": len(truth) >= MIN_TARGETS_FOR_MEDIAN,
+    }
+    print(f"verdad: {len(truth)} de {len(runs)} dianas del lote estan en {a.truth.name}")
+    if faltan:
+        print(f"  ausentes ({len(faltan)}): {', '.join(faltan)}")
+    if not cobertura["suficiente_para_mediana"]:
+        print(
+            f"\n  AVISO DE COBERTURA: solo {len(truth)} dianas evaluables, menos de "
+            f"{MIN_TARGETS_FOR_MEDIAN}. La mediana y el IQR de abajo NO sirven para "
+            f"decidir el Go/No-Go: la verdad no cubre el lote.\n"
+        )
 
     try:
         controls = cg.load_hub_json("controls_sample.json", a.model_id)
@@ -211,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
     ms_vec = rec.mean_shift_delta(md, control.ctrl_expr)
     ms_delta = dict(zip(control.genes, (float(x) for x in ms_vec), strict=True))
+    ctrl_map = dict(zip(control.genes, (float(x) for x in control.ctrl_expr), strict=True))
 
     report: dict = {
         "dataset": a.dataset,
@@ -227,6 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             "El delta se promedia sobre las replicas, y las replicas del piloto comparten celula "
             "control, asi que su dispersion mide ruido de muestreo y no variacion de estado celular.",
         ],
+        "cobertura": cobertura,
         "by_target": {},
     }
 
@@ -244,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         if not pred:
             report["by_target"][target] = {"skipped": "ninguna replica con prefijo aprovechable"}
             continue
-        row = score_target(pred, truth[target], ms_delta)
+        row = score_target(pred, truth[target], ms_delta, ctrl=ctrl_map)
         row["n_replicates_used"] = n_used
         report["by_target"][target] = row
         p = row["pearson_delta"]
@@ -257,7 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     scored = [v for v in report["by_target"].values() if "pearson_delta" in v]
-    for metric in ("pearson_delta", "de_spearman_lfc"):
+    for metric in ("pearson_delta", "pearson_delta_log2fc_crudo", "de_spearman_lfc"):
         for who in ("model", "mean_shift", "nr_model", "nr_mean_shift"):
             vals = [v[metric][who] for v in scored if v[metric][who] is not None]
             report.setdefault("summary", {}).setdefault(metric, {})[who] = (
@@ -276,6 +327,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"NR (techo prestado .902): modelo {s['nr_model']['median']}  mean-shift {s['nr_mean_shift']['median']}")
         print("Publicado para esta casilla: NR modelo 0.503, mean-shift 0.374 [paper Tabla A.9]")
+        if not cobertura["suficiente_para_mediana"]:
+            print(
+                f"  NO DECIDIBLE: {len(scored)} dianas con metrica, menos de "
+                f"{MIN_TARGETS_FOR_MEDIAN}. Cifras descriptivas, no Go/No-Go."
+            )
     for c in report["caveats"]:
         print(f"  AVISO: {c}")
     a.out.parent.mkdir(parents=True, exist_ok=True)

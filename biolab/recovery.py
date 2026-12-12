@@ -119,3 +119,30 @@ def mean_shift_delta(mean_delta: np.ndarray, ctrl: np.ndarray) -> np.ndarray:
     """
     base = np.maximum(0.0, np.asarray(ctrl, dtype=float) + np.asarray(mean_delta, dtype=float))
     return base - np.asarray(ctrl, dtype=float)
+
+
+def truth_delta(log2fc: np.ndarray, ctrl_expr: np.ndarray) -> np.ndarray:
+    """log2FC observado -> delta en la escala del informe, con el control propio.
+
+    El informe define el delta como una DIFERENCIA de expresiones log1p sobre
+    pseudobulk normalizado [paper Ec. M.3 y M.2.2]: `delta = y_real - x_ctrl`. La
+    verdad de Arc viene como `log2_fold_change`, que es un COCIENTE. Las dos
+    cantidades no se diferencian en un factor constante, asi que correlacionarlas
+    directamente no mide fidelidad biologica: la diferencia de log1p la dominan
+    los genes muy expresados y el cociente la dominan los poco expresados.
+
+    La conversion no necesita datos nuevos, porque ya tenemos el control del
+    contrato en la misma escala:
+
+        y_real = log1p(expm1(x_ctrl) * 2**log2FC)
+        delta  = y_real - x_ctrl
+
+    Limite declarado: donde el control vale 0 el cociente no puede levantar la
+    expresion, asi que el delta convertido es 0 por construccion. Un gen inducido
+    desde cero queda invisible para esta metrica. Y nuestro `x_ctrl` es UNA celula
+    control del contrato, no la media de pseudobulks emparejados por OT que usa el
+    informe: la conversion hereda ese sesgo.
+    """
+    ctrl = np.asarray(ctrl_expr, dtype=float)
+    counts = np.expm1(ctrl)
+    return np.log1p(counts * np.power(2.0, np.asarray(log2fc, dtype=float))) - ctrl

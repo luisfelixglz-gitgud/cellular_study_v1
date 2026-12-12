@@ -619,3 +619,35 @@ degenerada de principio a fin lanza `InferenceUnavailable` en vez de colar su co
 declare: no hay en el informe ningun `max_new_tokens` ni criterio de parada [paper, ausencia]. Si una
 replica legitima quisiera nombrar mas de 1.000 genes, este tope la corta; el motivo `gene_cap` queda
 registrado por replica para poder medir con que frecuencia pasa.
+
+### 4q. R17 — la verdad y la predicción estaban en escalas distintas, y el lote no está en la verdad (2026-12-12)
+
+**Medido**, primera corrida del Normalized Recovery sobre el piloto de 20 dianas contra
+`de/K562.parquet` de `arcinstitute/PIE_replogle_nadig_essential`:
+
+- Solo **3 de las 20 dianas** del piloto están en ese archivo (COASY, PGAM1, SBDS), sobre 6.083 genes
+  compartidos. Las 20 salen del conjunto de test de VCC 2025, que el informe evalúa en células madre
+  embrionarias humanas con sus propios splits [paper M.2.1], no en K562. La casilla "Unseen Gene: K562"
+  se mide sobre los cribados genome-scale de Nadig & Replogle [paper M.2.1, Tabla A.3], y el archivo que
+  bajamos es solo la librería esencial.
+- Pearson Δ mediana: modelo 0.043, **mean-shift −0.030**. El informe publica mean-shift 0.337 para esta
+  casilla. Que el competidor más simple, que es solo el prior, saque ~0 es la prueba de que lo roto no es
+  el modelo: es la comparación.
+
+**Causa de lo segundo.** El informe define Δ como una **diferencia de expresiones log1p** sobre pseudobulk
+normalizado, `δ = ȳ_real − x̄_ctrl` [paper Ec. M.3, M.2.2, M.3.3.2], y la verdad de Arc viene como
+`log2_fold_change`, que es un **cociente**. No se diferencian en un factor constante: la diferencia de
+log1p la dominan los genes muy expresados y el cociente los poco expresados. Correlacionar las dos no mide
+fidelidad biológica.
+
+**Mitigación implementada.** `recovery.truth_delta` convierte con el control que ya tenemos del contrato,
+`δ = log1p(expm1(x_ctrl)·2^log2FC) − x_ctrl`, y `scripts/normalized_recovery.py` guarda las dos escalas
+(`pearson_delta` convertida y `pearson_delta_log2fc_crudo`) para que el efecto de la conversión se vea.
+El informe de salida trae un bloque `cobertura` y el script grita cuando hay menos de
+`MIN_TARGETS_FOR_MEDIAN` dianas evaluables, en vez de publicar una mediana de tres.
+
+**Abierto, y es decisión del propietario.** La conversión no arregla la cobertura. Hay que elegir la verdad:
+una tabla de DE de K562 a escala genómica que cubra las dianas retenidas, o rederivar el conjunto retenido
+desde la verdad que tengamos, con el riesgo de que el modelo haya entrenado con esas perturbaciones.
+Límites declarados de la conversión: donde el control vale 0 el delta convertido es 0 por construcción, y
+nuestro `x_ctrl` es UNA célula control del contrato, no la media de pseudobulks emparejados por OT.

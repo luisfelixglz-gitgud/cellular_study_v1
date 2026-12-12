@@ -11,6 +11,7 @@ from biolab.recovery import (
     normalized_recovery,
     pearson,
     spearman,
+    truth_delta,
 )
 
 
@@ -82,3 +83,28 @@ def test_sin_recorte_el_delta_del_mean_shift_es_el_mean_delta():
     ctrl = np.array([5.0, 5.0])
     md = np.array([0.5, -0.5])
     assert mean_shift_delta(md, ctrl).tolist() == pytest.approx(md.tolist())
+
+
+def test_la_conversion_lleva_el_log2fc_a_la_escala_del_informe():
+    """El informe correlaciona diferencias de log1p, no cocientes. Un gen que
+    duplica su expresion tiene log2FC 1, y su delta en log1p depende del control."""
+    ctrl = np.log1p(np.array([100.0, 10.0, 1.0]))
+    delta = truth_delta(np.array([1.0, 1.0, 1.0]), ctrl)
+    esperado = np.log1p(np.array([200.0, 20.0, 2.0])) - ctrl
+    assert np.allclose(delta, esperado)
+    # Y no es constante: ese es justo el motivo por el que mezclar escalas rompe
+    # la correlacion.
+    assert delta[0] > delta[2]
+
+
+def test_sin_cambio_el_delta_convertido_es_cero():
+    ctrl = np.log1p(np.array([100.0, 0.0]))
+    delta = truth_delta(np.array([0.0, 0.0]), ctrl)
+    assert np.allclose(delta, 0.0)
+
+
+def test_un_gen_con_control_cero_no_puede_subir_en_esta_escala():
+    """Limite declarado de la conversion: el cociente multiplica, y 0 por
+    cualquier cosa es 0. Un gen inducido desde cero queda invisible."""
+    delta = truth_delta(np.array([5.0]), np.array([0.0]))
+    assert delta.tolist() == [0.0]
