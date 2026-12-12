@@ -52,6 +52,10 @@ EXIT_ENV, EXIT_LOAD, EXIT_TRUTH = 2, 4, 5
 # el IQR es ruido. Por debajo de este numero el informe sale marcado y el script
 # lo grita, en vez de publicar una mediana de tres.
 MIN_TARGETS_FOR_MEDIAN = 10
+# Tamano del conjunto por magnitud que sustituye a los DEG significativos cuando
+# la verdad no trae p ajustado. 100 es el mayor K que publica el informe para las
+# metricas restringidas a DEG [paper M.3.3.1], no una eleccion nuestra.
+TOP_K_MAGNITUD = 100
 FDR = 0.05
 
 
@@ -173,11 +177,16 @@ def score_target(
     # por separado parecia equivalente porque cubre las 18.238 entradas del
     # decoder, pero con un control o un prior incompletos daba vectores de
     # longitudes distintas y reventaba al correlacionar.
-    lfc = {g: v["lfc"] for g, v in truth_genes.items() if g in ms_delta}
+    clave = "lfc" if any("lfc" in v for v in truth_genes.values()) else "delta"
+    lfc = {g: v[clave] for g, v in truth_genes.items() if g in ms_delta}
     model, obs_lfc, shared = align(pred, lfc)
     shift = np.array([ms_delta[g] for g in shared], dtype=float)
+    con_delta = bool(shared) and all("delta" in truth_genes[g] for g in shared)
     con_medias = bool(shared) and all("ref_mean" in truth_genes[g] for g in shared)
-    if con_medias:
+    if con_delta:
+        obs = np.array([truth_genes[g]["delta"] for g in shared], dtype=float)
+        scale = "delta_log1p_pseudobulk"
+    elif con_medias:
         obs = rec.delta_from_means(
             np.array([truth_genes[g]["target_mean"] for g in shared], dtype=float),
             np.array([truth_genes[g]["ref_mean"] for g in shared], dtype=float),
@@ -190,10 +199,9 @@ def score_target(
     else:
         obs = obs_lfc
         scale = "log2fc_crudo"
-    sig = np.array(
-        [truth_genes[g]["p_adj"] is not None and truth_genes[g]["p_adj"] < FDR for g in shared],
-        dtype=bool,
-    )
+    # Una verdad sin p ajustado (un pseudobulk) no tiene DEG significativos: la
+    # ausencia es None, nunca un significativo inventado.
+    sig = np.array([(truth_genes[g].get("p_adj") or 1.0) < FDR for g in shared], dtype=bool)
     out = {
         "n_genes_shared": len(shared),
         "n_significant": int(sig.sum()),
@@ -211,6 +219,15 @@ def score_target(
             "mean_shift": rec.spearman(shift[sig], obs[sig]).value if sig.sum() >= 3 else None,
         },
     }
+    # Un pseudobulk no trae p ajustado, asi que el conjunto de DEG del informe
+    # (FDR < 0.05, Wilcoxon) no se puede reproducir. El de mayor magnitud si, y
+    # entonces la metrica se llama otra cosa y no se compara con la publicada.
+    if sig.sum() < 3 and len(shared) >= TOP_K_MAGNITUD:
+        top = np.argsort(-np.abs(obs))[:TOP_K_MAGNITUD]
+        out[f"spearman_top{TOP_K_MAGNITUD}_magnitud"] = {
+            "model": rec.spearman(model[top], obs[top]).value,
+            "mean_shift": rec.spearman(shift[top], obs[top]).value,
+        }
     for metric, pub in (
         ("pearson_delta", "pearson_delta"),
         ("pearson_delta_log2fc_crudo", "pearson_delta"),
@@ -225,7 +242,18 @@ def score_target(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--run-dir", type=Path, required=True, help="JSON por diana de generate_holdout_batch.py")
-    ap.add_argument("--truth", type=Path, required=True, help="de/K562.parquet de arcinstitute/PIE_...")
+    ap.add_argument("--truth", type=Path, help="de/K562.parquet de arcinstitute/PIE_...")
+    ap.add_argument(
+        "--truth-bulk",
+        type=Path,
+        help="K562_gwps_raw_bulk_01.h5ad de Replogle 2022 (figshare 20029387). Cubre las dianas "
+        "retenidas, que la tabla de DE de la libreria esencial no cubre (RISK 4q)",
+    )
+    ap.add_argument(
+        "--core-control",
+        action="store_true",
+        help="usar solo las filas non-targeting marcadas core_control como control",
+    )
     ap.add_argument("--dataset", default="k562")
     ap.add_argument("--model-id", default="google/cellgemma-e4b")
     ap.add_argument("--cell-idx", type=int, default=0, help="celula control del contrato, la del lote")
@@ -235,8 +263,12 @@ def main(argv: list[str] | None = None) -> int:
     if not a.run_dir.is_dir():
         print(f"FALLO: no existe el directorio {a.run_dir}")
         return EXIT_ENV
-    if not a.truth.exists():
-        print(f"FALLO: no existe la verdad {a.truth}")
+    if (a.truth is None) == (a.truth_bulk is None):
+        print("FALLO: hace falta --truth (tabla de DE) o --truth-bulk (pseudobulk), y solo una")
+        return EXIT_ENV
+    verdad = a.truth if a.truth is not None else a.truth_bulk
+    if not verdad.exists():
+        print(f"FALLO: no existe la verdad {verdad}")
         return EXIT_ENV
 
     from biolab import cellgemma as cg
@@ -246,11 +278,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FALLO: {a.run_dir} no tiene ningun JSON de lote")
         return EXIT_ENV
 
+    bulk = None
     try:
-        truth = read_truth(a.truth, wanted=run_targets(runs))
+        if a.truth_bulk is not None:
+            from biolab import truth_bulk as tb
+
+            bulk = tb.read_bulk_truth(a.truth_bulk, wanted=set(run_targets(runs)), core_control_only=a.core_control)
+            truth = {t: bulk.as_mapping(t) for t in bulk.delta}
+        else:
+            truth = read_truth(a.truth, wanted=run_targets(runs))
     except Exception as exc:
-        print(f"FALLO leyendo la verdad {a.truth}: {type(exc).__name__}: {exc}")
+        print(f"FALLO leyendo la verdad {verdad}: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
+    if bulk is not None:
+        print(
+            f"pseudobulk: {len(bulk.genes)} genes, control = media de {bulk.n_control_rows} filas "
+            f"non-targeting{' (core_control)' if bulk.core_control_only else ''}, "
+            f"profundidad {bulk.depth:g}; filas por diana {sorted(set(bulk.n_rows.values()))}"
+        )
     primera = next(iter(truth.values()), {})
     total = sum(v.get("ref_mean", 0.0) or 0.0 for v in primera.values())
     mean_scale, escala_medias = rec.infer_mean_scale(total) if total else (1.0, "sin_medias")
@@ -266,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
         "minimo_para_mediana": MIN_TARGETS_FOR_MEDIAN,
         "suficiente_para_mediana": len(truth) >= MIN_TARGETS_FOR_MEDIAN,
     }
-    print(f"verdad: {len(truth)} de {len(runs)} dianas del lote estan en {a.truth.name}")
+    print(f"verdad: {len(truth)} de {len(runs)} dianas del lote estan en {verdad.name}")
     if faltan:
         print(f"  ausentes ({len(faltan)}): {', '.join(faltan)}")
     if not cobertura["suficiente_para_mediana"]:
@@ -294,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
         "model_id": a.model_id,
         "cell_idx": a.cell_idx,
         "fdr": FDR,
+        "verdad": str(verdad),
+        "verdad_tipo": "pseudobulk_gwps" if bulk is not None else "tabla_de",
         "published_reference": rec.PUBLISHED_K562,
         "caveats": [
             "Techo y suelo PRESTADOS de las tablas publicadas para 'Unseen Gene: K562' "

@@ -169,3 +169,20 @@ def test_con_las_medias_de_la_verdad_no_se_usa_nuestro_control():
     row = nr.score_target({"A": 1.0, "B": 0.0, "C": -1.0}, truth, dict.fromkeys("ABC", 0.0), ctrl=ctrl)
     assert row["truth_scale"] == "delta_log1p_medias_de_la_verdad"
     assert row["pearson_delta"]["model"] == pytest.approx(0.9, abs=0.1)
+
+
+def test_con_el_pseudobulk_el_delta_de_la_verdad_ya_viene_calculado():
+    """La verdad genome-wide entra como delta por gen, no como log2FC ni medias:
+    `score_target` tiene que usarlo tal cual y marcar la escala."""
+    truth = {g: {"delta": v} for g, v in (("A", 1.0), ("B", -2.0), ("C", 0.5))}
+    row = nr.score_target({"A": 1.0, "B": -2.0, "C": 0.5}, truth, dict.fromkeys("ABC", 0.0))
+    assert row["truth_scale"] == "delta_log1p_pseudobulk"
+    assert row["pearson_delta"]["model"] == pytest.approx(1.0)
+    # Sin p ajustado no hay DEG significativos del informe, asi que esa metrica
+    # queda en None en vez de inventarse un conjunto.
+    assert row["n_significant"] == 0
+    assert row["de_spearman_lfc"]["model"] is None
+
+
+def test_el_conjunto_por_magnitud_usa_el_mayor_K_del_informe():
+    assert nr.TOP_K_MAGNITUD == 100

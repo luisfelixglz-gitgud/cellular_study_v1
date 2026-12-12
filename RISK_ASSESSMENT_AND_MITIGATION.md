@@ -657,3 +657,31 @@ una tabla de DE de K562 a escala genómica que cubra las dianas retenidas, o red
 desde la verdad que tengamos, con el riesgo de que el modelo haya entrenado con esas perturbaciones.
 Límites declarados de la conversión: donde el control vale 0 el delta convertido es 0 por construcción, y
 nuestro `x_ctrl` es UNA célula control del contrato, no la media de pseudobulks emparejados por OT.
+
+### 4r. R18 — la verdad genome-wide de Replogle no es el archivo del benchmark (2026-12-12)
+
+Decisión del propietario (tarjeta del 2026-12-12 20:52Z): la verdad del Go/No-Go sale de
+`K562_gwps_raw_bulk_01.h5ad` (figshare 20029387, Replogle et al. 2022), que **sí** cubre las dianas
+retenidas. **Medido** por el propietario: 20 de 20 dianas del piloto y 93 de las 96 retenidas, contra
+3 de 20 de la tabla de DE de la librería esencial (RISK §4q).
+
+Formato medido: 11.258 perturbaciones × 8.248 genes; diana en el índice de `obs`
+(`<id>_<GEN>_<P1|P1P2>_<ENSG>`, varias filas por gen); controles
+`<id>_non-targeting_non-targeting_non-targeting`, 514 con `core_control`; `X` sin negativos, máximo
+350, sumas por fila entre 11.621 y 13.062, es decir media de UMI por célula y **no** profundidad fija.
+`biolab/truth_bulk.py` normaliza cada fila a 12.142 y aplica `log1p` [paper M.2.2, Tabla M.4], toma
+como control la media de las filas non-targeting ya en log1p [paper Ec. M.3] y promedia los deltas de
+las filas de una misma diana, no sus expresiones. Con valores negativos aborta con `TruthBulkError`
+en vez de inventar una conversión.
+
+**Riesgos que esto abre, los dos declarados en el informe de salida:**
+
+1. No es el archivo exacto que usó el benchmark, que evalúa los cribados de Nadig & Replogle filtrados
+   por Score ≥ 3.7 [paper Tabla A.3]. La comparación con el 0.453 publicado es **aproximada**; lo que
+   sí es comparable, y es el criterio real, es el margen contra el mean-shift calculado por nosotros
+   sobre los mismos genes.
+2. El archivo no trae `p_adj`, así que el conjunto de DEG significativos del informe (FDR < 0.05,
+   Wilcoxon) **no se puede reproducir**. `de_spearman_lfc` queda en `None` y en su lugar se reporta
+   `spearman_top100_magnitud`, con `TOP_K_MAGNITUD = 100` tomado del mayor K que publica el informe
+   para las métricas restringidas a DEG [paper M.3.3.1]. Es otra métrica y no se compara con la
+   publicada.

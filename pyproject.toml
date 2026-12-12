@@ -29,6 +29,8 @@ analytics = [
     "pandas>=2.2",
     "scipy>=1.13",
     "matplotlib>=3.9",
+    # biolab/truth_bulk.py: la verdad genome-wide de Replogle viene en h5ad.
+    "anndata>=0.10",
 ]
 # Descarga de artefactos del repo del modelo (decoder, perfiles de control):
 # biolab/cellgemma.py importa huggingface_hub DIRECTAMENTE. No es pila GPU: el
