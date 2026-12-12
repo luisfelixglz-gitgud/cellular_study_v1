@@ -25,7 +25,9 @@ from game_backend.session_state import (
     MAX_TTL_S,
     STATE_FORMAT_VERSION,
     SessionKey,
+    SessionStateStore,
     SqliteStateStore,
+    StaleTurnError,
     validate_ttl,
 )
 
@@ -331,3 +333,80 @@ def test_ttl_invalido_tumba_el_arranque(monkeypatch, tmp_path, ttl):
     monkeypatch.setenv("BIOLAB_STATE_TTL_S", ttl)
     with pytest.raises(ValueError, match="TTL"), TestClient(srv.app):
         pass
+
+
+# ------------------------------------------------------------ 409 atomico
+def test_save_rechaza_turno_superado_en_sqlite(db):
+    clock = Clock()
+    st = SqliteStateStore(db, ttl_s=60, clock=clock)
+    s2 = HomeostasisState(turn=2, atp_stock=0.6)
+    s3 = HomeostasisState(turn=3, atp_stock=0.5)
+    st.save(K, 2, s2)
+    st.save(K, 3, s3)
+    with pytest.raises(StaleTurnError) as exc_info:
+        st.save(K, 2, HomeostasisState(turn=2, atp_stock=0.1))
+    assert exc_info.value.turn == 2 and exc_info.value.latest == 3
+    # el estado del turno 2 no se sobreescribio
+    assert st.start_state(K, 3)[0] == s2
+    # reintentar el mismo ultimo turno sigue siendo valido
+    s3_retry = HomeostasisState(turn=3, atp_stock=0.55)
+    st.save(K, 3, s3_retry)
+    assert st.start_state(K, 4)[0] == s3_retry
+    # si la sesion caduca, un turno menor ya no choca con el pasado
+    clock.t += 61
+    st.save(K, 1, S1)
+    assert st.latest_turn(K) == 1
+
+
+def test_save_rechaza_turno_superado_en_memoria():
+    st = SessionStateStore()
+    s2 = HomeostasisState(turn=2, atp_stock=0.6)
+    st.save(K, 2, s2)
+    st.save(K, 3, HomeostasisState(turn=3, atp_stock=0.5))
+    with pytest.raises(StaleTurnError) as exc_info:
+        st.save(K, 2, HomeostasisState(turn=2, atp_stock=0.1))
+    assert exc_info.value.turn == 2 and exc_info.value.latest == 3
+    assert st.start_state(K, 3)[0] == s2
+    st.save(K, 3, HomeostasisState(turn=3, atp_stock=0.55))
+
+
+def test_carrera_con_turno_posterior_da_409_atomico(client, env, monkeypatch):
+    """Turno 2 pasa el chequeo previo con latest=1, se queda en inferencia mientras
+    turno 3 termina y guarda; al intentar guardar turno 2, la transaccion atomica
+    devuelve 409 y no escribe fila en Parquet."""
+    import game_backend.adapter_v2 as adapter_v2
+
+    s = str(uuid4())
+    assert _post(client, s, 1).status_code == 200
+
+    orig = adapter_v2.resolve_turn_v2_with_state
+    t2_in_flight = threading.Event()
+    t3_saved = threading.Event()
+
+    def racing_resolve(action, state=None):
+        res = orig(action, state=state)
+        if action.turn == 2:
+            t2_in_flight.set()
+            assert t3_saved.wait(timeout=10), "turno 3 no completo a tiempo"
+        return res
+
+    monkeypatch.setattr(adapter_v2, "resolve_turn_v2_with_state", racing_resolve)
+
+    results: dict[int, object] = {}
+
+    def run_t2():
+        results[2] = _post(client, s, 2)
+
+    th = threading.Thread(target=run_t2)
+    th.start()
+    assert t2_in_flight.wait(timeout=10)
+    results[3] = _post(client, s, 3)
+    t3_saved.set()
+    th.join(timeout=10)
+
+    assert results[3].status_code == 200
+    assert results[2].status_code == 409
+    assert "ya superado" in results[2].json()["detail"] and "3" in results[2].json()["detail"]
+    assert srv.get_state_store().latest_turn(SessionKey("science", "local", s)) == 3
+    rows = [r for r in pq.read_table(env / "science").to_pylist() if r["session_id"] == s]
+    assert sorted(r["turns_used"] for r in rows) == [1, 3]

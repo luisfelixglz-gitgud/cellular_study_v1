@@ -47,6 +47,7 @@ from game_backend.session_state import (
     SessionKey,
     SessionStateStore,
     SqliteStateStore,
+    StaleTurnError,
     StateBackend,
     validate_ttl,
 )
@@ -775,7 +776,10 @@ async def commit_solution_v2(
     # Se guarda en cuanto el turno se resuelve, antes de escribir la fila: la
     # celula vivio el turno aunque la fila no pase el filtro de limpieza.
     if state_out is not None:
-        store.save(session_key, turn, state_out)
+        try:
+            store.save(session_key, turn, state_out)
+        except StaleTurnError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     if carry_warning is not None:
         state = state.model_copy(update={"warnings": [*state.warnings, carry_warning]})
 

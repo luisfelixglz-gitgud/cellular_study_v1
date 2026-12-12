@@ -60,6 +60,15 @@ class SessionKey(NamedTuple):
     session_id: str
 
 
+class StaleTurnError(Exception):
+    """Se intento guardar un turno anterior al ultimo turno vigente de la sesion."""
+
+    def __init__(self, turn: int, latest: int):
+        self.turn = turn
+        self.latest = latest
+        super().__init__(f"turno {turn} ya superado: el ultimo turno guardado de esta sesion es {latest}")
+
+
 def _fresh_warning(turn: int, why: str) -> str:
     return f"sin estado homeostatico del turno {turn - 1} para esta sesion ({why}): el turno parte de una celula fresca"
 
@@ -114,6 +123,10 @@ class SessionStateStore:
         session_id = _key(session_id)
         with self._lock:
             turns = self._data.get(session_id)
+            if turns is not None and turns:
+                latest = max(turns)
+                if turn < latest:
+                    raise StaleTurnError(turn, latest)
             if turns is None:
                 turns = OrderedDict()
                 self._data[session_id] = turns
@@ -209,8 +222,8 @@ class SqliteStateStore:
         self._run(init)
         self.purge_expired()
 
-    def _connect(self) -> sqlite3.Connection:
-        c = sqlite3.connect(self.path, timeout=self.busy_timeout_ms / 1000.0)
+    def _connect(self, *, isolation_level: str | None = "") -> sqlite3.Connection:
+        c = sqlite3.connect(self.path, timeout=self.busy_timeout_ms / 1000.0, isolation_level=isolation_level)
         c.execute(f"PRAGMA busy_timeout={int(self.busy_timeout_ms)}")
         # NORMAL en WAL: el commit no hace fsync (solo el checkpoint). La base no se
         # corrompe; tras un corte de luz o caida del SO puede perderse el ultimo
@@ -225,6 +238,23 @@ class SqliteStateStore:
         try:
             with c:  # transaccion: commit o rollback
                 return fn(c)
+        finally:
+            c.close()
+
+    def _run_immediate(self, fn):
+        """Transaccion BEGIN IMMEDIATE: toma el lock de escritura antes de leer
+        para que comprobar y guardar sean atomicos entre hilos y procesos."""
+        c = self._connect(isolation_level=None)
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                res = fn(c)
+            except BaseException:
+                if c.in_transaction:
+                    c.execute("ROLLBACK")
+                raise
+            c.execute("COMMIT")
+            return res
         finally:
             c.close()
 
@@ -259,9 +289,16 @@ class SqliteStateStore:
         payload = _encode(state)  # ValueError con NaN/inf, antes de tocar la base
 
         def tx(c: sqlite3.Connection) -> None:
+            now = self._clock()
+            row = c.execute(
+                "SELECT MAX(turn) FROM session_state WHERE origin=? AND principal=? AND session_id=? AND saved_at>=?",
+                (*k, now - self.ttl_s),
+            ).fetchone()
+            if row is not None and row[0] is not None and t < int(row[0]):
+                raise StaleTurnError(t, int(row[0]))
             c.execute(
                 "INSERT OR REPLACE INTO session_state VALUES (?,?,?,?,?,?,?)",
-                (*k, t, STATE_FORMAT_VERSION, self._clock(), payload),
+                (*k, t, STATE_FORMAT_VERSION, now, payload),
             )
             c.execute(
                 "DELETE FROM session_state WHERE origin=? AND principal=? AND session_id=?"
@@ -270,7 +307,7 @@ class SqliteStateStore:
                 (*k, *k, self.turns_kept),
             )
 
-        self._run(tx)
+        self._run_immediate(tx)
 
     def latest_turn(self, key: Hashable) -> int | None:
         """Ultimo turno guardado y AUN VIGENTE. Una sesion caducada no bloquea
