@@ -221,8 +221,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(f"\ndeclaradas (unicas): {hs.n_declared}")
     print(f"fuera por estar retenidas en entrenamiento: {len(hs.excluded_retained)} {list(hs.excluded_retained)}")
-    print(f"fuera del vocabulario de {hs.dataset} ({len(vocabulary)} genes): {len(hs.missing_from_vocabulary)}")
-    print(f"sin frase en kg_sentences: {len(hs.missing_from_kg)}")
+    # Se imprimen los nombres, no solo la cuenta: cada gen que cae hay que poder
+    # explicarlo (alias, gen no expresado en la linea, simbolo retirado), y
+    # abrir el JSON para verlos es un paso de mas que nadie da.
+    print(
+        f"fuera del vocabulario de {hs.dataset} ({len(vocabulary)} genes): "
+        f"{len(hs.missing_from_vocabulary)} {list(hs.missing_from_vocabulary)}"
+    )
+    print(f"sin frase en kg_sentences: {len(hs.missing_from_kg)} {list(hs.missing_from_kg)}")
     print(f"USABLES: {hs.n_usable}")
     for n in hs.notes:
         print(f"  aviso: {n}")

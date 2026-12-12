@@ -96,3 +96,19 @@ def test_main_escribe_el_json_con_procedencia_y_sin_red(tmp_path):
     assert data["usable"] == ["MYC"]
     assert data["sources"] == [str(targets)]
     assert data["excluded_retained"] == ["ARID1A"]
+
+
+def test_la_salida_nombra_los_genes_que_caen_y_no_solo_los_cuenta(tmp_path, capsys):
+    """Cada gen que cae hay que poder explicarlo (alias, gen no expresado,
+    simbolo retirado). Abrir el JSON para verlos es un paso que nadie da."""
+    targets = tmp_path / "t.txt"
+    targets.write_text("MYC\nSTAT3\nNOEXISTE\nARID1A\n", encoding="utf-8")
+    vocab = tmp_path / "v.txt"
+    vocab.write_text("\n".join(VOCAB), encoding="utf-8")
+    kg = tmp_path / "kg.json"
+    kg.write_text(json.dumps({g: "frase" for g in KG}), encoding="utf-8")
+    bhs.main(["--targets", str(targets), "--vocabulary", str(vocab), "--kg", str(kg)])
+    out = capsys.readouterr().out
+    assert "NOEXISTE" in out  # fuera del vocabulario
+    assert "STAT3" in out  # sin frase en kg_sentences
+    assert "ARID1A" in out  # retenida en entrenamiento
