@@ -45,6 +45,7 @@ from biolab.dataset import SOLUTION_SCHEMA, build_row, write_solutions
 from biolab.inference import InferenceConfigError, InferenceUnavailable
 from game_backend.session_state import (
     SessionKey,
+    SessionOwnershipError,
     SessionStateStore,
     SqliteStateStore,
     StaleTurnError,
@@ -713,10 +714,34 @@ def client_origin(body_mode: str | None, header_mode: str | None) -> str:
     return "science"
 
 
+def client_principal(tailscale_login: str | None, authorization: str | None) -> str:
+    """Identidad del llamante para aislar sesiones (primera pieza del PR D).
+
+    Prioridad:
+    1. `Tailscale-User-Login` (inyectada por `tailscale serve`, que limpia la del cliente).
+    2. `Authorization: Bearer <token>` (se guarda solo un prefijo SHA-256, nunca el secreto).
+    3. `"local"` en 127.0.0.1 sin cabeceras de identidad.
+    """
+    if tailscale_login is not None and tailscale_login.strip():
+        return f"tailscale:{tailscale_login.strip().lower()}"
+    if authorization is not None and authorization.strip():
+        parts = authorization.strip().split(None, 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+            raise HTTPException(
+                status_code=401,
+                detail="cabecera Authorization invalida: se esperaba 'Bearer <token>'",
+            )
+        digest = hashlib.sha256(parts[1].strip().encode("utf-8")).hexdigest()[:16]
+        return f"token:{digest}"
+    return "local"
+
+
 @app.post("/commit_solution_v2", response_model=CommitSolutionV2Response)
 async def commit_solution_v2(
     request: CommitSolutionV2Request,
     x_client_mode: str | None = Header(None, alias="X-Client-Mode"),
+    tailscale_user_login: str | None = Header(None, alias="Tailscale-User-Login"),
+    authorization: str | None = Header(None, alias="Authorization"),
 ) -> CommitSolutionV2Response:
     """Resuelve un turno v2 y persiste la fila en el SOLUTION_SCHEMA.
 
@@ -742,12 +767,16 @@ async def commit_solution_v2(
     if overlap:
         raise HTTPException(status_code=503, detail=f"directorios de dataset mal configurados: {overlap}")
     origin = client_origin(request.client_mode, x_client_mode)
+    principal = client_principal(tailscale_user_login, authorization)
     try:
         store = get_state_store(settings)
     except ValueError as exc:  # TTL o backend de estado mal configurados
         raise HTTPException(status_code=503, detail=f"almacen de estado mal configurado: {exc}") from exc
-    # principal fijo hasta que el servidor sepa quien llama (PR D)
-    session_key = SessionKey(origin, "local", str(request.action.session_id))
+    session_id = str(request.action.session_id)
+    owner = store.owner(origin, session_id)
+    if owner is not None and owner != principal:
+        raise HTTPException(status_code=403, detail=f"sesion {session_id!r} pertenece a otro principal")
+    session_key = SessionKey(origin, principal, session_id)
     turn = request.action.turn
     latest = store.latest_turn(session_key)
     if latest is not None and turn < latest:
@@ -777,7 +806,9 @@ async def commit_solution_v2(
     # celula vivio el turno aunque la fila no pase el filtro de limpieza.
     if state_out is not None:
         try:
-            store.save(session_key, turn, state_out)
+            store.save(session_key, turn, state_out, check_owner=True)
+        except SessionOwnershipError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except StaleTurnError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
     if carry_warning is not None:

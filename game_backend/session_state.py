@@ -69,14 +69,25 @@ class StaleTurnError(Exception):
         super().__init__(f"turno {turn} ya superado: el ultimo turno guardado de esta sesion es {latest}")
 
 
+class SessionOwnershipError(Exception):
+    """Otro principal intento usar una sesion vigente que ya pertenece a otro usuario."""
+
+    def __init__(self, session_id: str, owner: str, caller: str):
+        self.session_id = session_id
+        self.owner = owner
+        self.caller = caller
+        super().__init__(f"sesion {session_id!r} pertenece a otro principal")
+
+
 def _fresh_warning(turn: int, why: str) -> str:
     return f"sin estado homeostatico del turno {turn - 1} para esta sesion ({why}): el turno parte de una celula fresca"
 
 
 class StateBackend(Protocol):
     def start_state(self, key: Hashable, turn: int) -> tuple[HomeostasisState | None, str | None]: ...
-    def save(self, key: Hashable, turn: int, state: HomeostasisState) -> None: ...
+    def save(self, key: Hashable, turn: int, state: HomeostasisState, *, check_owner: bool = False) -> None: ...
     def latest_turn(self, key: Hashable) -> int | None: ...
+    def owner(self, origin: str, session_id: str) -> str | None: ...
     def clear(self) -> None: ...
     def __len__(self) -> int: ...
 
@@ -99,7 +110,7 @@ class SessionStateStore:
             raise ValueError("max_sessions y turns_kept deben ser >= 1")
         self._max_sessions = max_sessions
         self._turns_kept = turns_kept
-        self._data: OrderedDict[Hashable, OrderedDict[int, HomeostasisState]] = OrderedDict()
+        self._data: OrderedDict[SessionKey, OrderedDict[int, HomeostasisState]] = OrderedDict()
         self._lock = threading.Lock()
 
     def start_state(self, session_id: Hashable, turn: int) -> tuple[HomeostasisState | None, str | None]:
@@ -119,22 +130,38 @@ class SessionStateStore:
                 return prev, None
         return None, _fresh_warning(turn, "servidor reiniciado, turno saltado o sesion expulsada del almacen")
 
-    def save(self, session_id: Hashable, turn: int, state: HomeostasisState) -> None:
-        session_id = _key(session_id)
+    def owner(self, origin: str, session_id: str) -> str | None:
         with self._lock:
-            turns = self._data.get(session_id)
+            for k, turns in self._data.items():
+                if turns and k.origin == origin and k.session_id == session_id:
+                    return k.principal
+        return None
+
+    def save(self, session_id: Hashable, turn: int, state: HomeostasisState, *, check_owner: bool = False) -> None:
+        k = _key(session_id)
+        with self._lock:
+            if check_owner:
+                for existing, existing_turns in self._data.items():
+                    if (
+                        existing_turns
+                        and existing.origin == k.origin
+                        and existing.session_id == k.session_id
+                        and existing.principal != k.principal
+                    ):
+                        raise SessionOwnershipError(k.session_id, existing.principal, k.principal)
+            turns = self._data.get(k)
             if turns is not None and turns:
                 latest = max(turns)
                 if turn < latest:
                     raise StaleTurnError(turn, latest)
             if turns is None:
                 turns = OrderedDict()
-                self._data[session_id] = turns
+                self._data[k] = turns
             turns[turn] = state
             turns.move_to_end(turn)
             while len(turns) > self._turns_kept:
                 turns.popitem(last=False)
-            self._data.move_to_end(session_id)
+            self._data.move_to_end(k)
             while len(self._data) > self._max_sessions:
                 self._data.popitem(last=False)
 
@@ -283,16 +310,36 @@ class SqliteStateStore:
         except (ValueError, TypeError, KeyError) as exc:
             return None, _fresh_warning(turn, f"estado guardado corrupto: {type(exc).__name__}")
 
-    def save(self, key: Hashable, turn: int, state: HomeostasisState) -> None:
+    def owner(self, origin: str, session_id: str) -> str | None:
+        """Principal dueno de una sesion vigente en `origin`, o None si no existe o caduco."""
+        row = self._run(
+            lambda c: c.execute(
+                "SELECT principal FROM session_state WHERE origin=? AND session_id=? AND saved_at>=?"
+                " ORDER BY saved_at DESC LIMIT 1",
+                (origin, session_id, self._clock() - self.ttl_s),
+            ).fetchone()
+        )
+        return None if row is None else str(row[0])
+
+    def save(self, key: Hashable, turn: int, state: HomeostasisState, *, check_owner: bool = False) -> None:
         k = _key(key)
         t = _check_turn(turn)
         payload = _encode(state)  # ValueError con NaN/inf, antes de tocar la base
 
         def tx(c: sqlite3.Connection) -> None:
             now = self._clock()
+            cutoff = now - self.ttl_s
+            if check_owner:
+                other = c.execute(
+                    "SELECT principal FROM session_state"
+                    " WHERE origin=? AND session_id=? AND principal!=? AND saved_at>=? LIMIT 1",
+                    (k.origin, k.session_id, k.principal, cutoff),
+                ).fetchone()
+                if other is not None:
+                    raise SessionOwnershipError(k.session_id, str(other[0]), k.principal)
             row = c.execute(
                 "SELECT MAX(turn) FROM session_state WHERE origin=? AND principal=? AND session_id=? AND saved_at>=?",
-                (*k, now - self.ttl_s),
+                (*k, cutoff),
             ).fetchone()
             if row is not None and row[0] is not None and t < int(row[0]):
                 raise StaleTurnError(t, int(row[0]))

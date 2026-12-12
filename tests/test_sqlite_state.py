@@ -25,6 +25,7 @@ from game_backend.session_state import (
     MAX_TTL_S,
     STATE_FORMAT_VERSION,
     SessionKey,
+    SessionOwnershipError,
     SessionStateStore,
     SqliteStateStore,
     StaleTurnError,
@@ -410,3 +411,129 @@ def test_carrera_con_turno_posterior_da_409_atomico(client, env, monkeypatch):
     assert srv.get_state_store().latest_turn(SessionKey("science", "local", s)) == 3
     rows = [r for r in pq.read_table(env / "science").to_pylist() if r["session_id"] == s]
     assert sorted(r["turns_used"] for r in rows) == [1, 3]
+
+
+# ------------------------------------------------------------ principal y 403
+def test_owner_y_check_owner_en_sqlite(db):
+    clock = Clock()
+    st = SqliteStateStore(db, ttl_s=60, clock=clock)
+    alice = SessionKey("science", "tailscale:alice@example.com", "sess-1")
+    bob = SessionKey("science", "tailscale:bob@example.com", "sess-1")
+    assert st.owner("science", "sess-1") is None
+    st.save(alice, 1, S1, check_owner=True)
+    assert st.owner("science", "sess-1") == "tailscale:alice@example.com"
+    with pytest.raises(SessionOwnershipError) as exc_info:
+        st.save(bob, 2, S1, check_owner=True)
+    assert exc_info.value.owner == "tailscale:alice@example.com"
+    assert exc_info.value.caller == "tailscale:bob@example.com"
+    # otro origen puede usar el mismo session_id sin chocar
+    bob_playtest = SessionKey("playtest", "tailscale:bob@example.com", "sess-1")
+    st.save(bob_playtest, 1, S1, check_owner=True)
+    # al caducar TTL, la propiedad se libera
+    clock.t += 61
+    assert st.owner("science", "sess-1") is None
+    st.save(bob, 1, S1, check_owner=True)
+    assert st.owner("science", "sess-1") == "tailscale:bob@example.com"
+
+
+def test_owner_y_check_owner_en_memoria():
+    st = SessionStateStore()
+    alice = SessionKey("science", "tailscale:alice@example.com", "sess-1")
+    bob = SessionKey("science", "tailscale:bob@example.com", "sess-1")
+    st.save(alice, 1, S1, check_owner=True)
+    assert st.owner("science", "sess-1") == "tailscale:alice@example.com"
+    with pytest.raises(SessionOwnershipError):
+        st.save(bob, 2, S1, check_owner=True)
+
+
+def test_otro_principal_recibe_403_en_endpoint(client, env):
+    s = str(uuid4())
+    r1 = _post(client, s, 1, headers={"Tailscale-User-Login": "Alice@Example.com"})
+    assert r1.status_code == 200
+    # Bob intenta usar la misma sesion -> 403
+    r_bob = _post(client, s, 2, headers={"Tailscale-User-Login": "bob@example.com"})
+    assert r_bob.status_code == 403
+    assert "pertenece a otro principal" in r_bob.json()["detail"]
+    # Sin cabecera ("local") tampoco puede tomar la sesion de Alice
+    r_local = _post(client, s, 2)
+    assert r_local.status_code == 403
+    # Alice si puede continuar su propia sesion (case-insensitive)
+    r2 = _post(client, s, 2, headers={"Tailscale-User-Login": "alice@example.com"})
+    assert r2.status_code == 200 and r2.json()["homeostasis_carried"] is True
+
+
+def test_principal_por_bearer_token_hasheado_y_401_si_malformado(client, env):
+    s = str(uuid4())
+    r_bad = _post(client, s, 1, headers={"Authorization": "Basic abc123"})
+    assert r_bad.status_code == 401
+    secret = "super-secret-token-xyz"
+    r1 = _post(client, s, 1, headers={"Authorization": f"Bearer {secret}"})
+    assert r1.status_code == 200
+    owner = srv.get_state_store().owner("science", s)
+    assert owner is not None and owner.startswith("token:") and secret not in owner
+    # Otro token recibe 403
+    r_other = _post(client, s, 2, headers={"Authorization": "Bearer other-token"})
+    assert r_other.status_code == 403
+    # El mismo token continua
+    r2 = _post(client, s, 2, headers={"Authorization": f"Bearer {secret}"})
+    assert r2.status_code == 200 and r2.json()["homeostasis_carried"] is True
+
+
+def test_carrera_de_dos_principals_en_sesion_nueva_da_403_atomico(client, env, monkeypatch):
+    """Bob y Alice pasan el pre-chequeo de owner cuando la sesion aun no existe;
+    Alice guarda primero y Bob recibe 403 atomico sin escribir en Parquet."""
+    import game_backend.adapter_v2 as adapter_v2
+
+    s = str(uuid4())
+    orig = adapter_v2.resolve_turn_v2_with_state
+    bob_in_flight = threading.Event()
+    alice_saved = threading.Event()
+
+    def racing_resolve(action, state=None):
+        res = orig(action, state=state)
+        if action.player_id == "bob":
+            bob_in_flight.set()
+            assert alice_saved.wait(timeout=10), "alice no completo a tiempo"
+        return res
+
+    monkeypatch.setattr(adapter_v2, "resolve_turn_v2_with_state", racing_resolve)
+
+    results: dict[str, object] = {}
+
+    def run_bob():
+        body_action = {
+            "schema_version": "1.1.0",
+            "session_id": s,
+            "player_id": "bob",
+            "turn": 1,
+            "context": {"cell_type": "CL:0000057", "baseline_id": "HEK293T"},
+            "perturbations": [OPTO, LIGAND],
+            "horizon_steps": 8,
+            "n_samples": 6,
+            "rng_seed": 1,
+            "client_version": "pytest",
+        }
+        results["bob"] = client.post(
+            "/commit_solution_v2",
+            json={
+                "action": body_action,
+                "outcome_label": "solved",
+                "reward": 1.0,
+                "verified": True,
+                "filter_clean": False,
+            },
+            headers={"Tailscale-User-Login": "bob@example.com"},
+        )
+
+    th = threading.Thread(target=run_bob)
+    th.start()
+    assert bob_in_flight.wait(timeout=10)
+    results["alice"] = _post(client, s, 1, headers={"Tailscale-User-Login": "alice@example.com"})
+    alice_saved.set()
+    th.join(timeout=10)
+
+    assert results["alice"].status_code == 200
+    assert results["bob"].status_code == 403
+    assert srv.get_state_store().owner("science", s) == "tailscale:alice@example.com"
+    rows = [r for r in pq.read_table(env / "science").to_pylist() if r["session_id"] == s]
+    assert len(rows) == 1
