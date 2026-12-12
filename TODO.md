@@ -218,3 +218,48 @@ enriquecido en la respuesta del modelo, y con 25 de 29 genes sin señal `is_clea
       con genes presentes en K562 y fuente, ampliar `_panel_capacity` en `biolab/homeostasis.py`, y
       subir `DATASET_VERSION` en el mismo PR que cambie la lectura.
 - [ ] Repetir la medida de cobertura con la diana elegida antes de generar el primer lote.
+
+## Aparcado por el foco en el núcleo científico (decisión del propietario, 2026-12-12)
+
+El propietario fijó el foco en la salida científica pura: CellGemma, módulos sobre los 18.238 genes y
+SNR sobre el delta directo en knockdown simple, **sin `HomeostasisState` encima**. Lo visual y el juego
+quedan como interfaz aparte que no debe modificar las predicciones. Nada de esto se abandona; se retoma
+después del Go/No-Go del paso 3.
+
+- [ ] **Capacidades por módulo** (`mito_capacity`, `antiox_capacity`). Son cantidades del motor de
+      juego, no de la ciencia, así que salen del camino científico. Cuando se retomen, lo que ya está
+      decidido y documentado: estimador de **mediana de cocientes** (`biolab.modules.module_capacity`,
+      ver R13) y, si se quiere un conjunto para la capacidad, no vale GO:0016209 tal cual en K562
+      porque incluye globinas (`HBA1`, `HBA2`, `HBB`, `MB`) y peroxidasas generadoras (`MPO`, `LPO`,
+      `EPX`, `TPO`, `DUOX2`, `PTGS1`, `PTGS2`): clasifica por actividad enzimática, no por papel neto.
+- [ ] **Arreglar `homeostasis._panel_capacity`** con el estimador de mediana (R13). Sube
+      `DATASET_VERSION` porque cambia dos columnas del Parquet.
+- [ ] **`ATTENUATION_FLOOR`**: decisión pendiente sobre bajarlo a 1e-3, quitarlo con aviso ruidoso o
+      dejarlo documentado. Medido por otro agente: en colapso severo censura el 95 % de los turnos e
+      infla la atenuación 11.1×. No contamina el dataset limpio porque `is_clean()` ya rechaza por
+      `homeostatic_collapse` y por `transcriptional_attenuation < 0.25`.
+- [ ] **R9, doble reloj del eje endocrino.** Las semividas con cita ya están reunidas: insulina
+      biexponencial en humanos no diabéticos, t½ rápida 2.8 min y lenta 5.0 min con fracción lenta 28 %
+      (Menge et al., Diabetes 60(8):2160-2167, 2011); cortisol en adultos sanos 81 ± 18 min
+      (JCEM 83(4):1247, 1998) y 71.2 ± 8.6 min (n = 6, bolo IV de 20 mg, Dorin et al., 2022); T3
+      1.0 día (n = 8 eutiroideos, Nicoloff et al., J Clin Invest 1972, doi:10.1172/JCI106835,
+      verificado). Las razones reales son 1 : 12.75 : 240 y los `decay_turns` del motor son 2/4/6, o sea
+      1 : 2 : 3: **no es un error de unidad, es de modelo**. A 1 s por turno, `decay_turns = t½/ln2` da
+      519 para insulina, 6622 para cortisol y 124 649 para T3, y este último supera el tope del contrato
+      (`turn <= 10000`), así que con turnos de 1 s el eje endocrino es invisible en cualquier partida
+      legal.
+- [ ] **Receptores hormonales** (`NR3C1`, `INSR`, `THRB`). Verificado que los tres **sí** están en el
+      vocabulario del dataset k562, así que el eje tiene lectura posible cuando se retome.
+
+## Para el Go/No-Go del paso 3
+
+- [ ] Contar **prefijos usables** en el informe de calibración, no réplicas con EOS (ver R12 y §4i).
+- [ ] **Parada por densidad** de repetidos durante la generación, con el mismo umbral del criterio de
+      cola. Ahorra la cola degenerada sin sesgar las listas legítimas.
+- [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables.
+- [ ] **Conjunto de K562 retenido contra el que medir.** Es lo único que no depende de código: sin
+      verdad observada no hay `Normalized Recovery`, porque su suelo es el control sin perturbar y su
+      techo es el split-half de las réplicas reales del dataset, no de nuestras generaciones. Hay que
+      decidir de dónde sale.
+- [ ] `Normalized Recovery` [paper Ec. M.13] en `biolab/analytics.py` contra ese conjunto, con suelo y
+      techo medidos, como puerta real de Go/No-Go.
