@@ -314,8 +314,9 @@ ciencia, así que salen del camino científico junto con el resto de esta secci�
 
 - [x] Contar **prefijos usables** en el informe de calibración, no réplicas con EOS (ver §4i y §4j).
       Hecho: criterio compartido en `biolab/degeneration.py`, recuento en `count_usable`.
-- [ ] **Parada por densidad** de repetidos durante la generación, con el mismo umbral del criterio de
-      cola. Ahorra la cola degenerada sin sesgar las listas legítimas.
+- [x] **Parada por densidad** de repetidos durante la generación (`cellgemma.density_stopper`, activa
+      por defecto, ver RISK §4k). Pendiente de medir en la próxima corrida: cuántas réplicas corta y
+      cuántos minutos de GPU ahorra de verdad.
 - [ ] Primer lote de knockdowns simples en K562 con M >= `MIN_SAMPLES_CLEAN` prefijos usables.
 - [ ] **Conjunto de K562 retenido contra el que medir.** Es lo único que no depende de código: sin
       verdad observada no hay `Normalized Recovery`, porque su suelo es el control sin perturbar y su

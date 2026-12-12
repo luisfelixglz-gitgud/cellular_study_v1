@@ -451,6 +451,32 @@ degeneración. Mismo motivo que la regla de deduplicación: una regla, un sitio.
 entre lo medido el 2026-12-11 (colas limpias 0.000-0.020, degeneradas 0.109-0.260) y se fijan con más
 perturbaciones.
 
+### §4k — Parada por densidad durante la generación (2026-12-12)
+
+Medido el 2026-12-12 en una L4: con `T=0.7` la mitad de las réplicas degeneran, también en bf16 nativo,
+y siguen generando hasta el tope de 8192 tokens. A 10 tok/s eso son ~14 minutos de GPU por réplica que
+`biolab.degeneration` descarta después de todos modos.
+
+`cellgemma.density_stopper` (activo por defecto, se apaga con `--no-stop-on-density`) corta exigiendo el
+**mismo escalón** que el criterio posterior: ventana móvil de `MIN_SEGMENT` genes sucia **y** prefijo
+anterior limpio. Al exigir el escalón, lo que se deja de generar es justo lo que se iba a descartar.
+Cortar por densidad **sin** escalón sería repetir el error de la primera versión del criterio: una lista
+legítima con deslices aislados (medido: 8 repetidos en 649 genes) puede juntar varios por azar en una
+ventana. El umbral de la ventana es el doble del del sufijo, porque `MIN_SEGMENT` genes son una muestra
+pequeña y su tasa es más ruidosa; las colas degeneradas medidas van de 0.109 a 0.74.
+
+Límites conocidos, los dos sin medir todavía:
+
+1. Una réplica **sucia de principio a fin** no tiene escalón, así que el cortador no la toca y sigue
+   hasta el tope. No se puede arreglar sin cortar también listas legítimas, y la réplica se descarta
+   igual por `degenerate_throughout`.
+2. Si la degeneración fuese **gradual** (la tasa subiendo poco a poco en vez de un escalón), la ventana
+   podría no ver nunca un prefijo limpio y el cortador no actuaría. Las réplicas medidas tienen escalón,
+   pero son dos perturbaciones.
+
+Cada réplica registra `stopped_by_density`, para no confundir en el análisis una réplica cortada por
+densidad con una cortada por el tope de tokens: la primera perdió solo la cola que se iba a tirar.
+
 ### §4l — El techo de la puerta Go/No-Go (2026-12-12)
 
 `Normalized Recovery` [paper Ec. M.13] es un cociente entre dos cosas medidas: el suelo es el control sin
