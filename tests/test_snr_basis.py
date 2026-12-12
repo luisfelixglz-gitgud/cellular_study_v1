@@ -88,10 +88,17 @@ def test_snr_basis_dice_sobre_que_se_midio():
     assert combo.sampling.snr_basis == "residual_combo"
 
 
-def test_el_camino_aproximado_no_cambia():
+def test_el_camino_aproximado_no_cambia(monkeypatch):
     """El surrogate es determinista: no hay dispersion real que medir, asi que su
     SNR sigue derivandose de |z| y no se toca. Con z=0 sale el suelo 1.0, que no
-    pasa la puerta de 2.0, y eso es lo correcto."""
+    pasa la puerta de 2.0, y eso es lo correcto.
+
+    Las dos variables se fijan aqui a proposito: la CI corre toda la suite con
+    SYNTHETIC_SMOKE_TEST=1, y entonces build_sampler devuelve el camino
+    synthetic_smoke, no el aproximado. Un test que dependa del entorno ambiente
+    mide una cosa en local y otra en la CI."""
+    monkeypatch.setenv("SYNTHETIC_SMOKE_TEST", "0")
+    monkeypatch.setenv("INFERENCE_BACKEND", "surrogate")
     sim, _ = resolve_turn_v2(_act([_opto()]))
     assert sim.sampling.snr_provenance == "approximated"
     assert sim.sampling.snr_median == 1.0
