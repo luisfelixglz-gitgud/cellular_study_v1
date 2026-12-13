@@ -737,3 +737,51 @@ celular. Si la señal no separa ahí, separa aún peor con células distintas.
 split oficial de K562 con efecto fuerte en la verdad, 1-2 h de L4, con criterio "modelo ≥ mean-shift en
 la mayoría". Mientras eso no exista, en ningún documento se escribe "tubería validada" sin añadir que
 el acierto se apoya en una sola diana.
+
+### §4u — R21: el número de dianas del lote decide el poder, y 8-10 no bastan
+
+**Medido** (prueba de signos bilateral exacta, α = 0.05, `math.comb`, 2026-12-13):
+
+| dianas | victorias que exige | α real | poder si p=0.7 | p=0.8 | p=0.9 |
+|---|---|---|---|---|---|
+| 10 | 9 de 10 | 0.021 | 15 % | 38 % | 74 % |
+| 15 | 12 de 15 | 0.035 | 30 % | 65 % | 94 % |
+| 20 | 15 de 20 | 0.041 | 42 % | 80 % | 99 % |
+| 25 | 18 de 25 | 0.043 | 51 % | 89 % | 100 % |
+| 30 | 21 de 30 | 0.043 | 59 % | 94 % | 100 % |
+
+donde *p* es la probabilidad real de que el modelo gane al mean-shift en una diana. La recomendación
+anterior de §4t (8-10 dianas) queda **superada**: con 10 dianas hay que ganar 9 para alcanzar
+significación, lo que deja el poder en 38 % incluso si el modelo gana 4 de cada 5 veces.
+
+**Corrección a un criterio que se propuso y no se usa.** "Modelo ≥ mean-shift en ≥ 7 de 10" no es una
+prueba: bajo la hipótesis de que los dos competidores valen exactamente lo mismo, pasa el **17,2 %** de
+las veces. Uno de cada seis lotes daría un Go falso. Con 20 dianas, "≥ 14 de 20" baja el falso positivo
+al 5,8 %. El criterio que se usa es el `margen` de `scripts/normalized_recovery.py`, con su `p` de
+signos exacta, no un recuento con umbral elegido a ojo.
+
+**Palanca de poder sin más GPU**: el Wilcoxon de rangos con signo aprovecha el tamaño del margen y no
+solo quién gana. Sobre el piloto da p = 0.084 donde la prueba de signos da 0.359. No se adopta como
+criterio primario sin declararlo antes de ver el lote nuevo.
+
+### §4v — R22: las dianas del piloto se eligieron sin mirar si hay algo que recuperar
+
+`scripts/select_pilot_targets.py` filtra por detección del gen diana en el control y estratifica por
+expresión, lo que es correcto pero insuficiente: no mira si **silenciar** ese gen produce respuesta
+transcripcional en K562. De ahí que 19 de 20 dianas del piloto den |Pearson Δ| < 0.18 para los dos
+competidores. El benchmark del informe sí filtra, por Score ≥ 3.7 de Wilcoxon [paper Tabla A.3].
+
+`scripts/select_effect_targets.py` añade ese paso con un criterio declarado antes de generar: dianas
+del conjunto retenido, presentes en la verdad genome-wide, con `energy_test_p_value` por debajo de
+`--effect-p` (proxy declarado del Score), ordenadas por norma L2 del delta verdadero. Si ninguna pasa,
+**falla** con código 6 en vez de aflojar el umbral, porque subirlo al ver que no salen dianas es elegir
+el criterio por el resultado.
+
+**Sesgo que sí introduce, y por qué se acepta**: quedarse con los efectos grandes sube las dos
+correlaciones, la del modelo y la del mean-shift, porque se miden sobre las mismas dianas. Lo que se
+compara es el margen entre ellas, que no se infla. Es lo que hace el benchmark.
+
+**Lo que no resuelve**: el lote nuevo va en su propio directorio. El cálculo del Normalized Recovery
+lee todos los JSON de `--run-dir`, así que mezclarlo con el piloto volvería a meter en la mediana las
+dianas sin efecto. `--stage-into` copia al directorio nuevo solo los JSON de las dianas elegidas que ya
+existen.
