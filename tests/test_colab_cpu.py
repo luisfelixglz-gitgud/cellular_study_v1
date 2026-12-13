@@ -9,6 +9,8 @@ como valida, y que los argumentos lleguen tal cual a los dos scripts.
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,28 +56,31 @@ def test_paso_imprime_la_salida_cuando_todo_va_bien(capsys, monkeypatch):
     assert "ok" in capsys.readouterr().out
 
 
+class _Resp:
+    """Lo minimo de urlopen: gestor de contexto con read()."""
+
+    def __init__(self, data: bytes):
+        self._b = io.BytesIO(data)
+
+    def __enter__(self):
+        return self._b
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_no_usa_requests_porque_no_esta_en_el_venv():
+    """Medido el 2026-12-13: lanzado con `uv run`, `import requests` moria con
+    ModuleNotFoundError. Este arranque tiene que correr con cualquier interprete."""
+    assert "import requests" not in (REPO_ROOT / "notebooks" / "colab_cpu.py").read_text(encoding="utf-8")
+
+
 def test_bajar_verdad_rechaza_una_descarga_truncada(tmp_path, monkeypatch):
-    class RespMeta:
-        def json(self):
-            return {"files": [{"name": colab_cpu.TRUTH_NAME, "size": 1000, "download_url": "https://x/y"}]}
-
-    class RespDatos:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def raise_for_status(self):
-            return None
-
-        def iter_content(self, n):
-            yield b"corto"
-
-    monkeypatch.setitem(
-        sys.modules,
-        "requests",
-        SimpleNamespace(get=lambda url, **k: RespMeta() if "api.figshare" in url else RespDatos()),
+    meta = json.dumps({"files": [{"name": colab_cpu.TRUTH_NAME, "size": 1000, "download_url": "https://x/y"}]})
+    monkeypatch.setattr(
+        colab_cpu.urllib.request,
+        "urlopen",
+        lambda url, **k: _Resp(meta.encode() if "api.figshare" in url else b"corto"),
     )
     with pytest.raises(SystemExit) as e:
         colab_cpu.bajar_verdad(tmp_path)
@@ -93,8 +98,21 @@ def test_bajar_verdad_no_vuelve_a_bajar_lo_que_ya_esta(tmp_path, monkeypatch):
     def prohibido(*a, **k):
         raise AssertionError("no deberia tocar la red")
 
-    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(get=prohibido))
+    monkeypatch.setattr(colab_cpu.urllib.request, "urlopen", prohibido)
     assert colab_cpu.bajar_verdad(tmp_path) == path
+
+
+def test_bajar_verdad_escribe_el_fichero_cuando_el_tamano_cuadra(tmp_path, monkeypatch):
+    datos = b"z" * 64
+    meta = json.dumps({"files": [{"name": colab_cpu.TRUTH_NAME, "size": len(datos), "download_url": "https://x/y"}]})
+    monkeypatch.setattr(
+        colab_cpu.urllib.request,
+        "urlopen",
+        lambda url, **k: _Resp(meta.encode() if "api.figshare" in url else datos),
+    )
+    destino = colab_cpu.bajar_verdad(tmp_path)
+    assert destino.read_bytes() == datos
+    assert not list(tmp_path.glob("*.part"))
 
 
 def test_main_aborta_si_no_esta_montado_el_lote(tmp_path, monkeypatch):
