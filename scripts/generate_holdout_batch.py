@@ -363,7 +363,15 @@ def main(argv: list[str] | None = None) -> int:
         print("".join(traceback.format_exception(exc)).rstrip())
         print(f"\nFALLO cargando los ficheros del contrato: {type(exc).__name__}: {exc}")
         return EXIT_LOAD
-    missing = [t for t, _ in todo if t not in kg]
+    # Un alias aplicado NUNCA es silencioso: se imprime cual y a que simbolo,
+    # porque sustituir el nombre de una diana sin decirlo es cambiar el
+    # experimento sin que se note (RISK 8.6).
+    alias_usados = {t: a for t, _ in todo if (a := cg.resolve_symbol(t, kg)[1])}
+    if alias_usados:
+        print("\nalias HGNC aplicados para encontrar la frase del contrato:")
+        for viejo, nuevo in sorted(alias_usados.items()):
+            print(f"  {viejo} -> {nuevo}")
+    missing = [t for t, _ in todo if cg.resolve_symbol(t, kg)[0] not in kg]
     if missing:
         print(f"\nFALLO: {missing} no estan en kg_sentences.json (el contrato exige su frase)")
         return EXIT_ENV

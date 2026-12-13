@@ -1342,3 +1342,26 @@ Quedan escritas en el propio fichero de selección, bajo `excluidas_sin_frase`.
 Esta caída no sesga la prueba en ninguna dirección: depende de un fichero de nomenclatura y no de nada
 que el modelo prediga. Queda pendiente medir cuántos de los 838 genes del split oficial carecen de
 frase: si fueran decenas, dejaría de ser una anécdota y habría que declararlo como sesgo del conjunto.
+
+### 8.7. Enmienda del 2026-12-13: las dianas con alias antiguo se recuperan
+
+La §8.6 daba la caída de cuatro dianas por inocua, "depende de un fichero de nomenclatura y no de nada
+que el modelo prediga". **Eso era incorrecto**, y la auditoría lo demuestra.
+
+Medido (`shared_data/gene_sets/kg_sentences_k562_alias_audit.json`, API de HGNC): de las 838 dianas del
+split oficial, 817 coinciden exacto con `kg_sentences.json`, **21 faltan y las 21 son alias antiguos
+cuyo símbolo aprobado sí está** en el fichero. Cero ausencias reales. Y la pérdida no es al azar: **11
+de 21 son tRNA sintetasas** (DARS, EPRS, HARS, IARS, KARS, LARS, QARS, RARS, TARS, VARS, WARS) y **2 son
+subunidades de Pol I** (CD3EAP → POLR1G, ZNRD1 → POLR1H), es decir dianas muy esenciales. Como el margen
+del modelo cae con la fuerza del efecto (§4y), perderlas **le pone las cosas más fáciles**: el sesgo va
+a favor de la hipótesis que queremos probar, que es la dirección en la que nunca se puede dejar un sesgo.
+
+Decisión del propietario (2026-12-13, en tarjeta): **mapear el alias y recuperarlas**. No es improvisar:
+el mapa es un fichero versionado con la auditoría completa al lado, y `cellgemma.load_alias_map` lo lee
+de ahí en vez de llevar el diccionario escrito en el código. `resolve_symbol` solo aplica el alias
+cuando el símbolo exacto **no** tiene frase, así que un gen con frase propia nunca se renombra, y
+`generate_holdout_batch` imprime cada alias aplicado: sustituir el nombre de una diana en silencio sería
+cambiar el experimento sin que se note.
+
+El conjunto vuelve a ser el sorteado: **n = 61**, umbral **39 aciertos**, los mismos de la §8.3. Las
+cuatro que faltan se generan al final de la corrida, unos 50 minutos, con el mismo contrato.

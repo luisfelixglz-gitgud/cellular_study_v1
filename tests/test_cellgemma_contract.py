@@ -276,3 +276,42 @@ def test_la_fraccion_del_prefijo_es_none_cuando_no_hay_prefijo():
     tr = _push(cg.RepeatTracker(), [f"G{i}" for i in range(50)])
     assert tr.prefix_repeat_fraction(50) is None
     assert tr.prefix_repeat_fraction(100) is None
+
+
+# -- alias HGNC (RISK 8.6): la verdad de Replogle usa nomenclatura antigua y
+# kg_sentences.json la aprobada. Sin mapa se caen 21 de 838 dianas, y no al azar.
+
+
+def test_sin_alias_el_simbolo_se_devuelve_tal_cual():
+    assert cg.resolve_symbol("MYC", {"MYC": "x"}) == ("MYC", None)
+
+
+def test_el_alias_solo_se_aplica_si_el_simbolo_exacto_no_esta():
+    """Si el nombre antiguo tiene frase propia, se usa esa y no se mapea nada."""
+    kg = {"VARS": "frase vieja", "VARS1": "frase nueva"}
+    assert cg.resolve_symbol("VARS", kg) == ("VARS", None)
+
+
+def test_el_alias_auditado_encuentra_la_frase():
+    simbolo, alias = cg.resolve_symbol("VARS", {"VARS1": "frase"})
+    assert (simbolo, alias) == ("VARS1", "VARS1")
+    assert cg.knockdown_text("VARS", {"VARS1": " frase "}) == "Gene knockdown: frase"
+
+
+def test_un_gen_que_no_esta_ni_por_alias_sigue_fallando_ruidoso():
+    with pytest.raises(cg.ContractUnsupported):
+        cg.knockdown_text("GENQUENOEXISTE", {"MYC": "x"})
+
+
+def test_el_mapa_sale_del_fichero_auditado_y_no_del_codigo():
+    mapa = cg.load_alias_map()
+    assert mapa["VARS"] == "VARS1"
+    assert mapa["FGFR1OP"] == "CEP43"
+    assert mapa["WDR61"] == "SKIC8"
+    assert mapa["CD3EAP"] == "POLR1G"
+    assert len(mapa) == 21
+
+
+def test_un_mapa_inyectado_gana_al_del_fichero():
+    """Para los tests y para otra linea celular: el mapa es un argumento."""
+    assert cg.resolve_symbol("ALGO", {"OTRO": "x"}, {"ALGO": "OTRO"}) == ("OTRO", "OTRO")
