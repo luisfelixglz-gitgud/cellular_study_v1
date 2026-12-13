@@ -11,7 +11,9 @@ from biolab.recovery import (
     infer_mean_scale,
     mean_shift_delta,
     normalized_recovery,
+    paired_margin,
     pearson,
+    sign_test_p,
     spearman,
     truth_delta,
 )
@@ -134,3 +136,87 @@ def test_el_delta_de_la_verdad_sale_de_sus_propias_medias():
     assert d[1] == 0.0
     subido = delta_from_means(np.array([50.0]), np.array([0.0]), 1.0)
     assert subido[0] > 0.0
+
+
+def test_la_mediana_del_margen_no_es_la_diferencia_de_las_medianas():
+    """Medido en el piloto del 2026-12-12: medianas 0.001 y 0.0045, o sea
+    diferencia -0.0035, pero la mediana del margen pareado es +0.0145. El signo
+    de la conclusion depende de cual de las dos se reporte."""
+    modelo = [
+        -0.009,
+        -0.005,
+        -0.045,
+        -0.079,
+        0.025,
+        -0.031,
+        0.001,
+        0.008,
+        0.119,
+        0.024,
+        0.341,
+        0.067,
+        0.001,
+        0.116,
+        0.122,
+        -0.067,
+        -0.064,
+        -0.040,
+        -0.103,
+        0.026,
+    ]
+    shift = [
+        -0.018,
+        -0.054,
+        -0.045,
+        -0.138,
+        0.061,
+        -0.048,
+        0.033,
+        0.013,
+        0.072,
+        0.039,
+        0.303,
+        0.081,
+        0.005,
+        0.046,
+        0.174,
+        -0.121,
+        -0.076,
+        -0.074,
+        -0.123,
+        0.004,
+    ]
+    m = paired_margin(modelo, shift)
+    assert m == pytest.approx(
+        {
+            "n": 20,
+            "median": 0.0145,
+            "iqr": 0.0475,
+            "min": -0.052,
+            "max": 0.07,
+            "wins": 12,
+            "losses": 7,
+            "ties": 1,
+            "sign_test_p": 0.35928,
+        },
+        abs=1e-4,
+    )
+    assert np.median(modelo) - np.median(shift) < 0 < m["median"]
+
+
+def test_el_margen_ignora_las_dianas_sin_metrica():
+    m = paired_margin([1.0, np.nan, 2.0], [0.0, 5.0, 1.0])
+    assert m["n"] == 2 and m["wins"] == 2
+
+
+def test_sin_dianas_el_margen_es_none_y_no_cero():
+    m = paired_margin([], [])
+    assert m["n"] == 0 and m["median"] is None and m["sign_test_p"] is None
+
+
+def test_la_prueba_de_signos_es_exacta_y_de_dos_colas():
+    assert sign_test_p(10, 0) == pytest.approx(2 / 1024)
+    assert sign_test_p(5, 5) == 1.0
+    assert sign_test_p(0, 0) is None
+    # Los empates no entran en la cuenta, como manda la prueba.
+    assert sign_test_p(12, 7) == pytest.approx(0.359283, abs=1e-5)

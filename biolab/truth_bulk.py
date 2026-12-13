@@ -42,6 +42,11 @@ import numpy as np
 from biolab.recovery import REPORT_DEPTH
 
 NON_TARGETING = "non-targeting"
+# Columna de obs con el p del test de energia de Replogle 2022, que mide si la
+# perturbacion tiene ALGUN efecto transcripcional. Es lo mas cercano que trae el
+# archivo al filtro del benchmark (Score >= 3.7 de Wilcoxon, [paper Tabla A.3]),
+# que nosotros no aplicamos: no es la misma cantidad y se declara como proxy.
+EFFECT_P_COL = "energy_test_p_value"
 
 
 class TruthBulkError(RuntimeError):
@@ -55,6 +60,7 @@ class BulkTruth:
     genes: tuple[str, ...]
     delta: dict[str, np.ndarray]
     n_rows: dict[str, int]
+    effect_p: dict[str, float]
     n_control_rows: int
     depth: float
     core_control_only: bool
@@ -108,17 +114,29 @@ def read_bulk_truth(
     log_expr = np.log1p(x / totales * float(depth))
 
     control = log_expr[es_control].mean(axis=0)
-    delta, n_rows = {}, {}
+    p_efecto = None
+    if EFFECT_P_COL in adata.obs:
+        p_efecto = np.asarray(adata.obs[EFFECT_P_COL], dtype=float)
+
+    delta, n_rows, effect_p = {}, {}, {}
     for símbolo in sorted(set(symbols[~es_control])):
         if wanted is not None and símbolo not in wanted:
             continue
         filas = log_expr[symbols == símbolo]
         delta[símbolo] = (filas - control).mean(axis=0)
         n_rows[símbolo] = int(filas.shape[0])
+        if p_efecto is not None:
+            # Con varios promotores basta que UNO muestre efecto: el otro puede
+            # no reprimir, y eso es ruido de sgRNA, no ausencia de biologia.
+            ps = p_efecto[symbols == símbolo]
+            ps = ps[np.isfinite(ps)]
+            if ps.size:
+                effect_p[símbolo] = float(ps.min())
     return BulkTruth(
         genes=genes,
         delta=delta,
         n_rows=n_rows,
+        effect_p=effect_p,
         n_control_rows=int(es_control.sum()),
         depth=float(depth),
         core_control_only=core_control_only,

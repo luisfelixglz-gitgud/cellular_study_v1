@@ -186,3 +186,61 @@ def test_con_el_pseudobulk_el_delta_de_la_verdad_ya_viene_calculado():
 
 def test_el_conjunto_por_magnitud_usa_el_mayor_K_del_informe():
     assert nr.TOP_K_MAGNITUD == 100
+
+
+def test_main_de_punta_a_punta_con_el_pseudobulk(tmp_path, monkeypatch):
+    """Prueba el camino completo de `main`, que los tests por funcion no tocan:
+    leer el h5ad, decodificar, el margen pareado y el informe en disco."""
+    ad = pytest.importorskip("anndata")
+    import json as js
+    import types
+
+    import pandas as pd
+
+    from biolab import cellgemma as cg
+
+    genes = ["A", "B", "C", "D"]
+    # Verdad: MYC sube A y baja C; el control es la fila non-targeting.
+    x = np.array([[400.0, 100.0, 25.0, 100.0], [100.0, 100.0, 100.0, 100.0]], dtype=np.float32)
+    obs = pd.DataFrame(
+        {"energy_test_p_value": [0.001, 0.5]}, index=["1_MYC_P1_E", "2_non-targeting_non-targeting_non-targeting"]
+    )
+    truth_path = tmp_path / "bulk.h5ad"
+    ad.AnnData(X=x, obs=obs, var=pd.DataFrame({"gene_name": genes}, index=genes)).write_h5ad(truth_path)
+
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "MYC.json").write_text(
+        js.dumps({"target": "MYC", "replicates": [{"text": "+A -C", "stats": {"usable": True}}]}),
+        encoding="utf-8",
+    )
+
+    control = types.SimpleNamespace(
+        dataset="k562",
+        genes=tuple(genes),
+        ctrl_expr=np.array([5.0, 5.0, 5.0, 5.0]),
+        baseline=np.array([5.0, 5.0, 5.0, 5.0]),
+    )
+    monkeypatch.setattr(cg, "load_hub_json", lambda *a, **k: {"k562": {}})
+    # El prior no puede ser constante: sin varianza, Pearson del mean-shift es None.
+    prior = dict(zip(genes, [0.5, -0.5, 0.2, -0.2], strict=True))
+    monkeypatch.setattr(cg, "load_decoder", lambda *a, **k: (object(), prior))
+    monkeypatch.setattr(cg, "load_control_cell", lambda *a, **k: control)
+    monkeypatch.setattr(
+        cg,
+        "decode_lfc",
+        lambda text, ctrl, dec: types.SimpleNamespace(lfc=np.array([1.0, 0.0, -1.0, 0.0])),
+    )
+
+    out = tmp_path / "informe.json"
+    assert nr.main(["--run-dir", str(run), "--truth-bulk", str(truth_path), "--out", str(out)]) == 0
+    report = js.loads(out.read_text(encoding="utf-8"))
+    assert report["verdad_tipo"] == "pseudobulk_gwps"
+    assert report["by_target"]["MYC"]["truth_scale"] == "delta_log1p_pseudobulk"
+    # El modelo acierta el signo de los dos genes que cambian: Pearson positiva.
+    assert report["by_target"]["MYC"]["pearson_delta"]["model"] > 0.9
+    margen = report["margen"]["pearson_delta"]["todas"]
+    assert margen["n"] == 1 and margen["wins"] == 1
+    assert report["margen"]["pearson_delta"]["con_efecto_detectado"]["dianas"] == ["MYC"]
+    # Y el aviso del log2FC de Arc no aparece en el camino del pseudobulk.
+    assert not any("log2_fold_change" in c for c in report["caveats"])
