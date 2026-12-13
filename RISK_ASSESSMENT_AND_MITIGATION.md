@@ -895,3 +895,61 @@ medida todavía**: (1) nuestro prompt no incluye las descripciones funcionales d
 celular [paper M.1.1, Tabla M.3]; (2) la etiqueta del prior sigue siendo `Mean Global prediction:` en
 vez de `Mean Cell Line prediction:`, y el one-hot de tarea va con ella; (3) `cell_idx` fijo entre
 réplicas; (4) el tope de 1.000 genes mordió en 53 de 150 réplicas.
+
+### §4z — Prerregistro de la SEGUNDA pregunta: ¿acierta el modelo en los genes que nombra?
+
+Escrito el 2026-12-13, **antes de calcular nada** sobre esta pregunta. Es una pregunta nueva, no una
+reinterpretación de §4y: aquella preguntaba si el vector completo correlaciona mejor que el prior, y la
+respuesta medida fue que no (Wilcoxon p = 0,578). Esta pregunta otra cosa, y la razón de preguntarla
+está medida, no supuesta: el modelo nombra unos 750 genes de los 7.389 medidos y al resto les asigna el
+prior, así que la métrica de §4y es insensible por construcción a lo único que el modelo aporta.
+
+**Por qué importa.** Las variables propias del propietario se leerán sobre lo que el modelo aporta. Si
+los genes que nombra no son los que de verdad responden, no hay nada sobre lo que construir, y da igual
+lo reproducible que sea. Si lo son, hay señal aunque el vector completo no gane.
+
+**Hipótesis.** Los genes que CellGemma nombra para una diana están enriquecidos en los genes que de
+verdad responden a esa diana, y ese enriquecimiento es mayor que el de un conjunto del mismo tamaño
+elegido por el prior, que es el mismo para todas las dianas.
+
+**Datos.** Los 150 ficheros ya generados de `holdout_k562_efecto25` y la verdad genome-wide de Replogle
+2022. **Cero horas de GPU**: no se genera nada nuevo. Cualquier resultado que exija regenerar deja de
+pertenecer a este prerregistro.
+
+**Definiciones, fijadas aquí.**
+- *Genes nombrados*: la unión de los genes del prefijo aprovechable de las 6 réplicas de la diana,
+  intersecada con los genes medidos de la verdad. Se usa la unión y no un umbral de "nombrado en k de
+  6" porque cualquier k sería una constante inventada (§1 de CLAUDE.md).
+- *Fondo*: los genes medidos de la verdad, los mismos para los dos competidores.
+- *Conjunto verdadero de respuesta*: los **top-200 por |δ| verdadero**. El informe define Overlap@𝑁 con
+  𝑁 ∈ {50, 100, 200, 500} contra los DEG significativos (FDR < 0,05) [paper M.3.3.1]; el archivo de
+  Replogle 2022 no trae p ajustado, así que **se sustituye el criterio de significación por el de
+  magnitud y se declara la sustitución**. 𝑁 = 200 es el valor primario, por estar dentro del conjunto
+  del informe y ser bastante grande para que el hipergeométrico sea estable con una sola fila de verdad
+  por diana.
+
+**Métrica primaria.** Enriquecimiento del conjunto nombrado en los top-200 verdaderos, como razón entre
+el solapamiento observado y el esperado por el hipergeométrico, calculada por diana.
+
+**Prueba primaria: Wilcoxon de rangos con signo, bilateral, α = 0,05**, sobre el log2 del
+enriquecimiento de las 25 dianas contra 0. Misma prueba que §4x, por la misma razón.
+
+**La pregunta se da por contestada que SÍ solo si se cumplen las dos cosas**, y se declara en este
+orden:
+1. La mediana del enriquecimiento es mayor que 1 con p < 0,05. Por sí sola no bastaría: nombrar genes
+   muy expresados ya produce solapamiento.
+2. El modelo supera al competidor del prior en la comparación pareada por diana, también con p < 0,05.
+   El competidor es el conjunto de los 200 genes de mayor |δ| del prior, que es **el mismo para todas
+   las dianas**: ésa es justamente la propiedad que el modelo tiene que batir, porque su selección sí
+   es específica de la diana.
+
+**Secundarias, descriptivas, que no deciden**: Overlap@𝑁 de Jaccard para 𝑁 ∈ {50, 100, 200, 500} frente
+al mismo competidor; y la fracción de acierto de signo sobre los nombrados que caen en los top-200.
+
+**Lo que NO se hará**: mover 𝑁 después de ver los números; cambiar la definición de "nombrado"; quitar
+dianas; usar nada derivado del modelo para elegir el conjunto verdadero; ni presentar las secundarias
+como resultado si la primaria no pasa.
+
+**Límites que ya se conocen y se declaran**: la verdad tiene una sola fila por diana, así que su
+top-200 lleva ruido de muestreo; las 6 réplicas comparten célula control; y las dianas vienen filtradas
+por efecto (§4v), lo que sube el enriquecimiento de los dos competidores por igual.
