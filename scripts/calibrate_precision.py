@@ -46,69 +46,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from biolab import degeneration as dg  # noqa: E402
+from biolab.agreement import (  # noqa: E402
+    as_signed,
+    jaccard,
+    sign_agreement,
+    signed_rank_spearman,
+    vector_spearman,
+)
 from biolab.degeneration import usable_prefix  # noqa: E402
 
-TOP_K_JACCARD = 100
 EXIT_ENV, EXIT_LOAD, EXIT_GEN = 2, 4, 5
-
-
-# ------------------------------------------------------------------ metricas
-def sign_agreement(a: dict[str, int], b: dict[str, int]) -> tuple[float | None, int]:
-    """Fraccion de genes con el mismo signo entre los MENCIONADOS por ambas
-    salidas. None si no se solapan: no se inventa 0.0 ni 1.0."""
-    shared = set(a) & set(b)
-    if not shared:
-        return None, 0
-    return sum(a[g] == b[g] for g in shared) / len(shared), len(shared)
-
-
-def jaccard(a: list[str], b: list[str], k: int = TOP_K_JACCARD) -> float | None:
-    sa, sb = set(a[:k]), set(b[:k])
-    if not sa and not sb:
-        return None
-    return len(sa & sb) / len(sa | sb)
-
-
-def signed_rank_spearman(a: dict[str, float], b: dict[str, float]) -> tuple[float | None, float | None, int]:
-    """Spearman del rango con signo sobre los genes compartidos. (rho, p, n)."""
-    from scipy import stats
-
-    shared = sorted(set(a) & set(b))
-    if len(shared) < 3:
-        return None, None, len(shared)
-    x = np.array([a[g] for g in shared], dtype=float)
-    y = np.array([b[g] for g in shared], dtype=float)
-    if np.ptp(x) == 0 or np.ptp(y) == 0:
-        return None, None, len(shared)  # constante: rho no definido
-    res = stats.spearmanr(x, y)
-    rho = float(res.statistic) if np.isfinite(res.statistic) else None
-    p = float(res.pvalue) if np.isfinite(res.pvalue) else None
-    return rho, p, len(shared)
-
-
-def vector_spearman(x: np.ndarray, y: np.ndarray) -> tuple[float | None, float | None]:
-    from scipy import stats
-
-    ok = np.isfinite(x) & np.isfinite(y)
-    if ok.sum() < 3 or np.ptp(x[ok]) == 0 or np.ptp(y[ok]) == 0:
-        return None, None
-    res = stats.spearmanr(x[ok], y[ok])
-    return (
-        float(res.statistic) if np.isfinite(res.statistic) else None,
-        float(res.pvalue) if np.isfinite(res.pvalue) else None,
-    )
-
-
-def as_signed(up: list[str], down: list[str]) -> tuple[dict[str, int], dict[str, float]]:
-    """(signo por gen, rango con signo por gen). El rango 0 es el residual mayor,
-    asi que se invierte: peso = signo * (n - rango)."""
-    signs = {g: 1 for g in up} | {g: -1 for g in down}
-    weights: dict[str, float] = {}
-    for sign, genes in ((1.0, up), (-1.0, down)):
-        n = len(genes)
-        for rank, g in enumerate(genes):
-            weights[g] = sign * float(n - rank)
-    return signs, weights
 
 
 # ------------------------------------------------------------------ generacion

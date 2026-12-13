@@ -711,3 +711,29 @@ también el subconjunto `con_efecto_detectado`, con el p del test de energía de
 (`truth_bulk.EFFECT_P_COL`, umbral `--effect-p`, por defecto 0.05) y nunca con nada derivado del
 modelo, que sería seleccionar para ganar. Es un proxy del Score del informe, no la misma cantidad, y se
 declara como tal.
+
+### 4t. R20 — reproducibilidad y acierto son dos preguntas distintas (2026-12-13)
+
+Pregunta del propietario, literal: si el modelo nos sirve para deducir nuestras propias variables.
+Eso necesita dos cosas, y confundirlas es el error que este apartado previene.
+
+1. **Reproducibilidad.** Dos réplicas de la misma diana a T=0.7 tienen que parecerse más entre sí que
+   dos réplicas de dianas distintas. Si no, lo que el modelo emite es ruido de muestreo y cualquier
+   variable que se lea encima mide la semilla. Lo mide `scripts/replicate_consistency.py` sobre los
+   JSON ya generados, **sin GPU**, con las cuatro métricas de `biolab/agreement.py` (acuerdo de signo,
+   Jaccard del top-100, Spearman del rango con signo y Spearman del LFC decodificado). El criterio es
+   que la separación intra − inter sea **positiva en las cuatro**.
+2. **Acierto.** Que lo reproducible sea además correcto: un modelo puede repetir el mismo error seis
+   veces. Solo lo dice la verdad, en `scripts/normalized_recovery.py`. **Con el piloto actual esto
+   tiene n = 1**: PGAM1 es la única diana con efecto transcripcional fuerte en la verdad (modelo 0.341,
+   mean-shift 0.303, contra 0.453 y 0.337 publicados). Las otras 19 dan |Pearson Δ| < 0.18 para los dos
+   competidores, así que no informan ni a favor ni en contra.
+
+**Límite declarado de (1).** Es una cota OPTIMISTA del ruido: las réplicas del piloto comparten célula
+control (`Source:` idéntico), así que su dispersión mide muestreo a T=0.7 y no variación de estado
+celular. Si la señal no separa ahí, separa aún peor con células distintas.
+
+**Lo que falta para cerrar (2)**, y es decisión del propietario: un lote de 8-10 dianas esenciales del
+split oficial de K562 con efecto fuerte en la verdad, 1-2 h de L4, con criterio "modelo ≥ mean-shift en
+la mayoría". Mientras eso no exista, en ningún documento se escribe "tubería validada" sin añadir que
+el acierto se apoya en una sola diana.
