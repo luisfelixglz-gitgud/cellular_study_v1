@@ -808,3 +808,41 @@ completo lo compara el generador.
 desde cero, unas 6 h de L4 en vez de 5. La alternativa (aplicar el tope de 1.000 genes en postproceso a
 las viejas y declararlo) ahorra una hora a cambio de una ruta de análisis distinta para parte de las
 dianas; no se toma.
+
+### §4x — Prerregistro del lote de 25 (escrito ANTES de generar)
+
+Escrito el 2026-12-13 ~02:05Z, con `main` en c7a1138 y **cero** réplicas del lote generadas. Si cualquiera
+de estas líneas se cambia después de que existan resultados, el lote deja de ser una prueba y pasa a
+ser una ilustración, así que el cambio se escribe aquí abajo con su fecha y su motivo, nunca
+reescribiendo esta sección.
+
+**Hipótesis.** Sobre dianas retenidas de K562 con efecto transcripcional detectable en la verdad,
+CellGemma recupera el delta mejor que el competidor mean-shift (Δ̄cell), como publica el informe para la
+casilla "Unseen Gene: K562" (Pearson Δ .453 vs .337, [paper Tabla A.9]).
+
+**Unidad de análisis.** La diana. Para cada una se calcula Pearson Δ del modelo y del mean-shift contra
+la misma verdad y sobre los mismos genes, y el margen es la diferencia **pareada** modelo − mean-shift.
+
+**Métrica primaria.** Pearson Δ sobre todos los genes compartidos [paper M.3.3.2, que dice "across all
+𝐺 measured genes"], no sobre un top-N.
+
+**Prueba primaria: Wilcoxon de rangos con signo, bilateral, α = 0.05**, sobre los márgenes pareados.
+Se elige antes de ver el lote y por una razón declarada: aprovecha el tamaño del margen y no solo quién
+gana, lo que con n ≈ 25 vale del orden de 3 a 5 dianas de poder equivalente frente a la prueba de
+signos. La prueba de signos exacta se reporta **siempre** al lado, como respaldo no paramétrico que no
+asume simetría de la distribución de márgenes. Si las dos discrepan, manda Wilcoxon y la discrepancia
+se reporta, que es justo lo que pasó en el piloto (p = 0.084 frente a 0.359).
+
+**Poder.** Con 25 dianas, la prueba de signos exige 18 victorias (α real 0.043) y da 51 / 89 / 100 % de
+poder si el modelo gana el 70 / 80 / 90 % de las veces (RISK §4u). Wilcoxon queda por encima.
+
+**Secundarias, descriptivas, sin decidir nada**: `spearman_top100_magnitud`, la mediana por competidor,
+el recuento victorias-derrotas-empates y el subconjunto `con_efecto_detectado`.
+
+**Lo que NO se hará**: elegir la prueba después de ver los números; filtrar dianas por nada derivado
+del modelo; quitar una diana del cálculo por quedar lejos de las demás; ni repetir el lote con otra
+semilla y quedarse con el mejor. Si el margen sale a favor del mean-shift, eso es el resultado.
+
+**Límites declarados de este lote**, ya medidos y no corregibles aquí: `cell_idx` fijo en las réplicas
+(RISK §4w y TODO), techo y suelo del Normalized Recovery prestados de las tablas publicadas, y
+`energy_test_p_value` como proxy del filtro Score ≥ 3.7 del benchmark.
