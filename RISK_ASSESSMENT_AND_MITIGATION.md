@@ -846,3 +846,52 @@ semilla y quedarse con el mejor. Si el margen sale a favor del mean-shift, eso e
 **Límites declarados de este lote**, ya medidos y no corregibles aquí: `cell_idx` fijo en las réplicas
 (RISK §4w y TODO), techo y suelo del Normalized Recovery prestados de las tablas publicadas, y
 `energy_test_p_value` como proxy del filtro Score ≥ 3.7 del benchmark.
+
+### §4y — RESULTADO del lote de 25: reproducibilidad sí, acierto No-Go
+
+Medido el 2026-12-13 sobre `holdout_k562_efecto25` (25 dianas, 150 réplicas, L4 bf16, `--batch 2`,
+`--offload ""`), con el criterio prerregistrado en §4x y sin desviarse de él.
+
+**Generación.** 25 de 25 dianas completas, **150 de 150 réplicas aprovechables**. Paradas: 42 EOS,
+53 por el tope de 1.000 genes, 55 por densidad. Prefijo mediano 750 genes (425-1000).
+
+**R15 cerrado: el cortador de densidad no amputa.** Razón entre el prefijo cortado por densidad y el
+cerrado por EOS: mediana 1,20 (IQR 0,46), y solo 3 de 16 dianas comparables por debajo de 1. El
+cortador corta donde la lista ya se había acabado.
+
+**Reproducibilidad: pasa.** Separación intra − inter positiva en las cuatro métricas, con 375 parejas
+internas y 400 entre dianas: acuerdo de signo +0,064, Jaccard top-100 **+0,283**, Spearman de rango
+**+0,217**, Spearman del LFC +0,009. El modelo responde a la diana, no a la semilla.
+
+**Acierto: No-Go.** Margen pareado mediana **+0,0156** (IQR 0,061; min −0,064; max +0,120), 15
+victorias y 10 derrotas, **Wilcoxon bilateral p = 0,578**, prueba de signos p = 0,424. Con 25 dianas el
+poder era del 89 % frente a una ventaja de 8 de cada 10 (§4u), así que esto no es falta de muestra para
+un efecto grande: es que el efecto grande no está. El informe publica un margen de 0,116 (0,453 contra
+0,337); el nuestro es siete veces menor.
+
+**Lo que el lote sí valida.** En las dianas de efecto fuerte el **mean-shift** da 0,30-0,35, que es el
+0,337 publicado. El mean-shift es determinista: no se genera ni se muestrea. Que reproduzca la cifra
+publicada acredita la escala, el control, la alineación de genes y la métrica. MED19 0,674, RNF40
+0,355, CTNNB1 0,328, PGAM1 0,303, CYCS 0,302, MLLT1 0,302, HMGCS1 0,300.
+
+**Hallazgo principal, y es contrario a lo esperado.** Spearman entre el margen y la fuerza del efecto
+verdadero: **−0,484, p = 0,014**. Cuanto más fuerte la perturbación real, peor le va al modelo frente a
+la línea base; en las 7 dianas con mean-shift ≥ 0,25 pierde 5 de 7 (mediana −0,028). La explicación
+más simple es estructural: el modelo nombra unos 750 genes de los 7.389 medidos y al resto les asigna
+el prior, de modo que su vector **es** el mean-shift modificado en torno al 10 % de las posiciones.
+Donde el prior ya acierta la dirección global, lo que el modelo añade pesa poco y puede restar.
+
+**Secundaria, descriptiva, que NO decide nada** (§4x prohíbe cambiar de métrica después de ver los
+números): en `spearman_top100_magnitud` el modelo gana 18 de 25 con Wilcoxon p = 0,012 y margen mediano
++0,033. Señala dónde está la señal del modelo: en los genes que nombra, no en el vector completo. Es
+coherente con que la separación del Jaccard sea +0,283 y la del Spearman del LFC +0,009.
+
+**Consecuencia de diseño.** Las variables propias no pueden leerse sobre el vector completo de 18.238
+genes, donde el modelo es casi indistinguible de una constante. Tienen que leerse sobre los genes
+nombrados o sobre el residual delta − prior.
+
+**Diferencias conocidas con el informe que podrían explicar el margen siete veces menor, ninguna
+medida todavía**: (1) nuestro prompt no incluye las descripciones funcionales de gen ni de línea
+celular [paper M.1.1, Tabla M.3]; (2) la etiqueta del prior sigue siendo `Mean Global prediction:` en
+vez de `Mean Cell Line prediction:`, y el one-hot de tarea va con ella; (3) `cell_idx` fijo entre
+réplicas; (4) el tope de 1.000 genes mordió en 53 de 150 réplicas.

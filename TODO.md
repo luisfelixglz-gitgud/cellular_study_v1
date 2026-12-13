@@ -476,3 +476,16 @@ normalización del informe (12.142 + log1p), que la tabla de DE no trae.
   puede mezclar con lo ya generado. Con cell_idx fijo la reproducibilidad sale optimista y el acierto
   conservador (el `Source:` del modelo depende de una célula con dropout; el mean-shift no depende de
   ninguna).
+
+## Después del No-Go del lote de 25 (RISK §4y)
+
+Por orden de coste y de lo que descartan:
+
+1. **Etiqueta del prior** (barato, sin GPU para decidirlo): el prompt manda `Mean Global prediction:`
+   donde la Tabla M.3 usa `Mean Cell Line prediction:`. Falta el índice del one-hot de Mean Cell Line,
+   que el informe no publica; sin él no se puede cambiar sin inventar una constante.
+2. **Descripciones de gen y línea celular en el prompt** [paper M.1.1]: es la diferencia documentada
+   más grande con el entrenamiento. Requiere regenerar (sube el contrato).
+3. **Variar `cell_idx` entre réplicas**: también cambia el contrato, así que va con lo anterior.
+4. Nada de esto se toca de uno en uno sin decidir antes si el objetivo sigue siendo igualar el
+   benchmark o pasar a leer variables sobre los genes nombrados, que es lo que el propietario quiere.
