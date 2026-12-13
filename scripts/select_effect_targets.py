@@ -61,6 +61,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:  # pragma: no cover - arranque como script
     sys.path.insert(0, str(REPO_ROOT))
 
+from biolab import cellgemma as cg  # noqa: E402
 from biolab.truth_bulk import TruthBulkError, read_bulk_truth  # noqa: E402
 
 EFFECT_P_MAX = 0.05
@@ -112,8 +113,33 @@ def rank_targets(truth, candidatos: list[str], *, effect_p_max: float, ya: set[s
     return filas
 
 
-def stage_reusable(elegidas: list[dict], already_dir: Path | None, destino: Path) -> list[str]:
+def contract_mismatch(existente: dict) -> list[str]:
+    """Campos del contrato guardado que no cuadran con el contrato vigente.
+
+    Solo los dos que han cambiado desde que se genero el piloto, y que este
+    script puede comprobar sin cargar el modelo. `generate_holdout_batch.py`
+    compara el contrato COMPLETO: lo que aqui sale limpio puede saltar alli.
+    """
+    contrato = existente.get("contract") or {}
+    esperado = {
+        "max_genes": cg.OFFICIAL_GENE_SLOTS,
+        "max_new_tokens": cg.OFFICIAL_MAX_NEW_TOKENS,
+    }
+    return sorted(k for k, v in esperado.items() if contrato.get(k) != v)
+
+
+def stage_reusable(elegidas: list[dict], already_dir: Path | None, destino: Path) -> tuple[list[str], list[str]]:
     """Copia al lote nuevo los JSON de las dianas elegidas que ya existen.
+
+    Devuelve (copiadas, rechazadas_por_contrato).
+
+    Por que la guardia: el piloto se genero ANTES del tope de 1.000 ranuras de
+    gen [paper Tabla A.3], asi que sus ficheros tienen otro contrato. Copiarlos
+    al lote nuevo no los repara: `generate_holdout_batch.py` los saltaria por
+    contrato distinto, la diana se quedaria con datos viejos y el analisis
+    mezclaria dos contratos. Mezclar asi no rompe una diana por dentro, pero
+    mete un confusor en la comparacion entre dianas, que es justo lo que mide el
+    margen. Mas vale regenerarlas.
 
     No sobreescribe lo que ya este en el destino: si una diana se regenero ahi,
     la version del destino es la del contrato vigente.
@@ -121,18 +147,28 @@ def stage_reusable(elegidas: list[dict], already_dir: Path | None, destino: Path
     import shutil
 
     if already_dir is None:
-        return []
+        return [], []
     destino.mkdir(parents=True, exist_ok=True)
-    copiados = []
+    copiados, rechazados = [], []
     for fila in elegidas:
         if not fila["ya_generada"]:
             continue
         origen = already_dir / f"{fila['target']}.json"
         final = destino / origen.name
-        if origen.exists() and not final.exists():
-            shutil.copy2(origen, final)
-            copiados.append(fila["target"])
-    return copiados
+        if not origen.exists() or final.exists():
+            continue
+        try:
+            existente = json.loads(origen.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            rechazados.append(f"{fila['target']} (ilegible)")
+            continue
+        difieren = contract_mismatch(existente if isinstance(existente, dict) else {})
+        if difieren:
+            rechazados.append(f"{fila['target']} ({', '.join(difieren)})")
+            continue
+        shutil.copy2(origen, final)
+        copiados.append(fila["target"])
+    return copiados, rechazados
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -195,8 +231,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nAVISO: pedidas {a.n} dianas y solo {len(elegidas)} pasan el umbral. El poder baja con n.")
 
     if a.stage_into is not None:
-        copiados = stage_reusable(elegidas, a.already_dir, a.stage_into)
+        copiados, rechazados = stage_reusable(elegidas, a.already_dir, a.stage_into)
         print(f"\ncopiados al lote nuevo        {len(copiados)}: {', '.join(copiados) or '(ninguno)'}")
+        if rechazados:
+            print(
+                f"NO copiados por contrato      {len(rechazados)}: {', '.join(rechazados)}\n"
+                "  Esos ficheros son de otro contrato. Copiarlos mezclaria dos contratos en el "
+                "mismo analisis, asi que se regeneran."
+            )
 
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(

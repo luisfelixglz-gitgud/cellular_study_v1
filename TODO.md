@@ -469,3 +469,10 @@ normalización del informe (12.142 + log1p), que la tabla de DE no trae.
   bloqueado en el contenedor.
 - El lote nuevo usa su propio `--out-dir`. No apuntar `normalized_recovery.py` al directorio del
   piloto cuando esto termine.
+- `contract_mismatch` en `select_effect_targets.py` solo mira `max_genes` y `max_new_tokens`. Si el
+  contrato cambia otra vez, hay que añadir el campo ahí o la guardia deja pasar ficheros viejos
+  (RISK §4w).
+- Variar `cell_idx` entre réplicas en el lote SIGUIENTE al de 25: cambia el contrato, así que no se
+  puede mezclar con lo ya generado. Con cell_idx fijo la reproducibilidad sale optimista y el acierto
+  conservador (el `Source:` del modelo depende de una célula con dropout; el mean-shift no depende de
+  ninguna).

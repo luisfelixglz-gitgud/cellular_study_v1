@@ -785,3 +785,26 @@ compara es el margen entre ellas, que no se infla. Es lo que hace el benchmark.
 lee todos los JSON de `--run-dir`, así que mezclarlo con el piloto volvería a meter en la mediana las
 dianas sin efecto. `--stage-into` copia al directorio nuevo solo los JSON de las dianas elegidas que ya
 existen.
+
+### §4w — R23: el piloto y el lote nuevo no comparten contrato, así que no se mezclan
+
+El piloto de 20 dianas se generó **antes** del PR 50, es decir sin el tope de 1.000 ranuras de gen
+[paper Tabla A.3]. `generate_holdout_batch.py` compara el contrato completo (`model_id`, `dataset`,
+`temperature`, `max_new_tokens`, `max_genes`, `cell_idx`, `stop_on_density`) y **salta** con aviso una
+diana cuyo fichero sea de otro contrato: no la regenera ni la mezcla dentro de sí misma.
+
+El fallo que eso deja abierto está **entre** dianas, no dentro de una: si el lote nuevo reutiliza las
+dianas del piloto, el análisis compara dianas de dos contratos distintos, y el margen modelo vs
+mean-shift es precisamente una comparación entre dianas. Es un confusor, no un detalle de forma.
+
+**Decidido**: el lote de 25 se genera entero bajo el contrato vigente. `--stage-into` lleva ahora una
+guardia (`contract_mismatch`) que se niega a copiar un fichero cuyo `max_genes` o `max_new_tokens`
+guardados no sean los oficiales, y nombra cuáles rechazó. Copiar esos ficheros no los reparaba:
+`generate_holdout_batch.py` los saltaba después y la diana se quedaba con datos viejos sin regenerar.
+La guardia solo comprueba los dos campos que este script puede ver sin cargar el modelo; el contrato
+completo lo compara el generador.
+
+**Coste aceptado**: ninguna de las 20 dianas del piloto se reutiliza, así que el lote son 25 dianas
+desde cero, unas 6 h de L4 en vez de 5. La alternativa (aplicar el tope de 1.000 genes en postproceso a
+las viejas y declararlo) ahorra una hora a cambio de una ruta de análisis distinta para parte de las
+dianas; no se toma.

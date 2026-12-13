@@ -269,14 +269,24 @@ def test_falta_de_ficheros_da_codigo_de_entorno(tmp_path):
     )
 
 
+def _json_vigente(extra: dict | None = None) -> str:
+    from biolab import cellgemma as cg
+
+    datos = {
+        "contract": {"max_genes": cg.OFFICIAL_GENE_SLOTS, "max_new_tokens": cg.OFFICIAL_MAX_NEW_TOKENS},
+    }
+    datos.update(extra or {})
+    return json.dumps(datos)
+
+
 def test_stage_into_copia_solo_las_elegidas_y_no_sobreescribe(tmp_path):
     """El lote nuevo no puede arrastrar las dianas sin efecto del piloto: el
     Normalized Recovery lee TODOS los JSON de su --run-dir."""
     viejo, nuevo = tmp_path / "piloto", tmp_path / "lote25"
     viejo.mkdir()
-    (viejo / "ELEGIDA.json").write_text('{"v": "vieja"}', encoding="utf-8")
-    (viejo / "NOELEGIDA.json").write_text("{}", encoding="utf-8")
-    (viejo / "YAREGENERADA.json").write_text('{"v": "vieja"}', encoding="utf-8")
+    (viejo / "ELEGIDA.json").write_text(_json_vigente({"v": "vieja"}), encoding="utf-8")
+    (viejo / "NOELEGIDA.json").write_text(_json_vigente(), encoding="utf-8")
+    (viejo / "YAREGENERADA.json").write_text(_json_vigente({"v": "vieja"}), encoding="utf-8")
     nuevo.mkdir()
     (nuevo / "YAREGENERADA.json").write_text('{"v": "nueva"}', encoding="utf-8")
 
@@ -285,14 +295,44 @@ def test_stage_into_copia_solo_las_elegidas_y_no_sobreescribe(tmp_path):
         {"target": "YAREGENERADA", "ya_generada": True},
         {"target": "SINGENERAR", "ya_generada": False},
     ]
-    copiados = sel.stage_reusable(elegidas, viejo, nuevo)
+    copiados, rechazados = sel.stage_reusable(elegidas, viejo, nuevo)
 
-    assert copiados == ["ELEGIDA"]
+    assert copiados == ["ELEGIDA"] and rechazados == []
     assert not (nuevo / "NOELEGIDA.json").exists()
-    assert json.loads((nuevo / "ELEGIDA.json").read_text(encoding="utf-8")) == {"v": "vieja"}
+    assert json.loads((nuevo / "ELEGIDA.json").read_text(encoding="utf-8"))["v"] == "vieja"
     # Lo que ya estaba en el destino es del contrato vigente: no se pisa.
     assert json.loads((nuevo / "YAREGENERADA.json").read_text(encoding="utf-8")) == {"v": "nueva"}
 
 
+def test_no_se_copia_un_fichero_de_otro_contrato(tmp_path):
+    """El piloto se genero ANTES del tope de 1.000 ranuras de gen. Copiarlo al
+    lote nuevo no lo repara: generate_holdout_batch lo saltaria por contrato y la
+    diana se quedaria con datos viejos, mezclando dos contratos en el analisis."""
+    viejo, nuevo = tmp_path / "piloto", tmp_path / "lote25"
+    viejo.mkdir()
+    (viejo / "VIEJA.json").write_text(json.dumps({"contract": {"max_new_tokens": 8192}}), encoding="utf-8")
+    (viejo / "ROTA.json").write_text("{no es json", encoding="utf-8")
+
+    copiados, rechazados = sel.stage_reusable(
+        [{"target": "VIEJA", "ya_generada": True}, {"target": "ROTA", "ya_generada": True}], viejo, nuevo
+    )
+
+    assert copiados == []
+    assert not (nuevo / "VIEJA.json").exists()
+    assert any("VIEJA" in r and "max_genes" in r for r in rechazados)
+    assert any("ROTA" in r and "ilegible" in r for r in rechazados)
+
+
+def test_contract_mismatch_solo_mira_los_dos_campos_comprobables(tmp_path):
+    from biolab import cellgemma as cg
+
+    vigente = {"max_genes": cg.OFFICIAL_GENE_SLOTS, "max_new_tokens": cg.OFFICIAL_MAX_NEW_TOKENS}
+    assert sel.contract_mismatch({"contract": vigente}) == []
+    # Un campo que este script no comprueba no bloquea la copia: el que compara
+    # el contrato completo es generate_holdout_batch.py.
+    assert sel.contract_mismatch({"contract": {**vigente, "cell_idx": 7}}) == []
+    assert sel.contract_mismatch({}) == ["max_genes", "max_new_tokens"]
+
+
 def test_stage_reusable_sin_lote_anterior_no_hace_nada(tmp_path):
-    assert sel.stage_reusable([{"target": "X", "ya_generada": True}], None, tmp_path) == []
+    assert sel.stage_reusable([{"target": "X", "ya_generada": True}], None, tmp_path) == ([], [])
