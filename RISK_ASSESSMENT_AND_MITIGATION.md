@@ -1087,3 +1087,77 @@ declare en vez de dejarlo implícito.
 
 Consecuencia operativa: cada cuantización en su propio directorio, y el nombre del directorio lo dice.
 NF4 y bf16 del mismo lote son dos experimentos, no más muestra del mismo.
+
+## 6. Prerregistro del barrido de truncado y de la convención de rango (2026-12-13)
+
+Escrito **antes de calcular nada** sobre esta pregunta. Responde al eje 2 del plan de alcance: ¿la
+magnitud está descartada, o la rompimos nosotros? El propietario decidió que no se declare nula sin
+prueba, y esto es la prueba.
+
+### 6.1. Las dos cosas que se tocan, y por qué no son la misma
+
+**Primera, una corrección del contrato, no una búsqueda.** El informe define el rasgo de rango del
+decoder como **`𝑟𝑔 ∈ {1, 2, . . . }`** `[paper M.1.3, literal]`, sobre "the residual response sequence
+s_res". Nuestro `cellgemma.decoder_features` lo calcula con `enumerate`, es decir **empezando en 0**, y
+además **reinicia la numeración** para la lista de bajados, de modo que el primer gen bajado recibe el
+mismo rango que el primer gen subido. Las dos cosas se apartan de lo que dice el informe.
+
+Esto importa porque el rango entra en un `BatchNorm1d` cuyos pesos vienen entrenados: un desplazamiento
+de uno en una entrada normalizada mueve **todos** los deltas a la vez, no unos pocos. Es decir, afecta a
+la magnitud y no a la selección, que es exactamente la asimetría que medimos en §4y y §4z.
+
+Se corrige **porque el informe lo dice**, no porque mejore ninguna métrica, y su efecto se reporta sea
+cual sea. Si empeora el resultado, se reporta que empeora y se deja corregido igualmente: un contrato no
+se elige por su resultado. El informe no aclara si la numeración es global sobre la secuencia o por
+lista, así que se miden las dos lecturas y se declara cuál se adopta y con qué argumento.
+
+**Segunda, el truncado, que sí es una búsqueda declarada.** Hipótesis: los recuentos `N_up` y `N_down`
+son rasgos entrenados del decoder `[paper M.1.3]` y las secuencias de entrenamiento de Nadig & Replogle
+solo admiten DEGs con Wilcoxon Score ≥ 3,7 `[paper Tabla M.4]`, o sea listas cortas. Nuestras listas
+tienen mediana 750 genes y solo 42 de 150 réplicas cerraron solas `[repo]`. Si `N_up` y `N_down` caen
+fuera del rango de entrenamiento, el `BatchNorm1d` desplaza todos los deltas. Probar varios topes es
+buscar, y buscar sin declararlo es elegir el resultado.
+
+### 6.2. Cómo se separa buscar de confirmar
+
+Las 25 dianas se parten en dos mitades **por una regla fijada aquí y antes de ver nada**:
+`sha256(nombre_de_la_diana)` y el bit de paridad. La mitad par es la de **exploración** y la impar la de
+**confirmación**. No se usa el orden alfabético, que podría correlacionar con algo, ni el orden de
+selección, que correlaciona con la fuerza del efecto.
+
+- **En la mitad de exploración** se calcula el margen pareado para cada combinación de tope
+  𝐾 ∈ {50, 100, 200, 400, todos} y de las tres convenciones de rango (la actual, 1-based por lista,
+  1-based global). Son 15 combinaciones y **ninguna lleva prueba estadística**: es una búsqueda, y sus
+  números se reportan como descriptivos.
+- Se elige **una sola combinación**, la de mayor mediana del margen en esa mitad.
+- **En la mitad de confirmación** se calcula el margen únicamente con esa combinación y se aplica
+  **Wilcoxon de rangos con signo bilateral, α = 0,05**, con la prueba de signos exacta al lado. **Ésa es
+  la única prueba inferencial de todo el ejercicio.**
+
+Con unas 12 o 13 dianas por mitad el poder es bajo y hay que decirlo: esto no puede *demostrar* que el
+truncado arregla la magnitud. Lo que puede hacer es descartar la hipótesis si el margen no se mueve, o
+justificar que merece la pena regenerar y medir en condiciones.
+
+### 6.3. Métrica y datos
+
+Métrica primaria la misma que §4x, para que los números sean comparables: **Pearson Δ sobre todos los
+genes compartidos** `[paper M.3.3.2]`, y la unidad es el margen pareado modelo menos mean-shift por
+diana. Datos: los 150 ficheros ya generados de `holdout_k562_efecto25`. **Cero GPU y cero generación
+nueva**: solo se vuelve a decodificar texto ya guardado.
+
+### 6.4. Lo que NO se hará
+
+Mover los valores de 𝐾 después de ver los números. Cambiar la regla de partición. Aplicar la prueba a
+la mitad de exploración. Probar las 15 combinaciones en la mitad de confirmación. Elegir la convención
+de rango por su resultado en vez de por lo que dice el informe. Y, si el barrido no mueve el margen, no
+se buscará una tercera explicación hasta haber escrito que éstas dos quedaron descartadas.
+
+### 6.5. Qué se concluye con cada desenlace
+
+- **El margen sube y la confirmación da p < 0,05**: la magnitud no estaba descartada, estaba rota por
+  nuestro lado. Se corrige, se sube `DATASET_VERSION` y se rehace §4y con el contrato corregido.
+- **El margen sube en exploración pero la confirmación no replica**: queda como indicio, no como
+  resultado, y la decisión pasa a ser si vale la pena regenerar con listas cortas para medirlo con
+  potencia.
+- **El margen no se mueve**: las explicaciones A y B del eje 2 quedan descartadas y la magnitud se
+  declara no utilizable **con fundamento**, que era justo lo que el propietario pedía antes de aceptarlo.
