@@ -24,16 +24,22 @@ Uso, desde una celda del cuaderno:
     from google.colab import drive; drive.mount("/content/drive")
     !python /content/cellular_study_v1/notebooks/colab_cpu.py
 
-Solo depende de la biblioteca estandar y de `requests`, que Colab ya trae, para
-poder ejecutarse ANTES de que exista el entorno del proyecto.
+Solo depende de la BIBLIOTECA ESTANDAR, nada mas. Dos razones: tiene que poder
+correr ANTES de que exista el entorno del proyecto, y tiene que dar igual con
+que interprete se lance. La primera version usaba `requests`, que Colab trae en
+su Python del sistema pero NO esta en el `.venv` del repositorio: lanzado con
+`uv run` moria con ModuleNotFoundError (medido 2026-12-13 02:46Z).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -73,22 +79,24 @@ def preparar_entorno(repo: Path) -> None:
     paso("comprobar imports", ["uv", "run", "--no-sync", "python", "-c", IMPORTS], cwd=repo)
 
 
+def _get_json(url: str, timeout: int = 60) -> dict:
+    """GET que devuelve JSON, con urllib. urlopen lanza en 4xx/5xx por si solo."""
+    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 - URL fija de figshare
+        return json.loads(r.read().decode("utf-8"))
+
+
 def bajar_verdad(destino: Path) -> Path:
     """Descarga la verdad genome-wide si no esta. Devuelve su ruta."""
-    import requests
-
     path = destino / TRUTH_NAME
     if path.exists():
         print(f"verdad ya presente: {path} ({path.stat().st_size / 1e9:.2f} GB)")
         return path
     destino.mkdir(parents=True, exist_ok=True)
-    meta = requests.get(f"https://api.figshare.com/v2/articles/{FIGSHARE_ARTICLE}", timeout=60).json()
+    meta = _get_json(f"https://api.figshare.com/v2/articles/{FIGSHARE_ARTICLE}")
     fichero = next(x for x in meta["files"] if x["name"] == TRUTH_NAME)
     parcial = path.with_suffix(".part")
-    with requests.get(fichero["download_url"], stream=True, timeout=300) as r, open(parcial, "wb") as out:
-        r.raise_for_status()
-        for trozo in r.iter_content(1 << 22):
-            out.write(trozo)
+    with urllib.request.urlopen(fichero["download_url"], timeout=300) as r, open(parcial, "wb") as out:  # noqa: S310
+        shutil.copyfileobj(r, out, 1 << 22)
     real, esperado = parcial.stat().st_size, fichero["size"]
     if real != esperado:
         parcial.unlink(missing_ok=True)
