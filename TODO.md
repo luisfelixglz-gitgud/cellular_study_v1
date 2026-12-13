@@ -446,3 +446,14 @@ normalización del informe (12.142 + log1p), que la tabla de DE no trae.
   cuando se amplíe el lote de 20 a 93.
 - `core_control` no se usa por defecto. Si el propietario decide usarlo, se declara en el informe:
   cambia el control y por tanto todos los deltas.
+
+## Antes de añadir variables propias (CRITICA)
+
+1. Correr `scripts/replicate_consistency.py` sobre el piloto: separación intra − inter positiva en las
+   cuatro métricas. Sin GPU. Es condición necesaria y no suficiente (RISK §4t).
+2. Cerrar el acierto con 8-10 dianas esenciales con efecto del split oficial de K562, o declarar en
+   todas partes que se apoya en n = 1.
+3. R11 y R12 siguen siendo el bloqueo real de las variables: el panel de 29 genes no lo puebla el
+   modelo (25 de 29 nunca se nombran) y el SNR sobre el residual es idénticamente cero en perturbación
+   simple. La lectura por módulos sobre el vector completo de 18.238 genes es lo que convierte el delta
+   en variables observables.
