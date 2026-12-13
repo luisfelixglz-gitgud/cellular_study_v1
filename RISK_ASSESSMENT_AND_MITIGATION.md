@@ -1315,6 +1315,34 @@ Cambiar la semilla. Volver a sortear. Mezclar este lote con el de 25 en una sola
 por nada derivado del modelo. Sustituir una diana que falle por otra del sorteo: si una no se genera, se
 reporta como ausente y n baja, porque reemplazarla rompería el muestreo.
 
+### 8.5. Por qué `cell_idx` sigue fijo en este lote, y qué cuesta
+
+La limitación 6 de la sección 5 sigue viva a propósito. Este lote se genera con `cell_idx = 0`, la misma
+célula control que el de 25, porque el contrato tiene que ser idéntico campo por campo: cambiar la
+célula a la vez que se prueba el tope 400 haría que un resultado malo no distinguiera entre "el tope no
+sirve" y "cambió el contrato". No se pueden probar dos cosas en la misma corrida.
+
+El precio, declarado: con la célula fija las seis réplicas miden ruido de muestreo y no variación de
+estado celular, así que el valor predicho no estima la media poblacional que pide la métrica
+`[paper Ec. M.3]`. Variar `cell_idx` merece su propio lote, y es el mejor candidato para el siguiente
+gasto de GPU una vez cerrada la pregunta del tope.
+
+### 8.6. Dianas caídas por no tener frase en `kg_sentences.json`
+
+Al lanzar la generación, el contrato paró en CD3EAP, VARS, WDR61 y FGFR1OP: no tienen frase en
+`kg_sentences.json` y el pipeline oficial la exige `[docs]`. Son nombres antiguos (VARS es hoy VARS1,
+FGFR1OP es CEP43), así que el fichero del modelo usa la nomenclatura nueva y la verdad de Replogle la
+vieja.
+
+No se mapean a mano: un diccionario de alias improvisado a mitad de corrida no se puede defender
+después. Se aplica el §8.4 y se reportan como ausentes, de modo que **n baja de 61 a 57** y el umbral de
+la prueba de signos pasa de 39 a **37 aciertos** (poder 84 % si la tasa real es el 70 %, 57 % al 65 %).
+Quedan escritas en el propio fichero de selección, bajo `excluidas_sin_frase`.
+
+Esta caída no sesga la prueba en ninguna dirección: depende de un fichero de nomenclatura y no de nada
+que el modelo prediga. Queda pendiente medir cuántos de los 838 genes del split oficial carecen de
+frase: si fueran decenas, dejaría de ser una anécdota y habría que declararlo como sesgo del conjunto.
+
 ### 8.7. Enmienda del 2026-12-13: las dianas con alias antiguo se recuperan
 
 La §8.6 daba la caída de cuatro dianas por inocua, "depende de un fichero de nomenclatura y no de nada
