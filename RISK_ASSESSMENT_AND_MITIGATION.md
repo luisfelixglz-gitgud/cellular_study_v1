@@ -1161,3 +1161,98 @@ se buscará una tercera explicación hasta haber escrito que éstas dos quedaron
   potencia.
 - **El margen no se mueve**: las explicaciones A y B del eje 2 quedan descartadas y la magnitud se
   declara no utilizable **con fundamento**, que era justo lo que el propietario pedía antes de aceptarlo.
+
+### 6.6. RESULTADO del barrido, medido el 2026-12-13 (CPU, cero GPU)
+
+Corrido sobre `holdout_k562_efecto25`: precisión `bf16`, 150 ficheros, guardia de homogeneidad pasada.
+JSON en Drive, `informes_efecto25/truncation_sweep.json`.
+
+**El arnés se autoverifica.** `None|cero_por_lista` sobre las 25 dianas da mediana del margen
+**+0,015557** y 15 ganadas, que es exactamente el §4y (+0,0156, 15-10). El re-decodificador reproduce el
+cálculo original, así que lo que sigue no es un artefacto del código nuevo.
+
+**La hipótesis del truncado corto queda falsada en su forma fuerte.** Truncar empeora de forma
+monótona. Mediana del margen sobre las 25, convención actual, por tope: 50 → **−0,0075** (gana 2/25),
+100 → −0,0032 (2/25), 200 → +0,0016 (18/25), 400 → +0,0121 (20/25), sin tope → +0,0156 (15/25). Mandar
+listas cortas al decoder no acerca `N_up`/`N_down` a su distribución de entrenamiento de un modo que
+mejore la magnitud: la empeora.
+
+**La convención de rango queda resuelta por medición, y el código NO se toca.** `cero_por_lista` y
+`uno_por_lista` difieren en el cuarto decimal: el `BatchNorm1d` absorbe el desplazamiento de uno, así
+que la desviación frente a `𝑟𝑔 ∈ {1, 2, . . . }` `[paper M.1.3]` es inocua en la práctica. En cambio
+`uno_global` es destructiva y empeora con la longitud de la lista: sin tope la mediana cae a **−0,163**,
+con MED19 en −0,98 y TAF11 en −0,28. Lectura: **el decoder espera los rangos numerados por lista**, no
+corridos entre subidos y bajados. El informe no publica ese detalle, y "corregir" el contrato al rango
+global habría destruido el resultado. `biolab/cellgemma.py` se queda como está, ahora con una medición
+detrás en vez de con una suposición.
+
+**Discrepancia de criterio, declarada porque nos perjudica.** El §6.2 elige la combinación por mayor
+mediana, y eso señala "sin tope", cuya confirmación da 6-6, Wilcoxon exacta **p = 0,677**: nada. Pero
+por **tasa de acierto** el ganador habría sido el **tope 400**, que gana 10 de 13 en exploración y 10 de
+12 en la mitad de confirmación (signos p = 0,039, mediana +0,0109). Es el único número del día que se
+sostiene en las dos mitades. Cambiar de criterio después de ver los números es exactamente lo que
+prohíbe el §6.4, así que **esto no es un resultado, es una hipótesis**. Agravante que también se
+declara: al imprimir los márgenes por diana, la mitad de confirmación dejó de ser ciega para el tope
+400, de modo que ya no se puede volver a usar para probarlo. El único camino limpio es un conjunto
+nuevo, y eso es lo que prerregistra la sección 7.
+
+## 7. Prerregistro de la confirmación del tope 400 en 36 dianas nuevas (2026-12-13)
+
+Escrito **antes de generar nada**. Nace de una debilidad conocida: la combinación que se va a probar
+salió de un criterio distinto al que fijaba el §6.2, después de ver los números. Eso está en el papel
+porque es el primer ataque que recibirá, y la única defensa honesta es que la confirmación se haga
+sobre dianas que nadie ha mirado.
+
+### 7.1. La hipótesis, en una frase
+
+Decodificar solo los primeros 400 genes nombrados, en vez de la lista completa de ~750-1.000, mejora el
+margen pareado de Pearson Δ del modelo frente al mean-shift en dianas con efecto verdadero detectable.
+
+### 7.2. El conjunto, el contrato y la prueba
+
+**Conjunto.** Las 36 dianas que completan las 61 con efecto: `select_effect_targets.py` con el mismo
+criterio de siempre (retenidas ∩ verdad ∩ `energy_test_p < 0,05`, orden por norma del delta verdadero) y
+`--already-dir` apuntando al lote de 25, de modo que ninguna se repite. No se ha mirado ninguna de las
+36 y no se mirarán los márgenes individuales antes de la prueba.
+
+**Contrato.** Idéntico al de las 25, campo por campo: `model_id` de los ajustes, `dataset=k562`,
+temperatura oficial, `max_new_tokens` oficial, `max_genes` = 1.000 `[paper Tabla A.3]`, `cell_idx=0`,
+`stop_on_density` activo, precisión `bf16`, 6 réplicas por diana, `--batch 2`, `--offload ""`. En
+directorio propio, `holdout_k562_efecto36`, nunca mezclado con el de 25 (§5.1). La igualdad **se
+comprueba con un programa, no a ojo**: `scripts/contract_diff.py` compara los dos directorios y falla
+ruidosamente si difieren en un solo campo. Si falla, el lote nuevo **no entra** en ninguna prueba.
+
+**Prueba.** Una sola: prueba de signos **bilateral** α = 0,05 sobre el margen pareado de las 36 dianas,
+con la combinación `tope 400, cero_por_lista` frente al mean-shift. Se exigen 25 aciertos de 36. El
+poder, calculado antes: 99 % si la tasa real es el 83 % observado, 96 % al 80 %, 83 % al 75 %, 61 % al
+70 % y 36 % al 65 %. Se reporta además la Wilcoxon como secundaria y la discrepancia entre ambas si la
+hay, como en §4z.
+
+### 7.3. Por qué nuestro número NO se compara con el 0,453 publicado
+
+Este apartado existe para que nadie, nosotros incluidos, ponga las dos cifras una al lado de la otra.
+Las dos se llaman "Pearson Δ en Unseen Gene: K562" y miden cosas distintas en cinco puntos:
+
+| | El informe | Nosotros |
+|---|---|---|
+| **Denominador** | todo el pool retenido de K562 en Nadig & Replogle `[paper M.2.3]` | 61 dianas elegidas por tener efecto verdadero detectable |
+| **Verdad** | pseudobulks con réplicas y control emparejado por OT `[paper Ec. M.3]` | una fila de pseudobulk por diana en Replogle 2022 GWPS, control = media de las non-targeting, sin `p_adj` |
+| **Significación** | perturbaciones filtradas por Score de Wilcoxon ≥ 3,7 `[paper Tabla M.4]` | proxy nuestro, `energy_test_p < 0,05` de `obs`, declarado como proxy |
+| **Réplicas** | número no publicado; su único M explícito es 10, y es del cribado de GPNMB `[paper M.4.1]` | 6 por diana, con `cell_idx` fijo, así que miden ruido de muestreo y no variación de estado celular |
+| **Techo** | split-half propio, 0,902, calculado con células | el mismo 0,902, **prestado** y declarado como tal |
+
+La consecuencia práctica, escrita para que se cite tal cual: **el 0,453 y el margen de 0,116 del informe
+son la referencia de su montaje, no la nuestra.** Lo único de ellos que hemos reproducido es el
+mean-shift, que en nuestras dianas fuertes da 0,30-0,35 frente al 0,337 publicado, y eso valida la
+escala, el control y la métrica, es decir el arnés. No valida al modelo. Por eso todo titular nuestro
+dice **"en nuestra configuración"** y por eso la sección 5 lista nueve limitaciones numeradas. Comparar
+nuestro margen con el suyo de frente es un error de lectura, y quien lo haga está comparando dos
+denominadores distintos sobre dos verdades distintas.
+
+### 7.4. Lo que NO se hará
+
+Mover el tope después de ver los números de las 36. Probar las otras catorce combinaciones sobre ellas.
+Juntar las 36 con las 25 para una sola prueba, porque las 25 ya eligieron la hipótesis. Filtrar las 36
+por nada derivado del modelo. Regenerar con otra semilla si el resultado no gusta. Y si la prueba sale
+negativa, no se buscará un sexto tope: la magnitud se declara no utilizable con fundamento y el trabajo
+sigue sobre los genes nombrados, que es donde el §4z sí encontró señal.
