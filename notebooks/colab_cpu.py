@@ -107,9 +107,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--hf-home", default="/content/hf", help="NUNCA en Drive: la cache se corrompe")
     ap.add_argument("--skip-env", action="store_true", help="el entorno ya esta preparado")
     ap.add_argument("--skip-recovery", action="store_true", help="solo la consistencia, sin bajar la verdad")
+    ap.add_argument(
+        "--only-truth",
+        action="store_true",
+        help="solo baja la verdad y sale. Para un runtime nuevo (de GPU, por ejemplo) donde hace "
+        "falta la verdad para seleccionar dianas pero no hay lote que medir todavia",
+    )
     a = ap.parse_args(argv)
 
     os.environ["HF_HOME"] = a.hf_home
+    if a.only_truth:
+        print(f"verdad en {bajar_verdad(a.truth_dir)}")
+        return 0
     if not Path(a.run_dir).is_dir():
         raise SystemExit(f"no existe el lote {a.run_dir}: monta Drive antes de llamar a este script")
     if not a.skip_env:

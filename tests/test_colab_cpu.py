@@ -145,3 +145,12 @@ def test_skip_recovery_no_baja_la_verdad(tmp_path, monkeypatch):
     monkeypatch.setattr(colab_cpu, "bajar_verdad", lambda destino: pytest.fail("no deberia bajarla"))
     assert colab_cpu.main(["--run-dir", str(run_dir), "--skip-env", "--skip-recovery"]) == 0
     assert llamadas == ["consistencia entre replicas"]
+
+
+def test_only_truth_baja_la_verdad_y_sale_sin_tocar_el_lote(tmp_path, monkeypatch):
+    """En un runtime nuevo de GPU hace falta la verdad para seleccionar dianas,
+    y todavia no hay lote que medir: exigir --run-dir ahi seria un muro."""
+    verdad = tmp_path / "verdad.h5ad"
+    monkeypatch.setattr(colab_cpu, "bajar_verdad", lambda destino: verdad)
+    monkeypatch.setattr(colab_cpu, "paso", lambda *a, **k: pytest.fail("no deberia correr ninguna medida"))
+    assert colab_cpu.main(["--only-truth", "--run-dir", str(tmp_path / "no-existe"), "--hf-home", "/content/hf"]) == 0
