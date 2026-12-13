@@ -232,3 +232,76 @@ def paired_margin(model: Sequence[float], shift: Sequence[float]) -> dict:
         "ties": int((d == 0).sum()),
         "sign_test_p": sign_test_p(wins, losses),
     }
+
+
+def wilcoxon_signed_rank(d: Sequence[float]) -> dict:
+    """Wilcoxon de rangos con signo, bilateral, sin scipy.
+
+    Es la prueba PRIMARIA del prerregistro (RISK 4x y 4z): aprovecha el tamano
+    del margen y no solo quien gana, lo que con n del orden de 25 vale varias
+    dianas de poder frente a la prueba de signos.
+
+    Dos caminos, y el resultado dice cual se uso:
+    - `exacto`: sin empates entre |d| y sin ceros. La distribucion nula se
+      cuenta entera con programacion dinamica sobre las sumas de rangos
+      (n=25 da 326 sumas posibles, no 2^25 enumeraciones).
+    - `normal`: con empates o ceros, aproximacion normal con correccion por
+      empates. Se declara porque NO es el mismo p.
+
+    Los ceros se descartan (convencion de Wilcoxon) y se cuentan aparte: si son
+    muchos, la prueba esta mirando pocos datos y hay que verlo.
+    """
+    x = np.asarray(list(d), dtype=float)
+    x = x[np.isfinite(x)]
+    ceros = int((x == 0).sum())
+    x = x[x != 0]
+    n = int(x.size)
+    if n == 0:
+        return {"n": 0, "n_ceros": ceros, "statistic": None, "p": None, "metodo": None}
+
+    # `_ranks` ya promedia los empates; se reutiliza en vez de reimplementarlo.
+    r = _ranks(np.abs(x))
+    w_mas = float(r[x > 0].sum())
+    w_menos = float(r[x < 0].sum())
+    w = min(w_mas, w_menos)
+
+    hay_empates = len(set(np.abs(x).tolist())) != n
+    if not hay_empates and ceros == 0:
+        total = n * (n + 1) // 2
+        # cuenta[s] = subconjuntos de rangos con suma s
+        cuenta = np.zeros(total + 1, dtype=float)
+        cuenta[0] = 1.0
+        for rango in range(1, n + 1):
+            cuenta[rango:] += cuenta[:-rango] if rango else cuenta
+        acumulada = float(cuenta[: int(w) + 1].sum()) / float(2**n)
+        p = min(1.0, 2.0 * acumulada)
+        metodo = "exacto"
+    else:
+        mu = n * (n + 1) / 4.0
+        empates = {}
+        for val in np.abs(x):
+            empates[val] = empates.get(val, 0) + 1
+        correccion = sum(t**3 - t for t in empates.values()) / 48.0
+        sigma = math.sqrt(n * (n + 1) * (2 * n + 1) / 24.0 - correccion)
+        if sigma == 0:
+            return {"n": n, "n_ceros": ceros, "statistic": float(w), "p": None, "metodo": "normal"}
+        z = (w - mu) / sigma
+        p = min(1.0, 2.0 * 0.5 * math.erfc(abs(z) / math.sqrt(2.0)))
+        metodo = "normal"
+    return {"n": n, "n_ceros": ceros, "statistic": float(w), "p": float(p), "metodo": metodo}
+
+
+def hypergeom_sf(k: int, poblacion: int, exitos: int, extraidos: int) -> float:
+    """P(X >= k) del hipergeometrico, exacto con math.comb.
+
+    `poblacion` son los genes medidos, `exitos` los que de verdad responden
+    (top-N) y `extraidos` los que el modelo nombra.
+    """
+    if extraidos <= 0 or exitos <= 0 or poblacion <= 0:
+        return 1.0
+    tope = min(exitos, extraidos)
+    if k > tope:
+        return 0.0
+    total = math.comb(poblacion, extraidos)
+    cola = sum(math.comb(exitos, i) * math.comb(poblacion - exitos, extraidos - i) for i in range(max(k, 0), tope + 1))
+    return float(min(1.0, cola / total))
