@@ -45,8 +45,10 @@ if str(REPO_ROOT) not in sys.path:  # pragma: no cover - arranque como script
 from biolab import degeneration as dg  # noqa: E402
 from biolab import named_genes as ng  # noqa: E402
 from biolab import recovery as rec  # noqa: E402
+from biolab import run_dir as rd  # noqa: E402
 
 EXIT_ENV, EXIT_LOAD, EXIT_TRUTH = 2, 4, 5
+EXIT_MIXED = 7
 MIN_TARGETS = 10
 
 
@@ -98,6 +100,13 @@ def main(argv: list[str] | None = None) -> int:
     if not runs:
         print(f"FALLO: {a.run_dir} no tiene ningun JSON de lote")
         return EXIT_ENV
+
+    try:
+        homog = rd.assert_homogeneous(runs, lambda p: json.loads(p.read_text(encoding="utf-8")))
+    except rd.MixedRunDirError as exc:
+        print(f"FALLO: {exc}")
+        return EXIT_MIXED
+    print(f"directorio homogeneo: precision {homog['precision']}, {homog['n_ficheros']} ficheros")
 
     from biolab import cellgemma as cg
     from biolab import truth_bulk as tb
