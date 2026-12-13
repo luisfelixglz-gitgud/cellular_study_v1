@@ -43,8 +43,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from biolab import agreement as ag  # noqa: E402
 from biolab import degeneration as dg  # noqa: E402
+from biolab import run_dir as rd  # noqa: E402
 
 EXIT_ENV, EXIT_LOAD = 2, 4
+# Mezclar precisiones o contratos en un directorio contamina la mediana en silencio.
+EXIT_MIXED = 7
 # Parejas entre dianas distintas que se muestrean. Todas serian O(n^2 m^2): con
 # 20 dianas y 6 replicas son 6.840 parejas y cada una decodifica dos vectores.
 MAX_INTER_PAIRS = 400
@@ -139,6 +142,14 @@ def main(argv: list[str] | None = None) -> int:
     if not a.run_dir.is_dir():
         print(f"FALLO: no existe el directorio {a.run_dir}")
         return EXIT_ENV
+    try:
+        homog = rd.assert_homogeneous(
+            sorted(a.run_dir.glob("*.json")), lambda p: json.loads(p.read_text(encoding="utf-8"))
+        )
+    except rd.MixedRunDirError as exc:
+        print(f"FALLO: {exc}")
+        return EXIT_MIXED
+    print(f"directorio homogeneo: precision {homog['precision']}, {homog['n_ficheros']} ficheros")
     replicas = read_replicates(a.run_dir)
     if not replicas:
         print(f"FALLO: {a.run_dir} no tiene ninguna replica con prefijo aprovechable")

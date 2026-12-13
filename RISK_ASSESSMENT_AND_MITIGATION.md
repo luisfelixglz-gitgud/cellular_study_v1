@@ -1066,3 +1066,24 @@ falta para cerrarla. Lo que no se puede cerrar con los datos disponibles se dice
    Cualquier variable leída sobre los dos primeros paneles es ruido por construcción, porque a los genes
    no nombrados se les asigna el prior y el prior es idéntico entre dianas. Confirma R11 con el lote
    bueno. `NR3C1` sale en 1 de 25: el eje de cortisol no tiene lectura transcripcional aquí.
+
+#### §5.1 — Regla del propietario: las cuantizaciones nunca se mezclan (2026-12-13)
+
+Literal del propietario: *"los resultados de las diferentes cuantizaciones deben de estar separadas, la
+información en este proyecto nunca debe mezclarse, siempre debe ser independiente para poder tener
+control sobre cada cosa"*.
+
+`generate_holdout_batch.py` ya se protegía al **generar**: un fichero de otra precisión, o de otro
+contrato, se salta con su motivo. Lo que no estaba protegido era el **análisis**:
+`normalized_recovery.py`, `replicate_consistency.py` y `named_gene_enrichment.py` leen todos los JSON
+de su `--run-dir` y no miraban ni `precision` ni `contract`, así que una carpeta con NF4 y bf16 entraba
+en la misma mediana sin avisar. Una mediana contaminada no se distingue a ojo de una buena, y el error
+sólo aparecería al intentar reproducir el número semanas después.
+
+La regla vive en un solo sitio, `biolab/run_dir.assert_homogeneous`, y los tres scripts la llaman antes
+de leer nada. Abortan con código 7 y un mensaje que dice cuántos ficheros hay de cada precisión. Cuando
+pasa, los scripts imprimen con qué precisión y cuántos ficheros calcularon, para que el informe lo
+declare en vez de dejarlo implícito.
+
+Consecuencia operativa: cada cuantización en su propio directorio, y el nombre del directorio lo dice.
+NF4 y bf16 del mismo lote son dos experimentos, no más muestra del mismo.

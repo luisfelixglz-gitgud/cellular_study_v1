@@ -45,8 +45,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from biolab import degeneration as dg  # noqa: E402
 from biolab import recovery as rec  # noqa: E402
+from biolab import run_dir as rd  # noqa: E402
 
 EXIT_ENV, EXIT_LOAD, EXIT_TRUTH = 2, 4, 5
+# Mezclar precisiones o contratos en un directorio contamina la mediana en silencio.
+EXIT_MIXED = 7
 # Minimo de dianas para que una mediana y su IQR digan algo. Provisional y
 # declarado como tal: no sale del informe, sale de que con menos de diez dianas
 # el IQR es ruido. Por debajo de este numero el informe sale marcado y el script
@@ -315,6 +318,13 @@ def main(argv: list[str] | None = None) -> int:
     if not runs:
         print(f"FALLO: {a.run_dir} no tiene ningun JSON de lote")
         return EXIT_ENV
+
+    try:
+        homog = rd.assert_homogeneous(runs, lambda p: json.loads(p.read_text(encoding="utf-8")))
+    except rd.MixedRunDirError as exc:
+        print(f"FALLO: {exc}")
+        return EXIT_MIXED
+    print(f"directorio homogeneo: precision {homog['precision']}, {homog['n_ficheros']} ficheros")
 
     bulk = None
     try:
