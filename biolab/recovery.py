@@ -22,6 +22,8 @@ evaluado en la misma escala, no el cero de la escala.
 
 from __future__ import annotations
 
+import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -185,3 +187,48 @@ def delta_from_means(target_mean: np.ndarray, ref_mean: np.ndarray, scale: float
     t = np.asarray(target_mean, dtype=float) * float(scale)
     r = np.asarray(ref_mean, dtype=float) * float(scale)
     return np.log1p(t) - np.log1p(r)
+
+
+def sign_test_p(wins: int, losses: int) -> float | None:
+    """p exacto de dos colas de la prueba de signos, sin scipy.
+
+    El informe resume su propia comparacion con la tasa de victorias entre
+    ajustes [paper Sec. 3: "win rate across 146 comparisons"], asi que contar
+    victorias y empates es la estadistica alineada con el, no un atajo. Los
+    empates no entran, como manda la prueba.
+    """
+    n = wins + losses
+    if n == 0:
+        return None
+    total = 2.0**n
+    cola = sum(math.comb(n, k) for k in range(min(wins, losses) + 1)) / total
+    return float(min(1.0, 2.0 * cola))
+
+
+def paired_margin(model: Sequence[float], shift: Sequence[float]) -> dict:
+    """Margen del modelo sobre el mean-shift, diana por diana.
+
+    La diferencia de las medianas NO es la mediana de las diferencias, y aqui
+    importa: con el piloto de 20 dianas la primera sale negativa (0.001 - 0.004)
+    y la segunda positiva (+0.015), porque cada diana tiene su propia dificultad.
+    El Go/No-Go compara el mismo par de predicciones sobre la misma verdad, asi
+    que la cantidad con sentido es la pareada.
+    """
+    a = np.asarray(model, dtype=float)
+    b = np.asarray(shift, dtype=float)
+    bueno = np.isfinite(a) & np.isfinite(b)
+    d = a[bueno] - b[bueno]
+    if d.size == 0:
+        return {"n": 0, "median": None, "iqr": None, "wins": 0, "losses": 0, "ties": 0, "sign_test_p": None}
+    wins, losses = int((d > 0).sum()), int((d < 0).sum())
+    return {
+        "n": int(d.size),
+        "median": float(np.median(d)),
+        "iqr": float(np.percentile(d, 75) - np.percentile(d, 25)),
+        "min": float(d.min()),
+        "max": float(d.max()),
+        "wins": wins,
+        "losses": losses,
+        "ties": int((d == 0).sum()),
+        "sign_test_p": sign_test_p(wins, losses),
+    }

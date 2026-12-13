@@ -239,6 +239,37 @@ def score_target(
     return out
 
 
+def caveats(pseudobulk: bool) -> list[str]:
+    """Avisos que corresponden a la verdad que se esta usando, no a las dos.
+
+    El aviso del log2FC solo aplica a la tabla de DE; dejarlo en el camino del
+    pseudobulk es decirle al lector que hay una aproximacion que ya no existe.
+    """
+    comunes = [
+        "Techo y suelo PRESTADOS de las tablas publicadas para 'Unseen Gene: K562' "
+        "[paper Tablas A.9 y A.16]: no es nuestro split-half, que necesita las celulas.",
+        "El delta se promedia sobre las replicas, y las replicas del piloto comparten celula "
+        "control, asi que su dispersion mide ruido de muestreo y no variacion de estado celular.",
+        "La diferencia de las medianas NO es la mediana de las diferencias: el Go/No-Go se lee "
+        "en el bloque `margen`, que compara diana por diana.",
+    ]
+    if pseudobulk:
+        return comunes + [
+            "La verdad es el pseudobulk de Replogle 2022 normalizado a 12.142 + log1p, la misma "
+            "escala que la prediccion: no hay conversion de unidades. Pero NO es el archivo del "
+            "benchmark, que filtra por Score >= 3.7 [paper Tabla A.3], asi que el .453 publicado "
+            "es una referencia aproximada y lo comparable es el margen contra el mean-shift.",
+            "Ese archivo no trae p ajustado: DE Spearman LFC no se puede reproducir y en su lugar "
+            "va spearman_top100_magnitud, que es otra metrica.",
+        ]
+    return comunes + [
+        "La verdad de Arc viene en log2_fold_change y nuestra prediccion en log1p natural. "
+        "Si el archivo trae target_mean y ref_mean el delta se calcula con ellas y no hay "
+        "conversion; si no, se convierte con nuestra celula control y la comparacion con el "
+        ".453 publicado es aproximada.",
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--run-dir", type=Path, required=True, help="JSON por diana de generate_holdout_batch.py")
@@ -248,6 +279,13 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="K562_gwps_raw_bulk_01.h5ad de Replogle 2022 (figshare 20029387). Cubre las dianas "
         "retenidas, que la tabla de DE de la libreria esencial no cubre (RISK 4q)",
+    )
+    ap.add_argument(
+        "--effect-p",
+        type=float,
+        default=0.05,
+        help="umbral del p del test de energia de la VERDAD (nunca del modelo) para el "
+        "subconjunto 'con efecto detectado'; no filtra el calculo principal",
     )
     ap.add_argument(
         "--core-control",
@@ -290,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"FALLO leyendo la verdad {verdad}: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
+    efecto_p = dict(bulk.effect_p) if bulk is not None else {}
     if bulk is not None:
         print(
             f"pseudobulk: {len(bulk.genes)} genes, control = media de {bulk.n_control_rows} filas "
@@ -342,15 +381,7 @@ def main(argv: list[str] | None = None) -> int:
         "verdad": str(verdad),
         "verdad_tipo": "pseudobulk_gwps" if bulk is not None else "tabla_de",
         "published_reference": rec.PUBLISHED_K562,
-        "caveats": [
-            "Techo y suelo PRESTADOS de las tablas publicadas para 'Unseen Gene: K562' "
-            "[paper Tablas A.9 y A.16]: no es nuestro split-half, que necesita las celulas.",
-            "La verdad de Arc viene en log2_fold_change y nuestra prediccion en log1p natural. "
-            "Pearson es invariante al factor de unidades, pero NO al desplazamiento de log1p: "
-            "la comparacion con el .453 publicado es aproximada. Spearman no tiene ese problema.",
-            "El delta se promedia sobre las replicas, y las replicas del piloto comparten celula "
-            "control, asi que su dispersion mide ruido de muestreo y no variacion de estado celular.",
-        ],
+        "caveats": caveats(bulk is not None),
         "escala_medias_verdad": escala_medias,
         "cobertura": cobertura,
         "by_target": {},
@@ -395,7 +426,37 @@ def main(argv: list[str] | None = None) -> int:
                 if vals
                 else {"n": 0, "median": None, "iqr": None}
             )
+    # El Go/No-Go es pareado: el mismo par de predicciones sobre la misma verdad.
+    nombres = [t for t, v in report["by_target"].items() if "pearson_delta" in v]
+    for metric in ("pearson_delta", "de_spearman_lfc"):
+        filas = [report["by_target"][t][metric] for t in nombres]
+        mod = [f["model"] if f["model"] is not None else np.nan for f in filas]
+        ms = [f["mean_shift"] if f["mean_shift"] is not None else np.nan for f in filas]
+        bloque = {"todas": rec.paired_margin(mod, ms)}
+        if efecto_p:
+            con = [i for i, t in enumerate(nombres) if efecto_p.get(t, 1.0) < a.effect_p]
+            bloque["con_efecto_detectado"] = {
+                **rec.paired_margin([mod[i] for i in con], [ms[i] for i in con]),
+                "umbral_p": a.effect_p,
+                "dianas": [nombres[i] for i in con],
+            }
+        report.setdefault("margen", {})[metric] = bloque
+
     if scored:
+        m = report["margen"]["pearson_delta"]["todas"]
+        print(
+            f"\nMARGEN Pearson Delta (modelo - mean-shift, diana por diana, n={m['n']}): "
+            f"mediana {m['median']:+.4f}  IQR {m['iqr']:.4f}  "
+            f"gana {m['wins']}/pierde {m['losses']}/empata {m['ties']}  "
+            f"p de signos {m['sign_test_p']:.3f}"
+        )
+        sub = report["margen"]["pearson_delta"].get("con_efecto_detectado")
+        if sub and sub["n"]:
+            print(
+                f"  solo dianas con efecto (p<{sub['umbral_p']}, n={sub['n']}): "
+                f"mediana {sub['median']:+.4f}  gana {sub['wins']}/pierde {sub['losses']}  "
+                f"p de signos {sub['sign_test_p']:.3f}"
+            )
         s = report["summary"]["pearson_delta"]
         print(
             f"\nPearson Delta (mediana de {len(scored)} dianas): modelo {s['model']['median']}  mean-shift {s['mean_shift']['median']}"

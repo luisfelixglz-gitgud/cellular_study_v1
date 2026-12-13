@@ -685,3 +685,29 @@ en vez de inventar una conversión.
    `spearman_top100_magnitud`, con `TOP_K_MAGNITUD = 100` tomado del mayor K que publica el informe
    para las métricas restringidas a DEG [paper M.3.3.1]. Es otra métrica y no se compara con la
    publicada.
+
+### 4s. R19 — el Go/No-Go se leía con la diferencia de las medianas, que invierte el signo (2026-12-12)
+
+**Medido**, primer NR contra la verdad genome-wide (20 de 20 dianas, 7.389 genes compartidos,
+control = media de 585 filas non-targeting):
+
+- Mediana de Pearson Δ: modelo 0.0007, mean-shift 0.0045. Leído así, el modelo **pierde**.
+- Margen pareado, diana por diana: mediana **+0.0145** (IQR 0.0475, de −0.052 a +0.070), gana en 12,
+  pierde en 7, empata en 1, prueba de signos exacta **p = 0.359**. Leído así, el modelo gana, sin
+  significación.
+
+La diferencia de las medianas no es la mediana de las diferencias, y con 20 dianas de dificultad muy
+distinta la discrepancia cambia el signo de la conclusión. El Go/No-Go compara el mismo par de
+predicciones sobre la misma verdad, así que la cantidad con sentido es la pareada:
+`recovery.paired_margin` y `recovery.sign_test_p` (exacta, sin scipy, y alineada con la tasa de
+victorias que el propio informe usa para resumir sus comparaciones).
+
+**Lo que este resultado dice y lo que no.** PGAM1 da mean-shift 0.303 y modelo 0.341, contra 0.337 y
+0.453 publicados: en una diana con efecto transcripcional real, el arnés reproduce el orden de magnitud
+del informe. Las otras 19 dan |Pearson Δ| por debajo de 0.18 para los dos competidores, lo que es
+coherente con que el delta verdadero sea casi ruido. El benchmark filtra las perturbaciones por
+Score ≥ 3.7 de Wilcoxon [paper Tabla A.3]; nosotros no filtramos. Por eso el informe de salida reporta
+también el subconjunto `con_efecto_detectado`, con el p del test de energía de **la verdad**
+(`truth_bulk.EFFECT_P_COL`, umbral `--effect-p`, por defecto 0.05) y nunca con nada derivado del
+modelo, que sería seleccionar para ganar. Es un proxy del Score del informe, no la misma cantidad, y se
+declara como tal.
