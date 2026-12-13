@@ -18,8 +18,11 @@ sin GPU. Lo que necesita torch lo importa dentro de la funcion.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -90,11 +93,59 @@ def build_prompt(perturbation_text: str, control: ControlCell) -> str:
     )
 
 
-def knockdown_text(target_gene: str, kg_sentences: Mapping[str, str]) -> str:
+#: Mapa auditado de simbolo antiguo a simbolo aprobado por HGNC, con el que
+#: `kg_sentences.json` nombra al mismo gen. Lo produjo `agy/deg-r2-and-kg-audit`
+#: comparando las 838 dianas del split oficial de K562 contra el fichero del
+#: modelo: 817 coinciden exacto, 21 faltan y las 21 son alias antiguos cuyo
+#: simbolo actual SI esta (cero ausencias reales).
+ALIAS_AUDIT_PATH = (
+    Path(__file__).resolve().parents[1] / "shared_data" / "gene_sets" / "kg_sentences_k562_alias_audit.json"
+)
+
+
+@lru_cache(maxsize=1)
+def load_alias_map(path: str | None = None) -> dict[str, str]:
+    """El mapa de alias auditado, o vacio si el fichero no esta.
+
+    Se lee de un fichero versionado y no se escribe a mano en el codigo: un
+    diccionario de alias improvisado no se puede defender despues, y este viene
+    de la API de HGNC con la auditoria completa al lado.
+    """
+    p = Path(path) if path else ALIAS_AUDIT_PATH
+    if not p.exists():
+        return {}
+    data = json.loads(p.read_text(encoding="utf-8"))
+    return {str(k).upper(): str(v).upper() for k, v in (data.get("alias_map") or {}).items()}
+
+
+def resolve_symbol(
+    target_gene: str, kg_sentences: Mapping[str, str], alias_map: Mapping[str, str] | None = None
+) -> tuple[str, str | None]:
+    """Simbolo con el que buscar la frase, y el alias aplicado si hubo que aplicarlo.
+
+    La verdad de Replogle 2022 usa nomenclatura antigua (VARS, FGFR1OP) y
+    `kg_sentences.json` la aprobada (VARS1, CEP43). Sin esto se caen 21 de las
+    838 dianas del split oficial, y no al azar: 11 son tRNA sintetasas y 2 son
+    subunidades de Pol I, o sea de lo mas esencial, que es justo donde el modelo
+    va peor (RISK 4y, Spearman -0,484). Perderlas le pone las cosas faciles.
+    """
+    if target_gene in kg_sentences:
+        return target_gene, None
+    mapa = load_alias_map() if alias_map is None else alias_map
+    alias = mapa.get(target_gene.upper())
+    if alias and alias in kg_sentences:
+        return alias, alias
+    return target_gene, None
+
+
+def knockdown_text(
+    target_gene: str, kg_sentences: Mapping[str, str], alias_map: Mapping[str, str] | None = None
+) -> str:
     """Un knockdown se describe con la frase del grafo de conocimiento, NO con el
     simbolo del gen: asi se entreno el modelo."""
+    simbolo, _ = resolve_symbol(target_gene, kg_sentences, alias_map)
     try:
-        sentence = kg_sentences[target_gene]
+        sentence = kg_sentences[simbolo]
     except KeyError as exc:
         raise ContractUnsupported(
             f"{target_gene} no esta en kg_sentences.json: el contrato oficial no admite el simbolo a secas"
