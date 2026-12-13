@@ -336,3 +336,65 @@ def test_contract_mismatch_solo_mira_los_dos_campos_comprobables(tmp_path):
 
 def test_stage_reusable_sin_lote_anterior_no_hace_nada(tmp_path):
     assert sel.stage_reusable([{"target": "X", "ya_generada": True}], None, tmp_path) == ([], [])
+
+
+# -- muestreo al azar (RISK seccion 8): elegir por magnitud cuando casi todas
+# pasan el umbral selecciona genes esenciales, no efecto.
+
+
+def _filas(n: int) -> list[dict]:
+    return [{"target": f"G{i:03d}", "delta_l2": float(n - i), "pasa": True} for i in range(n)]
+
+
+def test_sin_semilla_se_cogen_las_de_mayor_delta():
+    assert [f["target"] for f in sel.elegir(_filas(10), 3, seed=None)] == ["G000", "G001", "G002"]
+
+
+def test_la_misma_semilla_da_el_mismo_conjunto():
+    a = sel.elegir(_filas(50), 10, seed=7)
+    b = sel.elegir(_filas(50), 10, seed=7)
+    assert [f["target"] for f in a] == [f["target"] for f in b]
+
+
+def test_semillas_distintas_dan_conjuntos_distintos():
+    a = {f["target"] for f in sel.elegir(_filas(50), 10, seed=7)}
+    b = {f["target"] for f in sel.elegir(_filas(50), 10, seed=8)}
+    assert a != b
+
+
+def test_el_sorteo_no_depende_del_orden_de_llegada():
+    """La misma semilla tiene que dar lo mismo venga la lista como venga.
+
+    Si el sorteo dependiera del orden, dos maquinas que leen la verdad en
+    distinto orden elegirian dianas distintas con la misma semilla, y la
+    seleccion dejaria de ser reproducible, que es lo unico que la justifica.
+    """
+    base = _filas(40)
+    revuelto = list(reversed(base))
+    assert [f["target"] for f in sel.elegir(base, 12, seed=3)] == [
+        f["target"] for f in sel.elegir(revuelto, 12, seed=3)
+    ]
+
+
+def test_la_muestra_no_esta_sesgada_a_los_mayores():
+    """Con 60 de 200 al azar, la mediana de la muestra se parece a la del total.
+
+    Es la comprobacion de que el muestreo arregla justo lo que rompia el orden
+    por magnitud. Con `seed=None` la mediana de la muestra se dispara.
+    """
+    import statistics as st
+
+    todas = _filas(200)
+    med_total = st.median([f["delta_l2"] for f in todas])
+    # Una sola semilla se desvia hasta un 20 % por azar de muestreo, que es
+    # real y no un fallo: lo que tiene que estar centrado es el promedio.
+    medianas = [st.median([f["delta_l2"] for f in sel.elegir(todas, 60, seed=s)]) for s in range(20)]
+    med_top = st.median([f["delta_l2"] for f in sel.elegir(todas, 60, seed=None)])
+    assert abs(st.mean(medianas) - med_total) < 0.1 * med_total
+    assert max(medianas) < med_top
+    assert med_top > 1.5 * med_total
+
+
+def test_pedir_mas_de_las_que_hay_las_devuelve_todas():
+    elegidas = sel.elegir(_filas(5), 9, seed=1)
+    assert sorted(f["target"] for f in elegidas) == ["G000", "G001", "G002", "G003", "G004"]

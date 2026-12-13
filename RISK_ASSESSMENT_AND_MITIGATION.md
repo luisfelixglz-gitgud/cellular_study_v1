@@ -1256,3 +1256,61 @@ Juntar las 36 con las 25 para una sola prueba, porque las 25 ya eligieron la hip
 por nada derivado del modelo. Regenerar con otra semilla si el resultado no gusta. Y si la prueba sale
 negativa, no se buscará un sexto tope: la magnitud se declara no utilizable con fundamento y el trabajo
 sigue sobre los genes nombrados, que es donde el §4z sí encontró señal.
+
+## 8. Enmienda del 2026-12-13: el lote pasa al conjunto retenido OFICIAL
+
+Escrita **antes de generar nada**, después de medir la cobertura del split oficial y antes de gastar GPU.
+Sustituye al conjunto de la sección 7, no a su hipótesis ni a su prueba.
+
+### 8.1. Por qué se cambia el conjunto
+
+Antigravity bajó las listas oficiales de `replogle.k562` de `arcinstitute/PIE_splits`
+(`replogle_wdataset/unseen_pert/{hepg2,jurkat,rpe1}/test.json`, que es la casilla "gen no visto en línea
+vista" `[paper Tabla M.2, casilla 3]`): 838 genes en la unión, 387/393/377 por fold, 33 en la
+intersección. Están en `shared_data/gene_sets/`.
+
+Medido: **solo 7 de nuestras 25 dianas están en esas 838**, y ninguna en la intersección de los tres
+folds. Nuestras 96 retenidas salen del test de VCC 2025 y Arc muestrea otras perturbaciones, así que el
+`.453` publicado se promedia sobre un conjunto que casi no solapa con el nuestro. Eso es exactamente la
+limitación 5 de la sección 5, y con las 838 en la mano se puede cerrar sin inventar nada.
+
+### 8.2. Por qué se muestrea al azar y no se cogen las de mayor efecto
+
+Medido el 2026-12-13: de las 838, **837 están en la verdad y 768 pasan `energy_test_p < 0,05`**. Con una
+tasa del 92 % el filtro de efecto ya no selecciona efecto, y quien selecciona de verdad es el orden por
+magnitud. Las 61 primeras por ese orden son RPS6, RPS27A, RPL17, RPL36, RPS4X, cinco EXOSC, cuatro MED,
+dos POLR, FBL, NOP2, PES1, RRS1: ribosoma, exosoma y maquinaria basal de transcripción. En un
+knockdown de un gen esencial, buena parte del delta verdadero es muerte celular y parada de
+crecimiento, no el programa transcripcional que el modelo predice.
+
+Dos razones para no hacerlo, ambas con respaldo. El margen del modelo **cae** con la fuerza del efecto
+(Spearman −0,484, p = 0,014, §4y), así que un lote de efecto máximo es el peor terreno posible. Y el
+informe excluye dianas esenciales en su propio cribado `[paper M.4.1]`, de modo que su denominador no es
+un conjunto así.
+
+Decisión del propietario (2026-12-13, en tarjeta): **muestreo al azar con semilla fija** entre las 768.
+Implementado en `select_effect_targets.elegir(..., seed=...)`, que ordena por nombre antes de sortear
+para que la misma semilla dé el mismo conjunto en cualquier máquina, e imprime la mediana de `delta_l2`
+de la muestra junto a la de las 768 para que se vea si salió representativa. La semilla se fija **antes**
+de generar y se escribe aquí: **`--sample-seed 20261213`**. No se vuelve a sortear. Si el resultado no
+gusta, no se cambia la semilla: eso sería elegir el conjunto por su resultado.
+
+### 8.3. Qué se conserva de la sección 7 y qué cambia
+
+Se conserva la hipótesis (el tope 400 mejora el margen), la prueba (signos bilateral α = 0,05), el
+contrato campo por campo y la comprobación por programa con `scripts/contract_diff.py`. Cambia el
+conjunto (61 dianas sorteadas de las 768 oficiales, no 36 de las nuestras), el directorio
+(`holdout_k562_oficial`) y el umbral de la prueba: con n = 61 hacen falta **39 aciertos**, y el poder es
+88 % si la tasa real es el 70 %, 63 % al 65 % y 31 % al 60 %.
+
+Lo que se gana: el conjunto deja de estar elegido por nosotros, se alinea con el denominador del informe
+y cierra las limitaciones 4 y 5. Lo que se pierde, y se declara: la confirmación ya no es sobre la misma
+población que la exploración, así que **un resultado negativo no distinguirá** entre "el tope 400 no
+sirve" y "estas dianas son otras". Un resultado positivo, en cambio, es más fuerte que el que buscaba la
+sección 7, porque generaliza a otro conjunto.
+
+### 8.4. Lo que NO se hará
+
+Cambiar la semilla. Volver a sortear. Mezclar este lote con el de 25 en una sola prueba. Filtrar las 61
+por nada derivado del modelo. Sustituir una diana que falle por otra del sorteo: si una no se genera, se
+reporta como ausente y n baja, porque reemplazarla rompería el muestreo.

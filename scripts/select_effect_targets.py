@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 from pathlib import Path
 
@@ -111,6 +112,32 @@ def rank_targets(truth, candidatos: list[str], *, effect_p_max: float, ya: set[s
     # delante en caso de empate, que no cuestan GPU.
     filas.sort(key=lambda f: (not f["pasa"], -f["delta_l2"], not f["ya_generada"], f["target"]))
     return filas
+
+
+def elegir(pasan: list[dict], n: int, *, seed: int | None) -> list[dict]:
+    """Las `n` dianas que se generan, por magnitud o al azar.
+
+    Sin `seed` se cogen las `n` de mayor delta. Eso vale cuando el filtro de
+    efecto deja pocas candidatas, pero NO cuando deja casi todas: con 768 de
+    837 pasando el umbral, ordenar por magnitud ya no selecciona efecto, sino
+    genes esenciales (ribosoma, exosoma, Mediator), donde el delta verdadero
+    mide en parte muerte celular y donde ya medimos que el modelo va peor
+    (Spearman margen contra fuerza = -0,484, p = 0,014; RISK 4y). Ademas el
+    informe excluye esenciales en su propio cribado `[paper M.4.1]`, asi que un
+    lote de efecto maximo no reproduce su denominador.
+
+    Con `seed` se muestrea al azar de forma reproducible: ese es el conjunto
+    comparable con el pool retenido del informe. El orden del sorteo no depende
+    del orden de llegada, solo del nombre, para que la misma semilla de el mismo
+    conjunto en cualquier maquina.
+    """
+    if seed is None:
+        return pasan[:n]
+    por_nombre = sorted(pasan, key=lambda f: f["target"])
+    if n >= len(por_nombre):
+        return por_nombre
+    elegidas = random.Random(seed).sample(por_nombre, n)
+    return sorted(elegidas, key=lambda f: (-f["delta_l2"], f["target"]))
 
 
 def contract_mismatch(existente: dict) -> list[str]:
@@ -177,6 +204,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--truth-bulk", type=Path, required=True, help="K562_gwps_raw_bulk_01.h5ad (figshare 20029387)")
     ap.add_argument("--n", type=int, required=True, help="cuantas dianas generar (presupuesto de GPU)")
     ap.add_argument("--effect-p", type=float, default=EFFECT_P_MAX, help="umbral de energy_test_p_value")
+    ap.add_argument(
+        "--sample-seed",
+        type=int,
+        default=None,
+        help="muestrea las --n al azar entre las que pasan, con esta semilla, en vez de coger las de "
+        "mayor delta. Es lo correcto cuando casi todas pasan el umbral: ordenar por magnitud "
+        "selecciona genes esenciales y no reproduce el denominador del informe",
+    )
     ap.add_argument("--already-dir", type=Path, default=None, help="lote anterior, para reutilizar sus dianas")
     ap.add_argument("--core-control", action="store_true", help="control solo con las filas core_control")
     ap.add_argument(
@@ -206,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
 
     filas = rank_targets(truth, candidatos, effect_p_max=a.effect_p, ya=ya)
     pasan = [f for f in filas if f["pasa"]]
-    elegidas = pasan[: a.n]
+    elegidas = elegir(pasan, a.n, seed=a.sample_seed)
 
     print(f"retenidas en el fichero       {len(candidatos)}")
     print(f"presentes en la verdad        {len(filas)}")
@@ -215,6 +250,15 @@ def main(argv: list[str] | None = None) -> int:
         f"elegidas                      {len(elegidas)}  (de ellas ya generadas: "
         f"{sum(1 for f in elegidas if f['ya_generada'])})"
     )
+    if a.sample_seed is not None and pasan:
+        import statistics as st
+
+        todas = [f["delta_l2"] for f in pasan]
+        muestra = [f["delta_l2"] for f in elegidas]
+        print(
+            f"muestreo al azar semilla {a.sample_seed}: mediana de delta_l2 {st.median(muestra):.3f} "
+            f"en la muestra contra {st.median(todas):.3f} en las {len(pasan)} que pasan"
+        )
     print(f"\n{'diana':<12}{'effect_p':>12}{'delta_l2':>10}{'filas':>7}  ya")
     for f in elegidas:
         p = "None" if f["effect_p"] is None else f"{f['effect_p']:.3g}"
