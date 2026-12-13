@@ -457,3 +457,15 @@ normalización del informe (12.142 + log1p), que la tabla de DE no trae.
    modelo (25 de 29 nunca se nombran) y el SNR sobre el residual es idénticamente cero en perturbación
    simple. La lectura por módulos sobre el vector completo de 18.238 genes es lo que convierte el delta
    en variables observables.
+
+## Lote de 25 dianas con efecto (en curso)
+
+- Criterio y selección: `scripts/select_effect_targets.py` (RISK §4v). Poder: RISK §4u.
+- Pendiente de decidir ANTES de ver el lote: si el criterio primario es la prueba de signos exacta o
+  el Wilcoxon de rangos con signo. Elegirlo después de ver los números es elegir el que gana.
+- `energy_test_p_value` es proxy del Score ≥ 3.7 del benchmark, no la misma cantidad. Si el lote sale
+  con pocas dianas, la alternativa es el split oficial `arcinstitute/PIE_splits`
+  (`replogle_wdataset/unseen_pert/k562/test.json`), que hay que bajar a mano: huggingface.co está
+  bloqueado en el contenedor.
+- El lote nuevo usa su propio `--out-dir`. No apuntar `normalized_recovery.py` al directorio del
+  piloto cuando esto termine.
