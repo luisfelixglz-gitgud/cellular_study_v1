@@ -847,10 +847,19 @@ semilla y quedarse con el mejor. Si el margen sale a favor del mean-shift, eso e
 (RISK §4w y TODO), techo y suelo del Normalized Recovery prestados de las tablas publicadas, y
 `energy_test_p_value` como proxy del filtro Score ≥ 3.7 del benchmark.
 
-### §4y — RESULTADO del lote de 25: reproducibilidad sí, acierto No-Go
+### §4y — RESULTADO del lote de 25: reproducibilidad sí, acierto No-Go en NUESTRA configuración
 
 Medido el 2026-12-13 sobre `holdout_k562_efecto25` (25 dianas, 150 réplicas, L4 bf16, `--batch 2`,
 `--offload ""`), con el criterio prerregistrado en §4x y sin desviarse de él.
+
+**Alcance del titular, y es importante que esté en la primera línea.** Lo que se mide aquí es *nuestra
+configuración* de CellGemma, no CellGemma. Son los mismos pesos que el informe, pero el prompt que les
+mandamos difiere de forma documentada (ver el apartado de diferencias al final de esta sección), y de
+los números publicados sólo hemos reproducido el del **mean-shift** (0,337 publicado, 0,30-0,35
+medido), que es un vector constante y no requiere generar un solo token. El 0,453 del modelo no lo
+hemos visto: nuestra mejor diana da 0,341. Así que esta sección sostiene "nuestra configuración no bate
+al prior", y NO sostiene "el modelo no bate al prior". Escribir la segunda frase sería un error
+atribuible, no una simplificación.
 
 **Generación.** 25 de 25 dianas completas, **150 de 150 réplicas aprovechables**. Paradas: 42 EOS,
 53 por el tope de 1.000 genes, 55 por densidad. Prefijo mediano 750 genes (425-1000).
@@ -895,6 +904,12 @@ medida todavía**: (1) nuestro prompt no incluye las descripciones funcionales d
 celular [paper M.1.1, Tabla M.3]; (2) la etiqueta del prior sigue siendo `Mean Global prediction:` en
 vez de `Mean Cell Line prediction:`, y el one-hot de tarea va con ella; (3) `cell_idx` fijo entre
 réplicas; (4) el tope de 1.000 genes mordió en 53 de 150 réplicas.
+
+Sobre ese cuarto punto, una precisión que corrige una lectura anterior: el tope **no es una constante
+nuestra**. El informe evalúa a 1.000 ranuras de gen, literal en Tabla A.3 ("Both autoregressive models
+are evaluated at 1,000 generated gene slots") [paper Tabla A.3], y `cg.OFFICIAL_GENE_SLOTS` lo cita. Lo
+que queda abierto no es el valor del tope sino si las 53 réplicas que lo tocaron tenían lista pendiente;
+el ratio densidad/eos de 1,20 medido arriba dice que en general no.
 
 ### §4z — Prerregistro de la SEGUNDA pregunta: ¿acierta el modelo en los genes que nombra?
 
@@ -974,3 +989,80 @@ porque allí el hipergeométrico ya corrige el tamaño del conjunto (el esperado
 la pregunta es si el modelo mira donde hay que mirar, sin obligarle a un presupuesto de 200 genes.
 
 Nada más de §4z se toca. Lo implementan `biolab/named_genes.py` y `scripts/named_gene_enrichment.py`.
+
+#### §4z.2 — Robustez del resultado de §4z, medida el 2026-12-13 después de tenerlo
+
+Esto se mide y se escribe **después** de los números, y por eso no cambia nada del prerregistro: no
+toca la prueba, el umbral ni el conjunto. Es lo que un revisor preguntaría primero, así que va escrito
+antes de que lo pregunte.
+
+**La condición 2 se sostiene sobre un puñado de dianas.** Con las 25, Wilcoxon bilateral p = 0,0199.
+Quitando una sola diana de entre {TAF11, MED19, INO80B, PGAM1, ZBTB39}, p = 0,0345. Quitando **dos** de
+ellas (TAF11 y MED19), **p = 0,0593: deja de ser significativa**.
+
+Las cinco dan exactamente el mismo p al quitarlas, y el mecanismo es explicable, no una casualidad: sus
+márgenes positivos son todos mayores que el mayor margen negativo (−0,0176), así que al retirar
+cualquiera de ellas los ocho márgenes negativos bajan un puesto de rango cada uno y la suma de rangos
+negativos cae en exactamente 8. El estadístico depende de pocas posiciones de rango, que es otra forma
+de decir que la condición 2 no está sobredeterminada por los datos.
+
+**La condición 1, en cambio, es insensible a esto**: las 25 dianas tienen enriquecimiento positivo con
+p hipergeométrico individual por debajo de 2e-3, así que ninguna exclusión razonable la mueve.
+
+**Multiplicidad.** La familia real de pruebas del 2026-12-13 son cinco: margen de Pearson Δ (§4y,
+p = 0,578), enriquecimiento de los nombrados (§4z C1, p = 6e-8), Overlap@200 contra el prior (§4z C2,
+p = 0,0199), `spearman_top100_magnitud` (§4y, p = 0,0115) y la correlación margen contra fuerza del
+efecto (§4y, p = 0,0143). Con Benjamini-Hochberg sobre esas cinco sobreviven cuatro, incluida la
+condición 2 con q = 0,025. La multiplicidad **no** tumba el resultado, y conviene decirlo con los q
+delante en vez de dejar la duda abierta.
+
+## 5. Limitaciones declaradas de todo lo medido hasta el 2026-12-13
+
+Enumeradas para que ninguna sea un hallazgo de un revisor. Cada una dice qué invalidaría y qué haría
+falta para cerrarla. Lo que no se puede cerrar con los datos disponibles se dice, no se maquilla.
+
+1. **Sólo se ha reproducido la línea base publicada, no el modelo.** Medido: mean-shift 0,30-0,35
+   frente al 0,337 publicado; modelo 0,341 como máximo frente al 0,453 publicado. Eso valida la escala,
+   el control y la alineación de genes, es decir el arnés, y no valida el régimen del modelo.
+   Cierra con: el prompt completo (punto 2) y, si entonces el margen sube hacia el 0,116 publicado, el
+   arnés queda validado de punta a punta.
+2. **El prompt difiere del de entrenamiento.** Faltan las descripciones funcionales de gen y de línea
+   celular [paper M.1.1, Tabla M.3]. Cierra con: añadirlas, declarando la fuente de cada texto, y
+   regenerar (~6 h de L4 para 25 dianas, medido).
+3. **El régimen del prior está mal etiquetado y no se puede arreglar honestamente hoy.** Mandamos
+   `Mean Global prediction:` donde la Tabla M.3 pone `Mean Cell Line prediction:`, y el one-hot de tarea
+   va con la etiqueta. El informe describe las 8 dimensiones pero **no publica el orden de las
+   posiciones** (M.1.3: "an 8-dimensional one-hot encoding of the conditioning task type ... such as
+   perturbation mean, cell-line mean, or global mean"), así que el índice de Mean Cell Line no se
+   deduce. Cierra con: el orden documentado en la guía oficial. **Prohibido** probar las 8 posiciones y
+   quedarse con la que mejor salga: eso es elegir el resultado.
+4. **La verdad es una sola fila por diana, sin p ajustado.** El conjunto verdadero de respuesta son los
+   top-N por magnitud y no los DEG significativos a FDR < 0,05 del informe [paper M.3.3.1]; la
+   sustitución está declarada en §4z. Riesgo concreto: en un pseudobulk de una sola observación los
+   genes de mayor |δ| tienden a ser los de baja expresión y alta varianza, así que parte del conjunto
+   verdadero puede ser cola de ruido. Cierra con: `de/K562.parquet` de la librería esencial de Arc, que
+   **sí** trae `p_adj`, `target_ncells` y `ref_ncells`, para las dianas que cubra.
+5. **Las dianas se eligieron con la misma verdad que las juzga.** `select_effect_targets.py` toma las
+   que pasan `energy_test_p < 0,05` y de ésas las de mayor norma: son las 25 más favorables de 93
+   (§4v). El resultado no se generaliza a las 93 ni al conjunto retenido completo. Cierra con: el split
+   oficial `replogle_wdataset/unseen_pert/k562/test.json` de `arcinstitute/PIE_splits`, que es el
+   conjunto retenido que el informe usa en la casilla "Unseen Gene: K562", en vez de las dianas del test
+   de VCC 2025 (que el informe evalúa en hESC [paper M.2.1]).
+6. **La reproducibilidad medida es ruido de muestreo, no variación de estado celular.** Las 6 réplicas
+   comparten `cell_idx`, así que la separación intra − inter de §4y está medida con la célula control
+   congelada. Cierra con: variar `cell_idx` entre réplicas en el lote siguiente, lo que cambia el
+   contrato del fichero y por tanto obliga a regenerar.
+7. **El techo del Normalized Recovery es prestado.** Se usa el 0,902 split-half publicado porque el
+   nuestro exige las células individuales, en un bucket de pago por petición. Declarado como prestado en
+   todos los informes. No cierra sin ese acceso.
+8. **La ventaja del modelo no está en la punta del ranking.** Overlap@50 margen mediana 0,0000, 10
+   victorias de 25; aparece a N = 200 y N = 500. Esto no es una limitación del método sino un hallazgo,
+   y condiciona dónde se pueden leer variables propias: sobre el conjunto amplio de nombrados, no sobre
+   un top-50.
+9. **Paneles del motor sin lectura posible en K562.** Medido sobre los 25 ficheros del lote: de los
+   genes nombrados (mediana 1.913 por diana), `ANTIOX_GENES` aparece en 5 de 25 dianas con mediana 0
+   (GSTM1 0/25, SOD2 0/25) y `CYTOKINE_GENES` en 7 de 25 con mediana 0 (TNF 0/25, NFKB1 1/25), mientras
+   los tres mitocondriales salen en 22 de 25 cada uno y HALLMARK ROS resuelve 11 genes de mediana.
+   Cualquier variable leída sobre los dos primeros paneles es ruido por construcción, porque a los genes
+   no nombrados se les asigna el prior y el prior es idéntico entre dianas. Confirma R11 con el lote
+   bueno. `NR3C1` sale en 1 de 25: el eje de cortisol no tiene lectura transcripcional aquí.

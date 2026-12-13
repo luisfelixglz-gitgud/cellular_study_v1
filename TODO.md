@@ -489,3 +489,31 @@ Por orden de coste y de lo que descartan:
 3. **Variar `cell_idx` entre réplicas**: también cambia el contrato, así que va con lo anterior.
 4. Nada de esto se toca de uno en uno sin decidir antes si el objetivo sigue siendo igualar el
    benchmark o pasar a leer variables sobre los genes nombrados, que es lo que el propietario quiere.
+
+## Blindaje de los resultados del lote de 25 (2026-12-13)
+
+Las limitaciones estan enumeradas en `RISK_ASSESSMENT_AND_MITIGATION.md` seccion 5. Lo que falta por
+hacer, por coste:
+
+- [ ] **Bloque B, sin GPU**: correr `scripts/official_split_coverage.py` para medir la interseccion
+      entre el split oficial de k562 (`arcinstitute/PIE_splits`,
+      `replogle_wdataset/unseen_pert/k562/test.json`) y `de/K562.parquet` de
+      `PIE_replogle_nadig_essential`, que trae `p_adj`. Cierra a la vez los puntos 4 y 5 de la seccion
+      5: conjunto retenido del propio informe y significacion real en vez de nuestro sustituto por
+      magnitud. Si la interseccion es suficiente, el lote siguiente va sobre ella.
+- [ ] **Prompt completo** [paper M.1.1, Tabla M.3]: descripciones funcionales de gen y de linea
+      celular. DECISION DEL PROPIETARIO pendiente: de donde salen esos textos (resumenes de NCBI Gene y
+      tripletes de STRING es lo que describe el informe) y con que cita. ~6 h de L4 para regenerar 25.
+      Es el punto 2 de la seccion 5 y el que mas credibilidad recupera.
+- [ ] **Variar `cell_idx` entre replicas** (punto 6 de la seccion 5): cambia el contrato del fichero,
+      asi que obliga a regenerar el lote entero. Va junto con el prompt completo, no por separado.
+- [ ] **One-hot del prior** (punto 3 de la seccion 5): bloqueado, el informe no publica el orden de las
+      8 posiciones. Queda declarado. NO se prueban las 8 para quedarse con la mejor.
+- [ ] **Techo split-half propio** (punto 7): necesita las celulas individuales, bucket de pago por
+      peticion. Sigue prestado el 0,902 publicado.
+- [ ] **Paneles muertos** (punto 9): `ANTIOX_GENES` y `CYTOKINE_GENES` no tienen lectura en K562 (medido:
+      GSTM1 0/25, SOD2 0/25, TNF 0/25 dianas). Sustituir el antioxidante por
+      `HALLMARK_REACTIVE_OXYGEN_SPECIES_PATHWAY`, que ya esta en `shared_data/gene_sets/` con su cita.
+      El de citocinas necesita un conjunto con procedencia, no tres genes de libro.
+- [ ] **`_panel_capacity`**: media de absolutos -> mediana de cocientes gen a gen (ya anotado arriba).
+      Sin esto `mito_capacity` la fija MT-CO1 en solitario. Sube `DATASET_VERSION`.
