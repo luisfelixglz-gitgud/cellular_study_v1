@@ -953,3 +953,24 @@ como resultado si la primaria no pasa.
 **Límites que ya se conocen y se declaran**: la verdad tiene una sola fila por diana, así que su
 top-200 lleva ruido de muestreo; las 6 réplicas comparten célula control; y las dianas vienen filtradas
 por efecto (§4v), lo que sube el enriquecimiento de los dos competidores por igual.
+
+#### §4z.1 — Enmienda del 2026-12-13, antes de calcular nada
+
+Al implementar §4z salió una ambigüedad en la condición 2: fija el competidor (los 200 genes de mayor
+|δ| del prior) pero no dice con qué conjunto del modelo se compara. Leída al pie de la letra, podía
+enfrentar la **unión de los nombrados** (del orden de 2.000 genes en 6 réplicas) contra **200 del
+prior**, y un conjunto diez veces más grande solapa más por tamaño, no por acierto: el Jaccard
+castigaría al modelo y la razón de enriquecimiento lo premiaría, y la condición no mediría nada.
+
+Se fija, con la misma autoridad que §4z y antes de tener cualquier número: **la condición 2 es
+equiparada en tamaño**. El lado del modelo son sus **top-200 por |δ| *predicho*** (tras el decoder),
+frente a los **top-200 del prior**, los dos contra los top-200 verdaderos, y el estadístico pareado es
+la **diferencia de Jaccard**. Eso es literalmente Overlap@𝑁 del informe [paper M.3.3.1], que es una
+comparación entre conjuntos del mismo tamaño 𝑁, así que la enmienda acerca la condición al informe en
+vez de alejarla.
+
+La condición 1 **no cambia**: sigue siendo la razón de enriquecimiento del conjunto nombrado completo,
+porque allí el hipergeométrico ya corrige el tamaño del conjunto (el esperado es proporcional a él) y
+la pregunta es si el modelo mira donde hay que mirar, sin obligarle a un presupuesto de 200 genes.
+
+Nada más de §4z se toca. Lo implementan `biolab/named_genes.py` y `scripts/named_gene_enrichment.py`.
