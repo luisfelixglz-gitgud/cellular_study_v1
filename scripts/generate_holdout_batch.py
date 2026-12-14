@@ -56,7 +56,9 @@ def read_targets(path: Path) -> list[str]:
     """Dianas del fichero de `scripts/build_holdout_set.py` (campo `usable`) o de
     un .txt con un simbolo por linea. Se respeta el ORDEN del fichero: es el que
     fija el criterio de seleccion declarado antes de mirar resultados."""
-    text = path.read_text(encoding="utf-8")
+    # utf-8-sig: `Out-File -Encoding utf8` de PowerShell 5.1 escribe BOM y
+    # `json.loads` lo rechaza con "Unexpected UTF-8 BOM".
+    text = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() == ".json":
         data = json.loads(text)
         if isinstance(data, dict):
@@ -137,6 +139,43 @@ def parse_cell_idx(texto: str) -> tuple[int, ...]:
     return celdas
 
 
+def replicas_minimas(pedidas: int | None, n_celdas: int, minimo: int) -> int:
+    """Replicas aprovechables exigidas por diana.
+
+    Si el usuario no pide un numero, el defecto `MIN_SAMPLES_CLEAN` se SUBE al
+    siguiente multiplo del numero de celulas, para que cada una reciba las mismas.
+    Si lo pide explicitamente y no es multiplo, no se toca: cambiarlo en silencio
+    seria generar un contrato distinto del que escribio."""
+    if pedidas is not None:
+        return int(pedidas)
+    return -(-minimo // n_celdas) * n_celdas
+
+
+def cuota_por_celula(min_usable: int, n_celdas: int) -> int:
+    """Replicas aprovechables que necesita CADA celula.
+
+    Sin esto, una cuenta global de replicas se llena con las celulas que van
+    primero y las ultimas se quedan a cero: con 6 replicas y 3 celulas, el lote
+    del 2026-12-14 salio 4 + 2 + 0 (RISK 11.4)."""
+    return -(-int(min_usable) // int(n_celdas))
+
+
+def usables_por_celula(rows: Sequence[dict], celdas: Sequence[int]) -> dict[int, int]:
+    """Replicas aprovechables que ya tiene cada celula.
+
+    Una fila sin `cell_idx` es de un lote anterior al PR 80, donde habia una sola
+    celula: cuenta para la primera de `celdas`."""
+    cuenta = {int(c): 0 for c in celdas}
+    for r in rows:
+        if not (r.get("stats") or {}).get("usable"):
+            continue
+        c = r.get("cell_idx")
+        c = int(celdas[0]) if c is None else int(c)
+        if c in cuenta:
+            cuenta[c] += 1
+    return cuenta
+
+
 def celula_de(seed: int, celdas: Sequence[int]) -> int:
     """Celula que le toca a una semilla. Determinista y sin estado: una semilla
     reanudada cae siempre en la misma celula que si se hubiera generado del
@@ -166,6 +205,7 @@ def plan_target(
     min_usable: int,
     max_attempts: int,
     contract: dict,
+    celdas: Sequence[int] = (0,),
 ) -> Resume:
     """Semillas que quedan por generar para una diana, a partir de lo que hay.
 
@@ -196,7 +236,8 @@ def plan_target(
         )
     rows = list(existing.get("replicates") or [])
     n_ok = n_usable_rows(rows)
-    if n_ok >= min_usable:
+    cuota = cuota_por_celula(min_usable, len(celdas))
+    if all(v >= cuota for v in usables_por_celula(rows, celdas).values()):
         return Resume(done=True, n_usable=n_ok, kept_rows=tuple(rows))
     used = {int(r["seed"]) for r in rows if r.get("seed") is not None}
     start = max(used) + 1 if used else 0
@@ -329,22 +370,24 @@ def main(argv: list[str] | None = None) -> int:
     from biolab.config import load_settings
     from biolab.dataset import MIN_SAMPLES_CLEAN
 
-    min_usable = args.replicates or MIN_SAMPLES_CLEAN
-    if min_usable < MIN_SAMPLES_CLEAN:
-        ap.error(f"--replicates debe ser >= MIN_SAMPLES_CLEAN={MIN_SAMPLES_CLEAN}")
-    if args.max_attempts < min_usable:
-        ap.error("--max-attempts no puede ser menor que --replicates")
     if args.batch < 1:
         ap.error("--batch debe ser >= 1")
     try:
         celdas = parse_cell_idx(args.cell_idx)
     except ValueError as exc:
         ap.error(str(exc))
+    min_usable = replicas_minimas(args.replicates, len(celdas), MIN_SAMPLES_CLEAN)
+    if min_usable < MIN_SAMPLES_CLEAN:
+        ap.error(f"--replicates debe ser >= MIN_SAMPLES_CLEAN={MIN_SAMPLES_CLEAN}")
+    if args.max_attempts < min_usable:
+        ap.error("--max-attempts no puede ser menor que --replicates")
     if len(celdas) > 1 and min_usable % len(celdas):
         ap.error(
             f"--replicates ({min_usable}) no es multiplo de las {len(celdas)} celulas: "
             "el reparto quedaria desequilibrado y los dos terminos de varianza no se separan"
         )
+    if args.replicates is None and min_usable != MIN_SAMPLES_CLEAN:
+        print(f"replicas subidas de {MIN_SAMPLES_CLEAN} a {min_usable} para repartir entre {len(celdas)} celulas")
     try:
         idx, total = parse_shard(args.shard)
     except ValueError as exc:
@@ -385,6 +428,7 @@ def main(argv: list[str] | None = None) -> int:
         "replicates_usable": min_usable,
         "max_attempts": args.max_attempts,
         "batch": args.batch,
+        "cuota_por_celula": cuota_por_celula(min_usable, len(celdas)),
         "out_dir": str(args.out_dir),
         **contract,
     }
@@ -399,6 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             min_usable=min_usable,
             max_attempts=args.max_attempts,
             contract=contract,
+            celdas=celdas,
         )
         pending.append((target, res))
     done = [t for t, r in pending if r.done]
@@ -477,15 +522,21 @@ def main(argv: list[str] | None = None) -> int:
             raise AssertionError(f"la celula {c} trae otra lista de genes")
     gene_to_idx = {g: i for i, g in enumerate(genes)}
 
+    cuota = cuota_por_celula(min_usable, len(celdas))
     for target, res in todo:
         rows = [dict(r) for r in res.kept_rows]
         n_ok = res.n_usable
+        por_celda = usables_por_celula(rows, celdas)
         prompts = {c: cg.build_prompt(cg.knockdown_text(target, kg), ctl) for c, ctl in controles.items()}
         path = target_path(args.out_dir, target)
         for celda, group in grupos_por_celula(res.seeds, celdas, args.batch):
             prompt = prompts[celda]
-            if n_ok >= min_usable:
+            # La cuenta es POR CELULA: una global se llena con las primeras y
+            # deja las ultimas a cero (RISK 11.4).
+            if all(v >= cuota for v in por_celda.values()):
                 break
+            if por_celda[celda] >= cuota:
+                continue
             try:
                 # un grupo a la vez: cada grupo se persiste en cuanto existe, asi
                 # una desconexion de Colab no se lleva la diana entera
@@ -515,6 +566,7 @@ def main(argv: list[str] | None = None) -> int:
                 rows.append(row)
                 if row["stats"]["usable"]:
                     n_ok += 1
+                    por_celda[celda] += 1
                 s_ = row["stats"]
                 flag = "aprovechable" if s_["usable"] else "DESCARTADA"
                 flag += " " + {

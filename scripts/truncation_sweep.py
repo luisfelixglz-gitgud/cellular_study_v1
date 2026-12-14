@@ -39,6 +39,7 @@ import hashlib
 import json
 import statistics as st
 import sys
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import numpy as np
@@ -76,6 +77,75 @@ def truncar(up: list[str], down: list[str], tope: int | None) -> tuple[list[str]
     if tope is None:
         return list(up), list(down)
     return list(up[:tope]), list(down[: max(0, tope - len(up))])
+
+
+def celda_de(replica: Mapping[str, object], defecto: int = 0) -> int:
+    """Celula de control con la que se genero una replica.
+
+    Los lotes anteriores al PR 80 no escriben `cell_idx` por replica: ahi vale el
+    unico valor del contrato, que llega como `defecto`."""
+    v = replica.get("cell_idx")
+    return defecto if v is None else int(v)  # type: ignore[arg-type]
+
+
+def celdas_del_lote(datas: Iterable[Mapping[str, object]], defecto: int = 0) -> tuple[int, ...]:
+    """Celulas distintas que aparecen en las replicas APROVECHABLES del lote."""
+    vistas: set[int] = set()
+    for data in datas:
+        for r in data.get("replicates", []) or []:  # type: ignore[union-attr]
+            if (r.get("stats") or {}).get("usable"):
+                vistas.add(celda_de(r, defecto))
+    return tuple(sorted(vistas)) or (defecto,)
+
+
+def cargar_controles(dataset: str, celdas: Iterable[int], controls, mean_deltas, cargador=None) -> dict:
+    """Un control por celula, exigiendo que todas compartan la lista de genes.
+
+    Si dos celulas trajeran listas distintas, `gene_to_idx` dejaria de ser unico y
+    los indices del decoder apuntarian a genes distintos segun la replica."""
+    if cargador is None:  # pragma: no cover - se inyecta en los tests
+        from biolab import cellgemma as cg
+
+        cargador = cg.load_control_cell
+    ctrls = {int(c): cargador(dataset, int(c), controls, mean_deltas) for c in celdas}
+    if len({tuple(k.genes) for k in ctrls.values()}) > 1:
+        raise ValueError("las celulas de control no comparten la misma lista de genes")
+    return ctrls
+
+
+def shifts_por_celula(controles: Mapping[int, object], mean_deltas) -> dict[int, np.ndarray]:
+    """Mean-shift de cada celula. El prior es el mismo, pero `x_ctrl` no, asi que
+    el competidor determinista cambia con la celula igual que el modelo."""
+    out: dict[int, np.ndarray] = {}
+    for c, ctrl in controles.items():
+        md = np.array([float(mean_deltas[g]) for g in ctrl.genes], dtype=float)  # type: ignore[attr-defined]
+        out[c] = rec.mean_shift_delta(md, ctrl.ctrl_expr)  # type: ignore[attr-defined]
+    return out
+
+
+def listas_de(data: Mapping[str, object], gene_to_idx: Mapping[str, int], defecto: int = 0) -> list[tuple]:
+    """`(celula, up, down)` de cada replica aprovechable, en orden de fichero."""
+    from biolab import cellgemma as cg
+
+    salida: list[tuple] = []
+    for r in data.get("replicates", []) or []:  # type: ignore[union-attr]
+        if not (r.get("stats") or {}).get("usable"):
+            continue
+        prefijo = dg.prefix_text(str(r.get("text", "")))
+        if not prefijo:
+            continue
+        up, down = cg.parse_output_sentence(prefijo, gene_to_idx)
+        salida.append((celda_de(r, defecto), up, down))
+    return salida
+
+
+def shift_medio(listas: Iterable[tuple], shifts: Mapping[int, np.ndarray]) -> np.ndarray:
+    """Mean-shift promediado sobre las MISMAS replicas que el modelo.
+
+    Con una sola celula devuelve exactamente su vector, asi que los numeros de los
+    lotes de una celula (RISK 9 y 10) no se mueven."""
+    filas = [shifts[c] for c, _, _ in listas]
+    return np.mean(np.vstack(filas), axis=0)
 
 
 def delta_con(up, down, control, decoder, convencion: str) -> np.ndarray:
@@ -141,23 +211,25 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"FALLO leyendo la verdad: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
+    datas = [json.loads(p.read_text(encoding="utf-8")) for p in runs]
+    celdas = celdas_del_lote(datas, a.cell_idx)
     try:
         controls = cg.load_hub_json("controls_sample.json", a.model_id)
         decoder, mean_deltas = cg.load_decoder(a.dataset, a.model_id)
-        control = cg.load_control_cell(a.dataset, a.cell_idx, controls, mean_deltas)
+        controles = cargar_controles(a.dataset, celdas, controls, mean_deltas)
     except Exception as exc:
         print(f"FALLO cargando el decoder/control: {type(exc).__name__}: {exc}")
         return EXIT_LOAD
 
-    md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
-    shift = rec.mean_shift_delta(md, control.ctrl_expr)
+    shifts = shifts_por_celula(controles, mean_deltas)
+    control = controles[celdas[0]]
     gene_to_idx = {g: i for i, g in enumerate(control.genes)}
+    print(f"celulas de control en el lote: {list(celdas)}")
 
     # margenes[(tope, convencion)][diana] = margen pareado
     margenes: dict[tuple, dict[str, float]] = {}
     particion: dict[str, str] = {}
-    for path in runs:
-        data = json.loads(path.read_text(encoding="utf-8"))
+    for path, data in zip(runs, datas, strict=True):
         target = str(data.get("target", path.stem)).upper()
         if target not in bulk.delta:
             continue
@@ -166,20 +238,14 @@ def main(argv: list[str] | None = None) -> int:
         comunes = [g for g in control.genes if g in verdad_map]
         idx = np.array([gene_to_idx[g] for g in comunes])
         y = np.array([verdad_map[g]["delta"] for g in comunes], dtype=float)
-        s_ms = rec.pearson(shift[idx], y).value
 
-        listas = []
-        for r in data.get("replicates", []):
-            if not (r.get("stats") or {}).get("usable"):
-                continue
-            prefijo = dg.prefix_text(str(r.get("text", "")))
-            if prefijo:
-                listas.append(cg.parse_output_sentence(prefijo, gene_to_idx))
+        listas = listas_de(data, gene_to_idx, a.cell_idx)
         if not listas:
             continue
+        s_ms = rec.pearson(shift_medio(listas, shifts)[idx], y).value
         for tope in TOPES:
             for conv in rc.CONVENCIONES:
-                deltas = [delta_con(*truncar(up, down, tope), control, decoder, conv) for up, down in listas]
+                deltas = [delta_con(*truncar(up, down, tope), controles[c], decoder, conv) for c, up, down in listas]
                 d = np.mean(np.vstack(deltas), axis=0)
                 s_mod = rec.pearson(d[idx], y).value
                 if s_mod is None or s_ms is None:
@@ -229,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
                 "prerregistro": "RISK seccion 6",
                 "run_dir": str(a.run_dir),
                 "precision": homog["precision"],
+                "celdas": list(celdas),
                 "particion": particion,
                 "exploracion": tabla,
                 "elegida": {"tope": tope, "convencion": conv},

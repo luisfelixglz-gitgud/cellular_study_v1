@@ -6,9 +6,11 @@ que podrian sesgar el resultado si estuvieran mal.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from biolab import rank_convention as rc
+from scripts import truncation_sweep as ts
 from scripts.truncation_sweep import MIN_POR_MITAD, TOPES, mitad, truncar
 
 # ------------------------------------------------------ convenciones de rango
@@ -130,3 +132,61 @@ def test_la_particion_distingue_mayusculas_y_por_eso_el_script_normaliza():
     dependencia para que nadie quite el `.upper()` pensando que da igual."""
     distintas = [t for t in ("PGAM1", "MED19", "CYCS", "ATF4") if mitad(t) != mitad(t.lower())]
     assert distintas, "si ninguna cambiara, el .upper() del script seria irrelevante"
+
+
+# --- control por replica (lotes con varias celulas) ---------------------------
+
+
+class _Ctrl:
+    def __init__(self, genes, ctrl_expr):
+        self.genes = tuple(genes)
+        self.ctrl_expr = np.array(ctrl_expr, dtype=float)
+        self.baseline = np.array(ctrl_expr, dtype=float)
+
+
+def _replica(celda, usable=True, texto="+A -B"):
+    r = {"stats": {"usable": usable}, "text": texto}
+    if celda is not None:
+        r["cell_idx"] = celda
+    return r
+
+
+def test_celda_de_usa_el_defecto_en_lotes_viejos_sin_cell_idx():
+    assert ts.celda_de(_replica(None), defecto=0) == 0
+    assert ts.celda_de(_replica(None), defecto=4) == 4
+    assert ts.celda_de(_replica(2), defecto=0) == 2
+
+
+def test_celdas_del_lote_ignora_las_replicas_no_aprovechables():
+    data = {"replicates": [_replica(0), _replica(1), _replica(2, usable=False)]}
+    assert ts.celdas_del_lote([data], 0) == (0, 1)
+
+
+def test_celdas_del_lote_sin_replicas_cae_al_defecto():
+    assert ts.celdas_del_lote([{"replicates": []}], 3) == (3,)
+
+
+def test_cargar_controles_exige_la_misma_lista_de_genes():
+    def cargador(dataset, c, controls, mean_deltas):
+        return _Ctrl(["A", "B"] if c == 0 else ["A", "C"], [1.0, 2.0])
+
+    with pytest.raises(ValueError, match="misma lista de genes"):
+        ts.cargar_controles("k562", (0, 1), None, None, cargador=cargador)
+
+
+def test_shift_medio_con_una_sola_celula_devuelve_su_vector():
+    shifts = {0: np.array([1.0, 2.0]), 1: np.array([5.0, 6.0])}
+    listas = [(0, ["A"], []), (0, ["B"], [])]
+    assert ts.shift_medio(listas, shifts).tolist() == [1.0, 2.0]
+
+
+def test_shift_medio_promedia_sobre_las_replicas_no_sobre_las_celulas():
+    shifts = {0: np.array([0.0]), 1: np.array([3.0])}
+    listas = [(0, ["A"], []), (0, ["A"], []), (1, ["A"], [])]
+    assert ts.shift_medio(listas, shifts).tolist() == [1.0]
+
+
+def test_listas_de_devuelve_la_celula_de_cada_replica():
+    data = {"replicates": [_replica(1, texto="+A"), _replica(2, texto="-B"), _replica(0, usable=False)]}
+    salida = ts.listas_de(data, {"A": 0, "B": 1}, 0)
+    assert [c for c, _, _ in salida] == [1, 2]
