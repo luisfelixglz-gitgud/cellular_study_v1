@@ -1365,3 +1365,84 @@ cambiar el experimento sin que se note.
 
 El conjunto vuelve a ser el sorteado: **n = 61**, umbral **39 aciertos**, los mismos de la §8.3. Las
 cuatro que faltan se generan al final de la corrida, unos 50 minutos, con el mismo contrato.
+
+---
+
+## 9. RESULTADO del lote OFICIAL de 61 dianas, medido el 2026-12-14 (CPU, cero GPU)
+
+Generación en Colab L4, bf16, `--batch 2`, `--offload ""`, `--cell-idx 0`, `max_genes 1000`, de las
+15:50Z a las 23:53Z del 2026-12-13 (57 dianas) más una pasada de 50 minutos para las cuatro de alias
+de la §8.7. Directorio `holdout_k562_oficial`. Medición con `scripts/confirm_truncation.py`, que
+comprobó primero con `scripts/contract_diff.py` que el contrato es **idéntico** al de
+`holdout_k562_efecto25`; si hubiera diferido en un campo, no habría medido nada.
+
+### 9.1. Estado del lote
+
+- **61 de 61 dianas completas, 366 de 366 réplicas aprovechables.** Ninguna diana caída, así que la n
+  es la sorteada y el umbral es el prerregistrado en la §8.3: **39 aciertos**.
+- Paradas: `eos` 146, `density` 131, `gene_cap` 89 de 366. El tope de 1.000 genes muerde en el **24 %**
+  de las réplicas, frente al 35 % (53 de 150) de efecto25.
+- Prefijo aprovechable, mediana por diana **671,5 genes** (IQR 275, min 300, max 1.000), algo más corto
+  que los 750 de efecto25. **Queda anotado que la lectura previa de que este lote tenía listas más
+  largas era errónea**: se había leído el log por nombres de diana y no por proporciones.
+- Cola degenerada detectada en 59 de 61 dianas (OPA1 y ROMO1 no).
+- R15 sigue cerrado también aquí: razón densidad/eos mediana **1,244** (n = 34 dianas comparables, 12
+  por debajo de 1), el mismo patrón que el 1,20 de efecto25. El cortador corta donde la lista ya se
+  había acabado.
+- LSM7 da prefijo 400 en las seis réplicas, con dispersión cero. Es anómalo y está anotado para
+  mirarlo **después**; mirarlo antes de la prueba y decidir en función de lo visto es justo lo que
+  prohíbe la §6.4.
+
+### 9.2. La prueba prerregistrada
+
+Combinación fijada antes de generar: tope **400**, convención **`cero_por_lista`**, constantes del
+script y no banderas de línea de comandos.
+
+| | |
+|---|---|
+| Primaria: prueba de signos bilateral, α 0,05 | **41 aciertos de 61**, umbral 39, **p = 0,0099** |
+| Mediana del margen pareado | **+0,0144** |
+| Secundaria: Wilcoxon de rangos con signo (exacta) | **p < 1e-4** |
+| Discrepancia entre las dos | ninguna: las dos rechazan |
+
+**Veredicto: se rechaza la nula.** En el conjunto retenido oficial de Arc, con una configuración
+escrita antes de ver un número y una sola prueba, nuestra configuración de CellGemma **bate al prior
+de línea celular** en Pearson Δ sobre todos los genes compartidos [paper M.3.3.2].
+
+### 9.3. Qué queda demostrado y qué NO
+
+Lo medido es el margen **modelo menos mean-shift con el tope 400 puesto**. En estas 61 dianas **no se
+comparó tope 400 contra sin tope**. Por tanto:
+
+- SÍ queda demostrado: «nuestra configuración con tope 400 bate al prior en el split oficial».
+- NO queda demostrado: «el tope 400 es la causa de que lo bata». Para eso falta el margen sin tope
+  sobre las mismas 61, que es gratis en CPU (`scripts/truncation_sweep.py` sobre el directorio nuevo)
+  pero es una **segunda** medición: se declara descriptiva, nunca como la prueba prerregistrada, que
+  ya se gastó.
+
+### 9.4. Tamaño del efecto, dicho sin adornos
+
+Mediana +0,0144 frente al margen publicado de **0,116** en la casilla «Unseen Gene: K562» [Tabla A.9]:
+unas **ocho veces menor**. El titular correcto es «nuestra configuración de CellGemma bate al prior de
+línea celular en el split oficial, con un margen muy inferior al publicado», y nunca «reproducimos el
+informe». Las cinco razones por las que nuestro número no se compara con el 0,453 siguen siendo las de
+la §7.3, sin que ninguna se haya cerrado: denominador, verdad de una fila, significación, réplicas y
+techo.
+
+### 9.5. Derrotas, y la pregunta que reabren
+
+Pierden 20 dianas: CD3EAP, CDK9, COPS8, CTNNBL1, CYCS, DPH6, FGFR1OP, FNBP4, MANF, MIS18BP1, MRPL38,
+MRPL39, MRPL49, PPP1R15B, RAB18, RBM48, SETD2, SLC35B1, TCERG1 y WDR61. Las **tres** mitorribosomales
+del lote están entre ellas. El cruce con DepMap sobre efecto25 salió negativo (Spearman +0,077,
+p = 0,719) pero con n = 24, que es «no hay evidencia» y no «no hay efecto»; con n = 61 y un conjunto
+mucho más esencial la pregunta vuelve a estar abierta y se repite el cruce sobre
+`confirmacion_tope400.json`.
+
+### 9.6. Limitaciones que este resultado NO cierra
+
+De las nueve de la sección 5 siguen vivas, íntegras, la 1 (del informe solo hemos reproducido el
+mean-shift), la 3 (orden del one-hot no publicado), la 4 (verdad de una fila sin `p_adj`), la 6
+(`cell_idx` fijo, así que las réplicas miden ruido de muestreo y no variación de estado celular), la 7
+(techo prestado) y la 9 (paneles muertos en K562). Lo que sí cierra es la **5**: las dianas ya no se
+eligen con la misma verdad que las juzga, salen del split retenido del propio informe y se sortearon
+con semilla fijada por escrito antes de generar.
