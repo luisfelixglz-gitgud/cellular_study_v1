@@ -1701,3 +1701,36 @@ dos para quedarse con dos células. Esto es una limitación del diseño de 6 ré
 - `read_targets` lee con `utf-8-sig`. `Out-File -Encoding utf8` de PowerShell 5.1 escribe BOM y
   `json.loads` lo rechaza con `Unexpected UTF-8 BOM`; el fichero de las 4 dianas de alias se creó
   así y falló.
+
+### 13.5 FALLO DEL REPARTO DE CÉLULAS, medido el 2026-12-14 sobre los dos lotes
+
+El lote de la sección 11 pedía 3 células × 2 réplicas. **Salió 4 + 2 + 0.** Medido sobre
+`holdout_k562_cellidx` (bf16, L4): 61 ficheros, 366 réplicas aprovechables, 244 de la célula 0,
+122 de la célula 1, **ninguna de la célula 2**, y el reparto es `(0: 4, 1: 2)` en las 61 dianas
+sin excepción. El lote NF4 de la 5070 muestra el mismo patrón en su registro (semillas 0, 3, 6, 9
+→ célula 0; semillas 1, 4 → célula 1).
+
+Causa, en el código del PR 80: `grupos_por_celula` agrupa las semillas por célula y las recorre en
+orden, pero la condición de parada era **global** (`n_ok >= min_usable`). Con 12 semillas, la
+célula 0 se lleva 0, 3, 6, 9 y la 1 se lleva 1, 4, 7, 10; al completarse la sexta réplica
+aprovechable el bucle corta antes de llegar a ninguna semilla de la célula 2. No es azar ni una
+diana rara: es determinista y le pasa a las 61.
+
+Arreglo (mismo PR): `cuota_por_celula(min_usable, n_celdas)` y `usables_por_celula(rows, celdas)`.
+La cuenta pasa a ser por célula, tanto al decidir si una diana está completa (`plan_target`) como
+al parar el bucle de generación, y una célula que ya llegó a su cuota se salta. Con una sola célula
+el comportamiento es idéntico al de siempre. El plan impreso añade `cuota_por_celula`.
+
+Consecuencia práctica: volver a lanzar el mismo comando sobre el mismo `--out-dir` ya no da las
+dianas por completas y **genera solo lo que falta de la célula 2**, sin repetir ninguna semilla
+(`plan_target` sigue arrancando en `max(semilla) + 1`). Conviene subir `--max-attempts` a 18 en esa
+pasada, porque de las 6 semillas restantes solo 2 caen en la célula 2; `max_attempts` no está en
+el contrato que compara `contract_diff`, así que no rompe la comparabilidad.
+
+Qué se puede medir mientras tanto, y con qué honestidad: con 2 células y 4 + 2 réplicas la prueba
+prerregistrada de §11 (intra contra inter) **sí se puede correr**, da 7 pares intra y 8 inter por
+diana, y es la misma prueba. Lo que NO se puede es presentarla como el diseño de §11: hay que decir
+que fueron 2 células de 3 y que el reparto es desigual. Si se completa la célula 2, el reparto
+queda 4 + 2 + 2 y el análisis debe quedarse con las **dos primeras réplicas aprovechables de cada
+célula por orden de semilla** —regla fijada aquí, antes de mirar ningún margen— para no promediar
+un número desigual de réplicas por célula.

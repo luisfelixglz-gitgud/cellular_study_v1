@@ -203,3 +203,55 @@ def test_read_targets_tolera_el_bom_de_powershell(tmp_path):
     p = tmp_path / "dianas.json"
     p.write_bytes(b'\xef\xbb\xbf{"usable": ["CD3EAP", "VARS"]}')
     assert ghb.read_targets(p) == ["CD3EAP", "VARS"]
+
+
+# --- cuota por celula: el fallo del lote del 2026-12-14 (4 + 2 + 0) ------------
+
+
+def test_cuota_por_celula_reparte_las_replicas():
+    assert ghb.cuota_por_celula(6, 3) == 2
+    assert ghb.cuota_por_celula(6, 2) == 3
+    assert ghb.cuota_por_celula(5, 1) == 5
+    assert ghb.cuota_por_celula(7, 3) == 3  # redondea hacia arriba, nunca deja una a cero
+
+
+def test_usables_por_celula_cuenta_solo_las_aprovechables():
+    rows = [
+        {"cell_idx": 0, "stats": {"usable": True}},
+        {"cell_idx": 0, "stats": {"usable": False}},
+        {"cell_idx": 2, "stats": {"usable": True}},
+    ]
+    assert ghb.usables_por_celula(rows, (0, 1, 2)) == {0: 1, 1: 0, 2: 1}
+
+
+def test_usables_por_celula_atribuye_las_filas_viejas_a_la_primera():
+    """Los lotes anteriores al PR 80 no escriben cell_idx y tenian una sola celula."""
+    rows = [{"stats": {"usable": True}}, {"stats": {"usable": True}}]
+    assert ghb.usables_por_celula(rows, (0,)) == {0: 2}
+
+
+def test_plan_target_no_da_por_completa_una_diana_con_una_celula_a_cero():
+    """El lote del 2026-12-14: 4 replicas de la celula 0, 2 de la 1, 0 de la 2."""
+    rows = [{"seed": s, "cell_idx": 0, "stats": {"usable": True}} for s in (0, 3, 6, 9)]
+    rows += [{"seed": s, "cell_idx": 1, "stats": {"usable": True}} for s in (1, 4)]
+    existing = {"precision": "nf4", "contract": {"a": 1}, "replicates": rows}
+    res = ghb.plan_target(existing, precision="nf4", min_usable=6, max_attempts=12, contract={"a": 1}, celdas=(0, 1, 2))
+    assert res.done is False
+    assert res.n_usable == 6
+    assert 2 in {ghb.celula_de(s, (0, 1, 2)) for s in res.seeds}
+
+
+def test_plan_target_da_por_completa_cuando_cada_celula_tiene_su_cuota():
+    rows = []
+    for c in (0, 1, 2):
+        rows += [{"seed": s, "cell_idx": c, "stats": {"usable": True}} for s in (c, c + 3)]
+    existing = {"precision": "nf4", "contract": {"a": 1}, "replicates": rows}
+    res = ghb.plan_target(existing, precision="nf4", min_usable=6, max_attempts=12, contract={"a": 1}, celdas=(0, 1, 2))
+    assert res.done is True
+
+
+def test_plan_target_con_una_celula_se_comporta_igual_que_antes():
+    rows = [{"seed": s, "stats": {"usable": True}} for s in range(5)]
+    existing = {"precision": "bf16", "contract": {"a": 1}, "replicates": rows}
+    res = ghb.plan_target(existing, precision="bf16", min_usable=5, max_attempts=12, contract={"a": 1})
+    assert res.done is True
