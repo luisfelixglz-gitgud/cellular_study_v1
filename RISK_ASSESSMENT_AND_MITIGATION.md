@@ -1487,25 +1487,40 @@ a la baja por el sorteo. Queda como aviso de lectura: **la mediana de una mitad 
 muy lejos de la del conjunto entero**, así que una mediana de media muestra no se compara con una de
 muestra completa sin decirlo.
 
-### 10.3. La lectura que sí queda en pie [hipotesis]
+### 10.3. La hipótesis del conjunto de dianas, FALSADA el mismo día
 
-Si la configuración no explica la diferencia entre el No-Go de la §4y y el Go de la §9, lo que queda es
-**el conjunto de dianas**:
+Si la configuración no explica la diferencia entre el No-Go de la §4y y el Go de la §9, lo que quedaba
+era **el conjunto de dianas**:
 
 - §4y: las **25 de mayor ‖delta‖** de un conjunto derivado del test de VCC 2025. Margen +0,0156,
-  p = 0,578.
-- §9: **61 sorteadas al azar** del split retenido oficial de Arc. Margen +0,0144, p = 0,0099.
+  15 de 25, p = 0,578.
+- §9: **61 sorteadas al azar** del split retenido oficial de Arc. Margen +0,0144, 41 de 61, p = 0,0099.
 
-Las medianas son casi iguales; lo que cambia es la dispersión y la tasa de acierto, 15 de 25 frente a
-41 de 61. Encaja con el Spearman **−0,484** de la §4y: cuanto más fuerte la perturbación verdadera,
-peor le va al modelo. Es decir, el modelo bate al prior en un conjunto **representativo** y pierde en
-las perturbaciones más fuertes, que es justo lo que seleccionamos en efecto25.
+Las medianas son casi iguales; lo que cambia es la tasa de acierto. La explicación candidata era el
+Spearman **−0,484** de la §4y (cuanto más fuerte la perturbación verdadera, peor le va al modelo): el
+modelo batiría al prior en un conjunto representativo y perdería en las perturbaciones fuertes, que
+son justo las que se seleccionaron en efecto25.
 
-Está etiquetado como hipótesis porque **no se ha probado**: ninguna prueba ha comparado los dos
-conjuntos. Su falsación es barata y no gasta GPU: calcular Spearman(margen, ‖delta verdadero‖) sobre
-las 61. Si sale negativo otra vez, la hipótesis se sostiene; si sale nulo, lo que diferencia a los dos
-lotes es otra cosa y hay que buscarla. Esa medición es **descriptiva** y no toca la §9, cuyo veredicto
-ya está cerrado.
+**Medido sobre las 61, y sale al revés.** Spearman(‖delta verdadero‖, margen) = **+0,2813**,
+p = 0,0307 por permutación bilateral con 20.000 barajados y semilla 20261213. Fuerza mediana de las
+41 victorias 4,713 frente a 4,422 en las 20 derrotas. Rango de fuerza de la muestra: mediana 4,631,
+min 1,984, max 12,002.
+
+Es decir: **el signo del Spearman de la §4y no generaliza**. En un conjunto representativo la relación
+es nula o ligeramente positiva, no negativa. La hipótesis queda falsada y con ella la lectura cómoda
+de «el modelo solo aporta donde la perturbación es débil», que no se sostiene.
+
+Candidata más parsimoniosa para explicar los dos números a la vez, **sin medir todavía**
+[hipotesis]: **restricción de rango**. Las 25 de la §4y se eligieron por mayor ‖delta‖, es decir
+seleccionando sobre la propia variable que luego se correlaciona, así que cubren solo la cola alta de
+la distribución; dentro de un rango truncado una correlación puede invertir de signo. Diagnóstico
+barato: repetir el Spearman en las 61 restringido a las 25 de mayor ‖delta‖. Si ahí sale negativo, un
+solo mecanismo explica los dos resultados. Ese subconjunto se elige **sobre el predictor y después de
+ver los números**, así que es un diagnóstico de artefacto conocido y nunca una prueba.
+
+Queda abierto, por tanto, qué separa de verdad la §4y de la §9. Los dos candidatos vivos son el origen
+del pool (test de VCC 2025 frente al split retenido del propio informe) y el propio criterio de
+selección por magnitud. Ninguno está medido.
 
 ### 10.4. Qué NO cambia de la sección 9
 
