@@ -56,7 +56,9 @@ def read_targets(path: Path) -> list[str]:
     """Dianas del fichero de `scripts/build_holdout_set.py` (campo `usable`) o de
     un .txt con un simbolo por linea. Se respeta el ORDEN del fichero: es el que
     fija el criterio de seleccion declarado antes de mirar resultados."""
-    text = path.read_text(encoding="utf-8")
+    # utf-8-sig: `Out-File -Encoding utf8` de PowerShell 5.1 escribe BOM y
+    # `json.loads` lo rechaza con "Unexpected UTF-8 BOM".
+    text = path.read_text(encoding="utf-8-sig")
     if path.suffix.lower() == ".json":
         data = json.loads(text)
         if isinstance(data, dict):
@@ -135,6 +137,18 @@ def parse_cell_idx(texto: str) -> tuple[int, ...]:
     if len(set(celdas)) != len(celdas):
         raise ValueError(f"--cell-idx trae indices repetidos: {texto!r}")
     return celdas
+
+
+def replicas_minimas(pedidas: int | None, n_celdas: int, minimo: int) -> int:
+    """Replicas aprovechables exigidas por diana.
+
+    Si el usuario no pide un numero, el defecto `MIN_SAMPLES_CLEAN` se SUBE al
+    siguiente multiplo del numero de celulas, para que cada una reciba las mismas.
+    Si lo pide explicitamente y no es multiplo, no se toca: cambiarlo en silencio
+    seria generar un contrato distinto del que escribio."""
+    if pedidas is not None:
+        return int(pedidas)
+    return -(-minimo // n_celdas) * n_celdas
 
 
 def celula_de(seed: int, celdas: Sequence[int]) -> int:
@@ -329,22 +343,24 @@ def main(argv: list[str] | None = None) -> int:
     from biolab.config import load_settings
     from biolab.dataset import MIN_SAMPLES_CLEAN
 
-    min_usable = args.replicates or MIN_SAMPLES_CLEAN
-    if min_usable < MIN_SAMPLES_CLEAN:
-        ap.error(f"--replicates debe ser >= MIN_SAMPLES_CLEAN={MIN_SAMPLES_CLEAN}")
-    if args.max_attempts < min_usable:
-        ap.error("--max-attempts no puede ser menor que --replicates")
     if args.batch < 1:
         ap.error("--batch debe ser >= 1")
     try:
         celdas = parse_cell_idx(args.cell_idx)
     except ValueError as exc:
         ap.error(str(exc))
+    min_usable = replicas_minimas(args.replicates, len(celdas), MIN_SAMPLES_CLEAN)
+    if min_usable < MIN_SAMPLES_CLEAN:
+        ap.error(f"--replicates debe ser >= MIN_SAMPLES_CLEAN={MIN_SAMPLES_CLEAN}")
+    if args.max_attempts < min_usable:
+        ap.error("--max-attempts no puede ser menor que --replicates")
     if len(celdas) > 1 and min_usable % len(celdas):
         ap.error(
             f"--replicates ({min_usable}) no es multiplo de las {len(celdas)} celulas: "
             "el reparto quedaria desequilibrado y los dos terminos de varianza no se separan"
         )
+    if args.replicates is None and min_usable != MIN_SAMPLES_CLEAN:
+        print(f"replicas subidas de {MIN_SAMPLES_CLEAN} a {min_usable} para repartir entre {len(celdas)} celulas")
     try:
         idx, total = parse_shard(args.shard)
     except ValueError as exc:

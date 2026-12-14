@@ -42,7 +42,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:  # pragma: no cover - arranque como script
     sys.path.insert(0, str(REPO_ROOT))
 
-from biolab import degeneration as dg  # noqa: E402
 from biolab import recovery as rec  # noqa: E402
 from biolab import run_dir as rd  # noqa: E402
 from scripts import contract_diff as cd  # noqa: E402
@@ -80,10 +79,14 @@ def p_signos(valores: list[float]) -> tuple[int, int, float]:
     return n, k, min(1.0, 2 * cola / 2**n)
 
 
-def margenes(run_dir: Path, bulk, control, decoder, shift, gene_to_idx) -> dict[str, float]:
-    """Margen pareado por diana con la combinacion prerregistrada."""
+def margenes(run_dir: Path, bulk, controles, decoder, shifts, gene_to_idx, defecto: int = 0) -> dict[str, float]:
+    """Margen pareado por diana con la combinacion prerregistrada.
+
+    Cada replica se re-decodifica con el control de SU celula (`cell_idx` de la
+    fila) y el mean-shift se promedia sobre esas mismas replicas, para que los dos
+    competidores vean exactamente la misma mezcla de celulas."""
     out: dict[str, float] = {}
-    from biolab import cellgemma as cg
+    control = controles[next(iter(sorted(controles)))]
 
     for path in sorted(run_dir.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -94,17 +97,15 @@ def margenes(run_dir: Path, bulk, control, decoder, shift, gene_to_idx) -> dict[
         comunes = [g for g in control.genes if g in verdad]
         idx = np.array([gene_to_idx[g] for g in comunes])
         y = np.array([verdad[g]["delta"] for g in comunes], dtype=float)
-        s_ms = rec.pearson(shift[idx], y).value
-        listas = []
-        for r in data.get("replicates", []):
-            if not (r.get("stats") or {}).get("usable"):
-                continue
-            prefijo = dg.prefix_text(str(r.get("text", "")))
-            if prefijo:
-                listas.append(cg.parse_output_sentence(prefijo, gene_to_idx))
-        if not listas or s_ms is None:
+        listas = ts.listas_de(data, gene_to_idx, defecto)
+        if not listas:
             continue
-        deltas = [ts.delta_con(*ts.truncar(up, down, TOPE), control, decoder, CONVENCION) for up, down in listas]
+        s_ms = rec.pearson(ts.shift_medio(listas, shifts)[idx], y).value
+        if s_ms is None:
+            continue
+        deltas = [
+            ts.delta_con(*ts.truncar(up, down, TOPE), controles[c], decoder, CONVENCION) for c, up, down in listas
+        ]
         d = np.mean(np.vstack(deltas), axis=0)
         s_mod = rec.pearson(d[idx], y).value
         if s_mod is None:
@@ -154,26 +155,28 @@ def main(argv: list[str] | None = None) -> int:
     from biolab import truth_bulk as tb
 
     runs = sorted(a.run_dir.glob("*.json"))
-    dianas = {str(json.loads(p.read_text(encoding="utf-8")).get("target", p.stem)).upper() for p in runs}
+    datas = [json.loads(p.read_text(encoding="utf-8")) for p in runs]
+    dianas = {str(d.get("target", p.stem)).upper() for p, d in zip(runs, datas, strict=True)}
     try:
         bulk = tb.read_bulk_truth(a.truth_bulk, wanted=dianas, core_control_only=a.core_control)
     except Exception as exc:
         print(f"FALLO leyendo la verdad: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
+    celdas = ts.celdas_del_lote(datas, a.cell_idx)
     try:
         controls = cg.load_hub_json("controls_sample.json", a.model_id)
         decoder, mean_deltas = cg.load_decoder(a.dataset, a.model_id)
-        control = cg.load_control_cell(a.dataset, a.cell_idx, controls, mean_deltas)
+        controles = ts.cargar_controles(a.dataset, celdas, controls, mean_deltas)
     except Exception as exc:
         print(f"FALLO cargando el decoder/control: {type(exc).__name__}: {exc}")
         return EXIT_LOAD
 
-    md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
-    shift = rec.mean_shift_delta(md, control.ctrl_expr)
-    gene_to_idx = {g: i for i, g in enumerate(control.genes)}
+    shifts = ts.shifts_por_celula(controles, mean_deltas)
+    gene_to_idx = {g: i for i, g in enumerate(controles[celdas[0]].genes)}
 
     print(f"\ncombinacion prerregistrada: tope {TOPE}, convencion {CONVENCION}")
-    por_diana = margenes(a.run_dir, bulk, control, decoder, shift, gene_to_idx)
+    print(f"celulas de control en el lote: {list(celdas)}")
+    por_diana = margenes(a.run_dir, bulk, controles, decoder, shifts, gene_to_idx, a.cell_idx)
     vals = list(por_diana.values())
     n_medidas, n_lote = len(vals), len(runs)
     print(f"\ndianas medidas {n_medidas} de {n_lote} en el lote")
@@ -205,6 +208,7 @@ def main(argv: list[str] | None = None) -> int:
                 "run_dir": str(a.run_dir),
                 "referencia": str(a.referencia),
                 "precision": rb["plano"].get("precision"),
+                "celdas": list(celdas),
                 "dianas_en_lote": n_lote,
                 "dianas_medidas": n_medidas,
                 "signos": {"n": n_sin_ceros, "gana": gana, "umbral": umbral, "p": p_sig, "rechaza": rechaza},

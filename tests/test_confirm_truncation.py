@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from scripts import confirm_truncation as ct
@@ -96,3 +97,48 @@ def test_falta_la_verdad_y_para_antes_de_cargar_nada(tmp_path):
     nuevo = escribir(tmp_path / "nuevo", ["CYCS"])
     codigo = ct.main(["--run-dir", str(nuevo), "--referencia", str(ref), "--truth-bulk", str(tmp_path / "no.h5ad")])
     assert codigo == ct.EXIT_ENV
+
+
+# --- cada replica con el control de SU celula -----------------------------------
+
+
+class _Bulk:
+    delta = {"CYCS": None}
+
+    @staticmethod
+    def as_mapping(_target):
+        return {"A": {"delta": 1.0}, "B": {"delta": -1.0}, "C": {"delta": 0.5}, "D": {"delta": 2.0}}
+
+
+class _Ctrl:
+    def __init__(self, nombre):
+        self.nombre = nombre
+        self.genes = ("A", "B", "C", "D")
+
+
+def test_margenes_re_decodifica_cada_replica_con_su_propia_celula(tmp_path, monkeypatch):
+    run_dir = tmp_path / "lote"
+    run_dir.mkdir()
+    (run_dir / "CYCS.json").write_text(
+        json.dumps(
+            {
+                "target": "CYCS",
+                "replicates": [
+                    {"stats": {"usable": True}, "text": "+A -B", "cell_idx": 0},
+                    {"stats": {"usable": True}, "text": "+A -B", "cell_idx": 2},
+                    {"stats": {"usable": False}, "text": "+A -B", "cell_idx": 1},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    vistos = []
+    monkeypatch.setattr(
+        ct.ts,
+        "delta_con",
+        lambda up, down, control, dec, conv: (vistos.append(control.nombre), np.array([0.0, 2.0, 1.0, 3.0]))[1],
+    )
+    controles = {0: _Ctrl("c0"), 2: _Ctrl("c2")}
+    shifts = {0: np.array([0.0, 1.0, 2.0, 0.5]), 2: np.array([0.0, 3.0, 1.0, 2.0])}
+    ct.margenes(run_dir, _Bulk(), controles, object(), shifts, {"A": 0, "B": 1, "C": 2, "D": 3})
+    assert vistos == ["c0", "c2"]

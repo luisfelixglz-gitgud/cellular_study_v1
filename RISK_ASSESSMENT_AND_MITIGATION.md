@@ -1649,3 +1649,55 @@ sección 5 como limitación **10**, y un candidato más para el margen ocho vece
 Afecta al 1,6 % de los genes de la frase de entrada, así que no se promete nada: se mide. Prueba
 barata, cuando haya GPU: regenerar un puñado de dianas del lote oficial con la frase del fichero y
 comparar el margen contra las mismas dianas del lote actual, declarándolo descriptivo.
+
+## 13. El análisis vuelve a casar con el lote: un control por réplica (2026-12-14, CPU)
+
+El lote de la sección 11 genera cada réplica con la célula que le toca (`--cell-idx 0,1,2`),
+pero los dos scripts de análisis cargaban **un solo** control, el de `--cell-idx` (defecto 0),
+y re-decodificaban con él las seis réplicas. Medido así, el lote de tres células daría un
+número sin sentido: dos tercios de las réplicas se decodificarían contra un `x_base` y un
+`x_ctrl` que no son los que vieron al generarse. Esto no es una hipótesis: es un desajuste
+entre generador y analizador, y había que cerrarlo antes de mirar ningún resultado de ese lote.
+
+### 13.1 Qué cambia
+
+- `truncation_sweep.celda_de(replica, defecto)` lee `cell_idx` de la fila. Los lotes anteriores
+  al PR 80 no lo escriben: ahí vale el `defecto`, que es el `--cell-idx` de la línea de comandos,
+  y por eso **los números de las secciones 9 y 10 no se mueven**.
+- `celdas_del_lote` recoge las células de las réplicas **aprovechables** (una réplica descartada
+  no obliga a cargar su control).
+- `cargar_controles` carga un control por célula y **aborta** si dos no comparten la lista de
+  genes: `gene_to_idx` es único en todo el cálculo y, si las listas difiriesen, los índices que
+  llegan al decoder apuntarían a genes distintos según la réplica.
+- `shifts_por_celula` calcula un mean-shift por célula. El prior Δ̄ es el mismo, pero `x_ctrl` no,
+  así que el competidor determinista cambia con la célula exactamente igual que el modelo.
+- `shift_medio(listas, shifts)` promedia el mean-shift **sobre las mismas réplicas** que el
+  modelo, no sobre las células distintas. Con una sola célula devuelve su propio vector, así que
+  la comparación pareada de los lotes de una célula es idéntica bit a bit a la de antes.
+- `listas_de` devuelve `(célula, up, down)` por réplica y es ahora la única puerta de entrada a
+  las listas generadas, en los dos scripts.
+- El JSON de salida de los dos scripts gana `celdas`, para que al leerlo dentro de un mes se vea
+  con cuántas células se midió sin abrir el lote.
+
+### 13.2 Qué NO cambia
+
+No cambia la combinación prerregistrada (tope 400, `cero_por_lista`), ni el umbral de signos, ni
+la partición por `sha256`, ni qué réplicas son aprovechables. No es una búsqueda de configuración:
+es hacer que el analizador lea el contrato que el generador escribió.
+
+### 13.3 Consecuencia al leer el lote de células
+
+El mean-shift de una diana depende ahora de **qué** células aportaron réplicas aprovechables. Si
+una diana pierde las dos réplicas de una célula, su competidor no es el mismo que el de las demás.
+Al informar hay que decir, por diana, cuántas células entraron; con 3 × 2 réplicas basta perder
+dos para quedarse con dos células. Esto es una limitación del diseño de 6 réplicas, no del código.
+
+### 13.4 Dos arreglos de usabilidad que venían del lanzamiento de anoche
+
+- `generate_holdout_batch.replicas_minimas`: el defecto `MIN_SAMPLES_CLEAN=5` no es múltiplo de 3
+  células y abortaba el lanzamiento. Ahora el **defecto** sube al siguiente múltiplo (6 con 3
+  células, 8 con 4) e imprime que lo ha hecho. Un `--replicates` explícito NO se toca: cambiar en
+  silencio lo que el propietario escribió sería generar un contrato distinto del que pidió.
+- `read_targets` lee con `utf-8-sig`. `Out-File -Encoding utf8` de PowerShell 5.1 escribe BOM y
+  `json.loads` lo rechaza con `Unexpected UTF-8 BOM`; el fichero de las 4 dianas de alias se creó
+  así y falló.

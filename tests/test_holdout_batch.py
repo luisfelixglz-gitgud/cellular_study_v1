@@ -179,3 +179,27 @@ def test_grupos_por_celula_respeta_el_tope_de_batch():
     grupos = ghb.grupos_por_celula(range(12), (0, 1), 3)
     assert all(len(seeds) <= 3 for _, seeds in grupos)
     assert sorted(s for _, seeds in grupos for s in seeds) == list(range(12))
+
+
+# --- defecto de --replicates con varias celulas y BOM en el fichero de dianas ---
+
+
+def test_replicas_minimas_respeta_lo_que_pide_el_usuario():
+    assert ghb.replicas_minimas(6, 3, 5) == 6
+    assert ghb.replicas_minimas(7, 3, 5) == 7  # no multiplo, pero lo pidio el: se valida despues
+
+
+def test_replicas_minimas_sube_el_defecto_al_multiplo_de_celulas():
+    assert ghb.replicas_minimas(None, 3, 5) == 6
+    assert ghb.replicas_minimas(None, 2, 5) == 6
+    assert ghb.replicas_minimas(None, 4, 5) == 8
+
+
+def test_replicas_minimas_con_una_celula_deja_el_defecto_intacto():
+    assert ghb.replicas_minimas(None, 1, 5) == 5
+
+
+def test_read_targets_tolera_el_bom_de_powershell(tmp_path):
+    p = tmp_path / "dianas.json"
+    p.write_bytes(b'\xef\xbb\xbf{"usable": ["CD3EAP", "VARS"]}')
+    assert ghb.read_targets(p) == ["CD3EAP", "VARS"]
