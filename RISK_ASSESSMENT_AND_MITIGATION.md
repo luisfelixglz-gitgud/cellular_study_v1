@@ -1446,3 +1446,70 @@ mean-shift), la 3 (orden del one-hot no publicado), la 4 (verdad de una fila sin
 (techo prestado) y la 9 (paneles muertos en K562). Lo que sí cierra es la **5**: las dianas ya no se
 eligen con la misma verdad que las juzga, salen del split retenido del propio informe y se sortearon
 con semilla fijada por escrito antes de generar.
+
+---
+
+## 10. El tope NO es la causa: barrido sobre las 61 oficiales (2026-12-14, CPU, cero GPU)
+
+`scripts/truncation_sweep.py` sobre `holdout_k562_oficial`, directorio homogéneo bf16, 61 ficheros,
+partición sha256 en 39 de exploración y 22 de confirmación.
+
+### 10.1. Medianas medidas, convención `cero_por_lista`, mitad de exploración (n = 39)
+
+| tope | 50 | 100 | 200 | 400 | sin tope |
+|---|---|---|---|---|---|
+| mediana del margen | −0,0116 | −0,0062 | +0,0015 | +0,0031 | **+0,0064** |
+| gana | 6/39 | 5/39 | 26/39 | 26/39 | 23/39 |
+
+**Monótona creciente con la longitud, igual que en efecto25** (§6.6). Sin tope es igual o mejor que con
+tope en los dos lotes, con dos conjuntos de dianas distintos y dos sorteos distintos.
+
+**Conclusión: la hipótesis del tope queda falsada también en su forma débil.** No solo truncar corto
+empeora (§6.6): truncar a 400 tampoco aporta nada. El positivo de la §9 **no se debe al tope**, y no
+hay ninguna razón para regenerar nada con listas cortas. `uno_global` vuelve a ser catastrófico
+(−0,3335 sin tope, 1 acierto de 39) y empeorando con la longitud, lo que confirma por tercera vez que
+el decoder espera rangos **por lista**.
+
+### 10.2. Comprobación de consistencia entre los dos scripts
+
+El barrido daba +0,0031 con tope 400 sobre 39 dianas y `confirm_truncation` +0,0144 sobre las 61, así
+que se comprobó diana por diana antes de escribir nada:
+
+```
+dianas comunes 61 | solo barrido [] | solo confirmacion []
+mediana barrido   0.014431
+mediana confirmac 0.014431
+diferencias > 1e-9: 0 de 61
+```
+
+**Idénticos bit a bit.** La diferencia era solo que la mitad de exploración de 39 dianas quedó sesgada
+a la baja por el sorteo. Queda como aviso de lectura: **la mediana de una mitad sorteada puede quedar
+muy lejos de la del conjunto entero**, así que una mediana de media muestra no se compara con una de
+muestra completa sin decirlo.
+
+### 10.3. La lectura que sí queda en pie [hipotesis]
+
+Si la configuración no explica la diferencia entre el No-Go de la §4y y el Go de la §9, lo que queda es
+**el conjunto de dianas**:
+
+- §4y: las **25 de mayor ‖delta‖** de un conjunto derivado del test de VCC 2025. Margen +0,0156,
+  p = 0,578.
+- §9: **61 sorteadas al azar** del split retenido oficial de Arc. Margen +0,0144, p = 0,0099.
+
+Las medianas son casi iguales; lo que cambia es la dispersión y la tasa de acierto, 15 de 25 frente a
+41 de 61. Encaja con el Spearman **−0,484** de la §4y: cuanto más fuerte la perturbación verdadera,
+peor le va al modelo. Es decir, el modelo bate al prior en un conjunto **representativo** y pierde en
+las perturbaciones más fuertes, que es justo lo que seleccionamos en efecto25.
+
+Está etiquetado como hipótesis porque **no se ha probado**: ninguna prueba ha comparado los dos
+conjuntos. Su falsación es barata y no gasta GPU: calcular Spearman(margen, ‖delta verdadero‖) sobre
+las 61. Si sale negativo otra vez, la hipótesis se sostiene; si sale nulo, lo que diferencia a los dos
+lotes es otra cosa y hay que buscarla. Esa medición es **descriptiva** y no toca la §9, cuyo veredicto
+ya está cerrado.
+
+### 10.4. Qué NO cambia de la sección 9
+
+El veredicto de la §9 se mantiene entero: la prueba prerregistrada se aplicó a la combinación escrita
+antes de generar, y que esa combinación resulte no ser la mejor **no invalida su resultado**, porque
+lo que se probó fue «el modelo bate al prior con esta configuración», no «esta configuración es
+óptima». Lo que sí queda retirado es cualquier lectura de que el tope 400 aporte algo.
