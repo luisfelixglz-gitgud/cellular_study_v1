@@ -140,3 +140,42 @@ def test_un_json_roto_se_trata_como_ausente(tmp_path):
 def test_el_payload_marca_complete_solo_al_llegar_al_minimo():
     assert ghb.payload("MYC", "nf4", CONTRACT, [row(0, True)], 1, 5)["complete"] is False
     assert ghb.payload("MYC", "nf4", CONTRACT, [], 5, 5)["complete"] is True
+
+
+# ------------------------------------------------- celulas control por replica
+def test_parse_cell_idx_una_sola_deja_el_contrato_como_antes():
+    assert ghb.parse_cell_idx("0") == (0,)
+
+
+def test_parse_cell_idx_lista_en_orden():
+    assert ghb.parse_cell_idx("0,7, 13") == (0, 7, 13)
+
+
+@pytest.mark.parametrize("texto", ["", " , ", "0,0", "a", "-1"])
+def test_parse_cell_idx_rechaza_lo_que_no_es_una_lista_de_celulas(texto):
+    with pytest.raises(ValueError):
+        ghb.parse_cell_idx(texto)
+
+
+def test_celula_de_es_determinista_y_reparte_en_redondo():
+    celdas = (0, 1, 2)
+    assert [ghb.celula_de(s, celdas) for s in range(6)] == [0, 1, 2, 0, 1, 2]
+    # una semilla reanudada cae en la misma celula que si se generara del tiron
+    assert ghb.celula_de(4, celdas) == 1
+
+
+def test_grupos_por_celula_agrupa_primero_por_celula_para_no_perder_el_batch():
+    grupos = ghb.grupos_por_celula(range(6), (0, 1, 2), 2)
+    assert grupos == [(0, [0, 3]), (1, [1, 4]), (2, [2, 5])]
+    for celda, seeds in grupos:
+        assert all(ghb.celula_de(s, (0, 1, 2)) == celda for s in seeds)
+
+
+def test_grupos_por_celula_con_una_sola_celula_no_cambia_el_reparto_de_antes():
+    assert ghb.grupos_por_celula(range(6), (0,), 2) == [(0, [0, 1]), (0, [2, 3]), (0, [4, 5])]
+
+
+def test_grupos_por_celula_respeta_el_tope_de_batch():
+    grupos = ghb.grupos_por_celula(range(12), (0, 1), 3)
+    assert all(len(seeds) <= 3 for _, seeds in grupos)
+    assert sorted(s for _, seeds in grupos for s in seeds) == list(range(12))

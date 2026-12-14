@@ -1531,6 +1531,68 @@ lo que se probó fue «el modelo bate al prior con esta configuración», no «e
 
 ---
 
+## 11. Prerregistro del lote con célula control variable (escrito ANTES de generar)
+
+Cierra la limitación **6** de la sección 5: en todos los lotes hasta hoy las réplicas comparten
+`cell_idx`, así que miden ruido de muestreo del modelo y **cero** variación de estado celular, y la
+media de la predicción no estima la media poblacional que pide la métrica [paper M.3.3.2].
+
+### 11.1. Diseño: tres células, dos réplicas por célula
+
+`controls_sample.json` trae **100 células** para `k562`, con `cell_id`, `expression` y
+`prompt_sentence`, y la lista de 18.238 genes es del dataset, no de la célula.
+
+Seis réplicas repartidas en **tres células, dos por célula**. El reparto es
+`celdas[seed % len(celdas)]`, determinista, así que una semilla reanudada tras una desconexión cae
+siempre en la misma célula.
+
+Por qué tres y no seis, que es la pregunta obvia: con **seis células y una réplica cada una no hay
+ningún par dentro de la misma célula** (0 intra, 15 inter), y sin pares intra los dos términos de
+varianza no se separan. Con tres células y dos réplicas hay **3 pares intra y 12 inter**, que es el
+mismo esquema de la calibración NF4 contra bf16 (§4m). Seis células **con** pares intra exigirían 12
+réplicas, el doble de tiempo.
+
+Por qué dos réplicas por célula y no una: las réplicas de un grupo comparten el prompt, y el prompt
+depende de la célula, así que una célula por réplica obliga a `--batch 1`. En la L4 eso es 9,4 tok/s
+contra 18,3 de grupo, es decir el mismo diseño al doble de coste. Agrupando las semillas por célula el
+`--batch 2` se conserva.
+
+Coste: **unas 8,5 h en L4 bf16** (8,4 min/diana medidos en el lote oficial) y **unas 12,2 h en la
+RTX 5070 en NF4** (61 × 6 × 120 s/réplica medidos en la 5070; estimado derivado de un tiempo por
+réplica, no de una corrida de 61).
+
+### 11.2. Qué NO es este lote
+
+- **No repite la prueba de la §9 ni la sustituye.** El contrato cambia a propósito, así que
+  `scripts/contract_diff.py` se negará a compararlo con `holdout_k562_oficial`, y eso es lo correcto.
+- Lleva el contrato nuevo de la **§12**, es decir la línea `Source:` del fichero oficial, así que
+  tampoco por eso se mezcla con nada anterior.
+- Va en su **propio directorio** y, si se corre en NF4, con su propio informe: resultados de
+  precisiones distintas nunca comparten `--run-dir` (§5.1).
+- No se mide ninguna hipótesis nueva sobre el acierto del modelo. Mezclar dos preguntas en una corrida
+  es lo que ya se evitó en la §8.5.
+
+### 11.3. Lo que sí se prueba, prerregistrado aquí
+
+Sobre las cuatro métricas de `scripts/replicate_consistency.py` (`sign`, `jaccard_topk`, `rank_rho`,
+`lfc_rho`), comparar los pares **intra célula** contra los pares **inter célula** con Mann-Whitney
+bilateral y corrección FDR de Benjamini-Hochberg sobre esas cuatro pruebas, α 0,05.
+
+- Si los pares inter son **menos** parecidos que los intra, la variación de estado celular existe y
+  todo lo medido con `cell_idx` fijo subestima el ruido real.
+- Si no se distinguen, la célula control no aporta variación en esta configuración y la limitación 6
+  queda cerrada por medición en vez de por supuesto.
+- Con 3 pares intra por diana el poder por diana es nulo: la comparación se hace **agregando los pares
+  de las 61 dianas**, no diana por diana, y se dice en el resultado.
+
+### 11.4. Lo que NO se hará
+
+No se cambiará el número de células ni el reparto después de ver los números. No se elegirá la métrica
+que salga significativa: las cuatro se reportan siempre, con su FDR. No se usará este lote para volver
+a medir el margen contra el prior, porque su contrato es otro.
+
+---
+
 ## 12. DESVIACIÓN DE CONTRATO hallada el 2026-12-14: la línea `Source:` no era la del fichero oficial
 
 `controls_sample.json` trae, para cada una de sus 100 células de `k562`, un campo **`prompt_sentence`**

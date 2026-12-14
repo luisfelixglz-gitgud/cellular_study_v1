@@ -116,6 +116,49 @@ def n_usable_rows(rows: Sequence[dict]) -> int:
     return sum(1 for r in rows if (r.get("stats") or {}).get("usable"))
 
 
+def parse_cell_idx(texto: str) -> tuple[int, ...]:
+    """Las celulas control de `--cell-idx`, en orden y sin repetir.
+
+    Una sola celula deja el contrato identico al de los lotes anteriores, que es
+    lo que permite que `scripts/contract_diff.py` los siga dando por
+    comparables. Varias se escriben separadas por comas.
+    """
+    partes = [p.strip() for p in str(texto).split(",") if p.strip()]
+    if not partes:
+        raise ValueError("--cell-idx no puede quedar vacio")
+    try:
+        celdas = tuple(int(p) for p in partes)
+    except ValueError as exc:
+        raise ValueError(f"--cell-idx solo admite enteros separados por comas, no {texto!r}") from exc
+    if any(c < 0 for c in celdas):
+        raise ValueError("--cell-idx no admite indices negativos")
+    if len(set(celdas)) != len(celdas):
+        raise ValueError(f"--cell-idx trae indices repetidos: {texto!r}")
+    return celdas
+
+
+def celula_de(seed: int, celdas: Sequence[int]) -> int:
+    """Celula que le toca a una semilla. Determinista y sin estado: una semilla
+    reanudada cae siempre en la misma celula que si se hubiera generado del
+    tiron, asi que una desconexion no cambia el reparto."""
+    return celdas[seed % len(celdas)]
+
+
+def grupos_por_celula(seeds: Sequence[int], celdas: Sequence[int], batch: int) -> list[tuple[int, list[int]]]:
+    """Semillas agrupadas PRIMERO por celula y luego en lotes de `batch`.
+
+    El orden importa por coste, no por correccion: las replicas de un mismo
+    grupo comparten el prompt, y el prompt depende de la celula. Agrupar al
+    reves obligaria a batch 1 y mediria lo mismo al doble de tiempo (en la L4,
+    9,4 tok/s contra 18,3 de grupo).
+    """
+    salida: list[tuple[int, list[int]]] = []
+    for c in celdas:
+        suyas = [s for s in seeds if celula_de(s, celdas) == c]
+        salida.extend((c, g) for g in cal.batches(suyas, batch))
+    return salida
+
+
 def plan_target(
     existing: dict | None,
     *,
@@ -242,7 +285,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--shard", default="0/1", help="'i/N': fragmento disjunto de dianas para esta maquina")
     ap.add_argument("--limit", type=int, default=None, help="procesar solo las primeras dianas del fragmento")
-    ap.add_argument("--cell-idx", type=int, default=0, help="celula control de controls_sample.json")
+    ap.add_argument(
+        "--cell-idx",
+        default="0",
+        help="celulas control de controls_sample.json, separadas por comas. Una sola (p.ej. 0) deja el contrato IDENTICO al de los lotes anteriores. Varias reparten las semillas entre ellas, "
+        "de forma que las replicas de una misma celula midan ruido de muestreo y las de celulas distintas midan ademas variacion de estado celular (RISK 8.5)",
+    )
     ap.add_argument("--max-new-tokens", type=int, default=None, help="red de seguridad; por defecto 8192")
     ap.add_argument(
         "--max-genes",
@@ -289,6 +337,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.batch < 1:
         ap.error("--batch debe ser >= 1")
     try:
+        celdas = parse_cell_idx(args.cell_idx)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if len(celdas) > 1 and min_usable % len(celdas):
+        ap.error(
+            f"--replicates ({min_usable}) no es multiplo de las {len(celdas)} celulas: "
+            "el reparto quedaria desequilibrado y los dos terminos de varianza no se separan"
+        )
+    try:
         idx, total = parse_shard(args.shard)
     except ValueError as exc:
         ap.error(str(exc))
@@ -312,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
         "temperature": st.temperature,
         "max_new_tokens": max_new,
         "max_genes": max_genes,
-        "cell_idx": args.cell_idx,
+        "cell_idx": celdas[0] if len(celdas) == 1 else list(celdas),
         "stop_on_density": args.stop_on_density,
         # Politica de la linea `Source:`. Los lotes anteriores al 2026-12-14 no
         # llevan esta clave porque reconstruian la frase con una regla de
@@ -363,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         kg = cg.load_hub_json("kg_sentences.json", st.model_id)
         controls = cg.load_hub_json("controls_sample.json", st.model_id)
         _decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
-        control = cg.load_control_cell("k562", args.cell_idx, controls, mean_deltas)
+        controles = {c: cg.load_control_cell("k562", c, controls, mean_deltas) for c in celdas}
     except Exception as exc:
         print("".join(traceback.format_exception(exc)).rstrip())
         print(f"\nFALLO cargando los ficheros del contrato: {type(exc).__name__}: {exc}")
@@ -390,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n[{args.precision}] modelo cargado")
     if args.probe:
         target = todo[0][0]
-        prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
+        prompt = cg.build_prompt(cg.knockdown_text(target, kg), controles[celdas[0]])
         got = cal.generate(
             smp,
             prompt,
@@ -400,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
             stop_on_density=args.stop_on_density,
             max_genes=max_genes or None,
         )
-        gene_to_idx = {g: i for i, g in enumerate(control.genes)}
+        gene_to_idx = {g: i for i, g in enumerate(controles[celdas[0]].genes)}
         for row in got:
             s_ = cal.parse_stats(row["text"], gene_to_idx)
             print(
@@ -412,14 +469,21 @@ def main(argv: list[str] | None = None) -> int:
             )
         print("\nSonda terminada: no se ha escrito nada en --out-dir.")
         return 0
-    gene_to_idx = {g: i for i, g in enumerate(control.genes)}
+    # `genes` es del dataset, no de la celula: todas las celulas de
+    # controls_sample.json comparten la lista, asi que un solo indice vale.
+    genes = controles[celdas[0]].genes
+    for c, ctl in controles.items():
+        if ctl.genes != genes:
+            raise AssertionError(f"la celula {c} trae otra lista de genes")
+    gene_to_idx = {g: i for i, g in enumerate(genes)}
 
     for target, res in todo:
         rows = [dict(r) for r in res.kept_rows]
         n_ok = res.n_usable
-        prompt = cg.build_prompt(cg.knockdown_text(target, kg), control)
+        prompts = {c: cg.build_prompt(cg.knockdown_text(target, kg), ctl) for c, ctl in controles.items()}
         path = target_path(args.out_dir, target)
-        for group in cal.batches(list(res.seeds), args.batch):
+        for celda, group in grupos_por_celula(res.seeds, celdas, args.batch):
+            prompt = prompts[celda]
             if n_ok >= min_usable:
                 break
             try:
@@ -445,6 +509,7 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_GEN
             for row in got:
                 row["precision"] = args.precision
+                row["cell_idx"] = celda
                 row["stats"] = cal.parse_stats(row["text"], gene_to_idx)
                 row["off_contract_repeat"] = row["stats"]["first_repeat"]
                 rows.append(row)
@@ -459,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
                     "max_tokens": "TRUNCADA-tope",
                 }.get(row["stop_reason"], row["stop_reason"])
                 print(
-                    f"  {target:<10} semilla {row['seed']:<3} {row['seconds']:6.1f}s  "
+                    f"  {target:<10} semilla {row['seed']:<3} celula {celda:<3} {row['seconds']:6.1f}s  "
                     f"{row['n_new_tokens']:5d} tokens  prefijo {s_['n_genes_prefix']} genes  "
                     f"{row['tokens_per_s']} tok/s  pico {row['peak_gib_allocated']} GiB  {flag}  [{n_ok}/{min_usable}]"
                 )
