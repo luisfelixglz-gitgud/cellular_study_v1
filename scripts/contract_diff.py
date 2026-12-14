@@ -48,6 +48,10 @@ CAMPOS = (
     "max_genes",
     "cell_idx",
     "stop_on_density",
+    # Anadido el 2026-12-14: la linea `Source:` del prompt. Un lote anterior no
+    # lleva la clave y vale None, que es distinto de "oficial_si_existe", asi
+    # que los dos regimenes de prompt nunca se dan por comparables (RISK 12).
+    "source_sentence",
 )
 
 

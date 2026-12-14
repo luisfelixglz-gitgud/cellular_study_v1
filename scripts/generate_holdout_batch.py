@@ -314,6 +314,11 @@ def main(argv: list[str] | None = None) -> int:
         "max_genes": max_genes,
         "cell_idx": args.cell_idx,
         "stop_on_density": args.stop_on_density,
+        # Politica de la linea `Source:`. Los lotes anteriores al 2026-12-14 no
+        # llevan esta clave porque reconstruian la frase con una regla de
+        # desempate que no es la del contrato (RISK 12), asi que no se reanudan
+        # ni se comparan con estos: son otro prompt.
+        "source_sentence": "oficial_si_existe",
     }
     plan = {
         "targets_total": len(all_targets),

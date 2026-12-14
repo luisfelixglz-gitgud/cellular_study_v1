@@ -315,3 +315,32 @@ def test_el_mapa_sale_del_fichero_auditado_y_no_del_codigo():
 def test_un_mapa_inyectado_gana_al_del_fichero():
     """Para los tests y para otra linea celular: el mapa es un argumento."""
     assert cg.resolve_symbol("ALGO", {"OTRO": "x"}, {"ALGO": "OTRO"}) == ("OTRO", "OTRO")
+
+
+# ------------------------------------------------------ la frase `Source:`
+def test_source_sentence_usa_la_frase_oficial_cuando_existe():
+    ctrl = np.array([1.0, 3.0, 2.0, 0.0])
+    oficial = "FRASE DEL CONTRATO"
+    cel = cg.ControlCell("k562", ("A", "B", "C", "D"), ctrl, ctrl, oficial)
+    assert cg.source_sentence(cel) == oficial
+    assert f"Source: {oficial}" in cg.build_prompt("x", cel)
+
+
+def test_source_sentence_reconstruye_solo_si_el_fichero_no_la_trae():
+    ctrl = np.array([1.0, 3.0, 2.0, 0.0])
+    cel = cg.ControlCell("k562", ("A", "B", "C", "D"), ctrl, ctrl)
+    assert cg.source_sentence(cel) == "B C A"
+
+
+def test_build_source_sentence_desempata_de_forma_estable():
+    # tres genes empatados: el orden tiene que ser reproducible, no el que salga
+    expr = np.array([5.0, 5.0, 5.0, 1.0])
+    frase = cg.build_source_sentence(expr, ("A", "B", "C", "D"))
+    assert frase == cg.build_source_sentence(expr, ("A", "B", "C", "D"))
+    assert frase.split()[-1] == "D"
+    assert sorted(frase.split()[:3]) == ["A", "B", "C"]
+
+
+def test_build_source_sentence_deja_fuera_los_ceros():
+    expr = np.array([2.0, 0.0, 1.0])
+    assert cg.build_source_sentence(expr, ("A", "B", "C")) == "A C"
