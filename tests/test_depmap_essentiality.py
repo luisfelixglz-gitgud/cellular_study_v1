@@ -89,3 +89,12 @@ def test_cli_escribe_json_valido(tmp_path):
     saved = json.loads(out_path.read_text(encoding="utf-8"))
     assert saved["summary"]["n_matched_depmap"] == 4
     assert saved["by_target"]["MYC"]["gene_effect"] == pytest.approx(-1.85)
+
+
+def test_extract_pearson_margins_confirmacion_format():
+    payload = {"margenes_por_diana": {"MYC": -0.05, "TP53": 0.08, "BAD": None}}
+    margins = extract_pearson_margins(payload)
+    assert set(margins) == {"MYC", "TP53"}
+    assert margins["MYC"]["margin"] == pytest.approx(-0.05)
+    assert margins["MYC"]["model"] is None
+    assert margins["TP53"]["margin"] == pytest.approx(0.08)

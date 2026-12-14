@@ -90,30 +90,48 @@ def load_depmap_gene_effects(csv_path: Path, model_id: str = DEFAULT_K562_MODEL_
     raise KeyError(f"ModelID {model_id!r} no encontrado en {csv_path}")
 
 
-def extract_pearson_margins(recovery_report: dict[str, Any]) -> dict[str, dict[str, float]]:
-    """Extrae `{SYMBOL: {model, mean_shift, margin}}` desde `by_target` de normalized_recovery."""
+def extract_pearson_margins(
+    recovery_report: dict[str, Any],
+) -> dict[str, dict[str, float | None]]:
+    """Extrae `{SYMBOL: {model, mean_shift, margin}}` desde `by_target` o `margenes_por_diana`."""
     by_target = recovery_report.get("by_target")
-    if not isinstance(by_target, dict) or not by_target:
-        raise ValueError("El informe de recovery no contiene un diccionario 'by_target' valido")
+    if isinstance(by_target, dict) and by_target:
+        out: dict[str, dict[str, float | None]] = {}
+        for target, row in by_target.items():
+            if not isinstance(row, dict) or "pearson_delta" not in row:
+                continue
+            pd_block = row["pearson_delta"]
+            mod = pd_block.get("model")
+            ms = pd_block.get("mean_shift")
+            if mod is None or ms is None:
+                continue
+            mod_f, ms_f = float(mod), float(ms)
+            if not (math.isfinite(mod_f) and math.isfinite(ms_f)):
+                continue
+            out[target.strip().upper()] = {
+                "model": mod_f,
+                "mean_shift": ms_f,
+                "margin": mod_f - ms_f,
+            }
+        return out
 
-    out: dict[str, dict[str, float]] = {}
-    for target, row in by_target.items():
-        if not isinstance(row, dict) or "pearson_delta" not in row:
-            continue
-        pd_block = row["pearson_delta"]
-        mod = pd_block.get("model")
-        ms = pd_block.get("mean_shift")
-        if mod is None or ms is None:
-            continue
-        mod_f, ms_f = float(mod), float(ms)
-        if not (math.isfinite(mod_f) and math.isfinite(ms_f)):
-            continue
-        out[target.strip().upper()] = {
-            "model": mod_f,
-            "mean_shift": ms_f,
-            "margin": mod_f - ms_f,
-        }
-    return out
+    margenes = recovery_report.get("margenes_por_diana")
+    if isinstance(margenes, dict) and margenes:
+        out = {}
+        for target, val in margenes.items():
+            if val is None:
+                continue
+            val_f = float(val)
+            if not math.isfinite(val_f):
+                continue
+            out[target.strip().upper()] = {
+                "model": None,
+                "mean_shift": None,
+                "margin": val_f,
+            }
+        return out
+
+    raise ValueError("El informe no contiene un diccionario valido 'by_target' ni 'margenes_por_diana'")
 
 
 def _med_iqr(vals: list[float]) -> dict[str, float | int | None]:
