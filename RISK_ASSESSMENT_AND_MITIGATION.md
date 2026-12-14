@@ -1565,6 +1565,8 @@ réplica, no de una corrida de 61).
 
 - **No repite la prueba de la §9 ni la sustituye.** El contrato cambia a propósito, así que
   `scripts/contract_diff.py` se negará a compararlo con `holdout_k562_oficial`, y eso es lo correcto.
+- Lleva el contrato nuevo de la **§12**, es decir la línea `Source:` del fichero oficial, así que
+  tampoco por eso se mezcla con nada anterior.
 - Va en su **propio directorio** y, si se corre en NF4, con su propio informe: resultados de
   precisiones distintas nunca comparten `--run-dir` (§5.1).
 - No se mide ninguna hipótesis nueva sobre el acierto del modelo. Mezclar dos preguntas en una corrida
@@ -1588,3 +1590,62 @@ bilateral y corrección FDR de Benjamini-Hochberg sobre esas cuatro pruebas, α 
 No se cambiará el número de células ni el reparto después de ver los números. No se elegirá la métrica
 que salga significativa: las cuatro se reportan siempre, con su FDR. No se usará este lote para volver
 a medir el margen contra el prior, porque su contrato es otro.
+
+---
+
+## 12. DESVIACIÓN DE CONTRATO hallada el 2026-12-14: la línea `Source:` no era la del fichero oficial
+
+`controls_sample.json` trae, para cada una de sus 100 células de `k562`, un campo **`prompt_sentence`**
+que es la línea `Source:` tal cual. Nunca lo usamos: `build_prompt` la reconstruía con
+`build_source_sentence` a partir de `expression`. **No coinciden.**
+
+### 12.1. Qué se midió
+
+Sobre la célula 0, con el fichero del modelo:
+
+- Las dos frases llevan **1.000 genes** (`SOURCE_TOP_K`), de 6.219 con expresión positiva, y las dos
+  están ordenadas de mayor a menor. La ordenación no es el problema.
+- El problema son los **empates**. En la posición 24 hay tres genes a 3,878202: el fichero pone
+  `MT-ND2 RPL18A RPL11` y nosotros el orden inverso.
+- Como el corte en 1.000 cae dentro de una zona de empates, el desempate decide qué genes entran:
+  **16 genes de 1.000 difieren** entre nuestra frase y la oficial.
+
+### 12.2. El orden de los empates NO se deduce de lo que publica el fichero
+
+Se probaron las dos reglas obvias, cada una contra las 100 células:
+
+| regla | células que coinciden exacto |
+|---|---|
+| `np.argsort(-e, kind="stable")` (empates por índice creciente) | **0 de 100** |
+| `np.argsort(e, kind="stable")[::-1]` (empates por índice decreciente) | **0 de 100** |
+
+Y se contradicen entre células: en la célula 0 el fichero pone primero el gen de índice **mayor**
+(MT-ND2, 18225, antes que RPL11, 258), y en la célula 1 pone primero el de índice **menor**
+(RPS12 antes que MT-CYB). Es decir, el orden no es función de (expresión, índice): lo más probable es
+que se ordenara sobre un valor anterior al redondeo, donde esos empates no lo eran. **Con los datos
+publicados no es reproducible, así que se deja de adivinar.**
+
+### 12.3. Lo que se hace
+
+- `ControlCell` gana `source_sentence`, que `load_control_cell` rellena con el `prompt_sentence` del
+  fichero, y `build_prompt` usa esa frase para la línea `Source:`. Es **dato del contrato**, no una
+  regla inferida.
+- `build_source_sentence` se queda, porque la línea `Mean Global prediction:` se **calcula** sobre la
+  línea base y no viene en ningún fichero. Ahora ordena con `kind="stable"`: el `argsort` por defecto
+  es quicksort, que **no es estable**, así que hasta hoy el orden de los genes empatados era el que
+  saliera, no reproducible y dependiente de la versión de numpy. Eso era un fallo por sí solo.
+- El contrato del lote gana la clave `source_sentence: "oficial_si_existe"`, y `contract_diff` la
+  compara. Un lote anterior no la lleva, así que **no se reanuda ni se compara** con los nuevos: son
+  otro prompt, y mezclarlos sería mezclar dos entradas distintas en la misma diana.
+
+### 12.4. Qué significa para lo ya medido
+
+**No invalida la §9.** El arnés es coherente consigo mismo, y el competidor que reproduce el número
+publicado (el mean-shift, 0,30-0,35 contra 0,337) es determinista y **no depende del prompt en
+absoluto**, así que la escala, el control y la métrica siguen validados.
+
+Lo que sí es: una desviación de contrato **real, nueva y documentada**, que se suma a la lista de la
+sección 5 como limitación **10**, y un candidato más para el margen ocho veces menor que el publicado.
+Afecta al 1,6 % de los genes de la frase de entrada, así que no se promete nada: se mide. Prueba
+barata, cuando haya GPU: regenerar un puñado de dianas del lote oficial con la frase del fichero y
+comparar el margen contra las mismas dianas del lote actual, declarándolo descriptivo.

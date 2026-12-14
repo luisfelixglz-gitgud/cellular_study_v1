@@ -73,13 +73,37 @@ class ControlCell:
     genes: tuple[str, ...]
     ctrl_expr: np.ndarray
     baseline: np.ndarray  # max(0, ctrl_expr + mean_delta_global)
+    #: La frase `Source:` TAL CUAL viene en `controls_sample.json`. Es dato del
+    #: contrato, no una reconstruccion nuestra, y se usa siempre que exista.
+    source_sentence: str | None = None
 
 
 # ------------------------------------------------------------------- prompt
 def build_source_sentence(expr: np.ndarray, gene_names: Sequence[str], top_k: int = SOURCE_TOP_K) -> str:
-    """Vector de expresion -> top-K genes con expresion > 0, de mayor a menor."""
-    ranked = [gene_names[i] for i in np.argsort(expr)[::-1] if expr[i] > 0]
+    """Vector de expresion -> top-K genes con expresion > 0, de mayor a menor.
+
+    `kind="stable"` no es cosmetico. El `argsort` por defecto es quicksort, que
+    NO es estable, asi que el orden de los genes empatados era el que saliera:
+    no reproducible y distinto entre versiones de numpy. Medido el 2026-12-14
+    sobre `controls_sample.json`: en la celula 0 hay un empate a 3,878202 entre
+    MT-ND2, RPL18A y RPL11, y el corte en los 1.000 primeros cae dentro de una
+    zona de empates, asi que el desempate decide QUE 16 genes de 1.000 entran.
+
+    Esta funcion NO reproduce la frase oficial: el orden de los empates del
+    fichero del contrato no se deduce de los valores que publica (ver
+    RISK 12). Para la linea `Source:` se usa `ControlCell.source_sentence`,
+    que es el dato. Esta se queda para la linea `Mean Global prediction:`,
+    que se calcula y no viene en ningun fichero.
+    """
+    ranked = [gene_names[i] for i in np.argsort(expr, kind="stable")[::-1] if expr[i] > 0]
     return " ".join(ranked[:top_k])
+
+
+def source_sentence(control: ControlCell) -> str:
+    """La frase `Source:` del contrato, o la reconstruida si el fichero no la trae."""
+    if control.source_sentence:
+        return control.source_sentence
+    return build_source_sentence(control.ctrl_expr, control.genes)
 
 
 def build_prompt(perturbation_text: str, control: ControlCell) -> str:
@@ -87,7 +111,7 @@ def build_prompt(perturbation_text: str, control: ControlCell) -> str:
     return (
         f"{PROMPT_INSTRUCTION}\n\n"
         f"{perturbation_text}\n\n"
-        f"Source: {build_source_sentence(control.ctrl_expr, control.genes)}\n\n"
+        f"Source: {source_sentence(control)}\n\n"
         f"Mean Global prediction: {build_source_sentence(control.baseline, control.genes)}\n"
         "Target: "
     )
@@ -350,10 +374,12 @@ def load_control_cell(dataset: str, cell_idx: int, controls_data: Mapping, mean_
             f"controls_sample.json no trae el dataset {dataset!r}; disponibles: {sorted(controls_data)}"
         ) from exc
     genes = tuple(g.upper() for g in controls["genes"])
-    ctrl_expr = np.array(controls["cells"][cell_idx]["expression"], dtype=np.float32)
+    celda = controls["cells"][cell_idx]
+    ctrl_expr = np.array(celda["expression"], dtype=np.float32)
     md = {k.upper(): float(v) for k, v in mean_deltas.items()}
     mean_vec = np.array([md[g] for g in genes], dtype=np.float32)
-    return ControlCell(dataset, genes, ctrl_expr, np.maximum(0.0, ctrl_expr + mean_vec))
+    frase = celda.get("prompt_sentence")
+    return ControlCell(dataset, genes, ctrl_expr, np.maximum(0.0, ctrl_expr + mean_vec), frase or None)
 
 
 def load_decoder(dataset: str, model_id: str):
