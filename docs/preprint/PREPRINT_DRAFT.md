@@ -176,7 +176,20 @@ partial batch in a later session does not mix sampling regimes.
 Ground truth is pseudobulk per target, normalised to a 12,142-count library and natural `log1p`,
 with the control taken as the mean of the non-targeting pseudobulks `[paper M.2.2, M.3.3.2]`:
 `K562_gwps_raw_bulk_01.h5ad` (Replogle 2022), `nadig24_hepg2_preprocessed.h5ad` (8,802 shared
-genes) and `replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes). The truth source provides one
+genes) and `replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes). The three truth sources are **not built with the same
+operator**, and this bounds what can be compared. `K562_gwps_raw_bulk_01.h5ad` is a pseudobulk with
+one row per perturbation whose values are mean counts per cell, so a condition's profile is the
+*log of a mean*. The HepG2 and RPE1 files are single-cell AnnData already normalised and in `log1p`,
+whose native aggregation is a *mean of logs*; the two operators differ by Jensen's inequality (on
+cells of 0, 4 and 2 in `log1p`, the mean gives 2.00 and the log of the mean 3.04). The single-cell
+files can be harmonised to the K562 construction exactly, since `expm1` inverts `log1p` and recovers
+the per-cell normalised expression without needing raw counts (`biolab/truth_bulk.py`,
+`pseudobulk="log_of_mean"`); the reverse is impossible, because the K562 file is already averaged
+and its cells cannot be recovered. `[NEEDS OWNER DECISION]` The numbers reported here were measured
+with the files' native `mean_of_log`; whether the manuscript reports those, the harmonised ones, or
+both, is the owner's call, and the harmonised run costs CPU minutes. Separately, the depth to which
+the single-cell files were normalised is not published in them, so it is never asserted to be
+12,142. The truth source also provides one
 pseudobulk row per target and **no adjusted p-values**, so wherever the benchmark selects
 significant genes we substitute the top 200 by magnitude and say so.
 
@@ -478,11 +491,20 @@ hypothesis generation and a weak one for quantitative prediction.
 
 The relation to Pham et al. (2026) is a contrast of regimes rather than a disagreement. They
 report CellGemma trailing the mean-shift prior by −0.1435 across five out-of-distribution cohorts;
-the published benchmark reports it leading by +0.116 in-split; we measure +0.0144 in-split in
-K562, +0.0109 in HepG2 and −0.0158 in RPE1. Taken as a series, these are consistent with a model
-whose advantage over a population prior decays steeply as the input moves away from the training
-distribution, and which crosses zero somewhere short of a frankly out-of-distribution cohort — in
-our hands, already at a non-transformed cell line. Their finding that static gene-list attenuation
+the published benchmark reports it leading by +0.116 in-split; we measure a positive margin
+in-split in K562 (+0.0144) and in HepG2 (+0.0109) and a negative one in RPE1 (−0.0158).
+
+**These three numbers are not a series and must not be read as one.** They are not on a common
+scale: K562's truth is a pseudobulk whose per-condition profile is the log of a mean of counts,
+while HepG2's and RPE1's are single-cell files whose native aggregation is a mean of logs, and
+whose normalisation depth is not published (§2.5). Only the *sign* and the *within-tissue*
+comparison of model against prior are meaningful across the three. What the whole-profile result
+supports is therefore narrow and qualitative: the model's advantage over a population prior is
+positive in the two transformed lines and absent in the non-transformed one, and in no line does it
+approach the published margin. Any ordering of the magnitudes, including against the
+out-of-distribution figure of Pham et al., would compare five quantities from five designs with
+different truths, denominators and tissues, on no pre-specified axis. Their finding that static
+gene-list attenuation
 fails to generalise to held-out genes is a direct warning against the class of post-hoc fix we had
 considered and have not implemented.
 
@@ -535,11 +557,14 @@ precisely, not a ritual hedge.
    sampling rule, and the HepG2 run used 35 of 36 for reasons not recorded in the repository
    (§2.3). None of the three is the published benchmark, and we did not attempt to reproduce it.
 
-6. **The ground truth is one pseudobulk row per target with no adjusted p-values.** Where the
-   published benchmark selects significant genes, we substitute the top 200 by magnitude and
-   declare the substitution. The truth construction is identical in all three lines, so the
-   multi-tissue replication is *not* independent of this limitation: a systematic error in the
-   truth would propagate identically to all three results.
+6. **The ground truth has no adjusted p-values, and is not built the same way in the three
+   lines.** Where the published benchmark selects significant genes, we substitute the top 200 by
+   magnitude and declare the substitution. Beyond that, K562's profiles are a log of a mean of
+   counts and HepG2's and RPE1's a mean of logs, with an unpublished normalisation depth (§2.5), so
+   absolute Pearson values are **not comparable across tissues** — only the sign and the
+   within-tissue model-versus-prior comparison are. The three results are also not independent of
+   the shared weaknesses of this kind of truth: a systematic error in how a perturbation's profile
+   is summarised would propagate to all three.
 
 7. **Sentinel precision audits in HepG2 and RPE1 are n = 5.** Five targets cannot establish
    equivalence of precisions. The correct reading is "no degradation detected in five sentinels",
