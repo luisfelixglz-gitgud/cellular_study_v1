@@ -1923,3 +1923,42 @@ informes.
 El repositorio opera exclusivamente sobre el pipeline científico de inferencia y evaluación
 transcriptómica (`467 passed` en la suite científica). El único límite de alcance vigente en la
 matriz de riesgos es **R2** (dominio validado: K562).
+
+---
+
+## 16. Prerregistro §7.5 — Variable 1: respuesta de módulos biológicos sobre el residual (2026-12-15)
+
+Definición fijada **antes** de ejecutar el cálculo sobre las 61 dianas de `holdout_k562_oficial`
+(RISK §6.4):
+
+- **Módulos con fuente (`biolab/modules.py`):**
+  1. **`mito`:** `MITOCHONDRIAL_DNA` (genes codificados en el ADN mitocondrial).
+  2. **`antiox`:** `HALLMARK_REACTIVE_OXYGEN_SPECIES_PATHWAY` (Liberzon et al. 2015, *Cell Syst*
+     1:417-425; `shared_data/gene_sets/hallmark_reactive_oxygen_species_pathway.tsv`).
+- **Puntuación competitiva no paramétrica por diana y módulo $M$:**
+  $$\text{score}(v, M) = \text{median}(v[M]) - \text{median}(v[\text{fondo}])$$
+  sobre los genes compartidos entre el decoder y `K562_gwps_raw_bulk_01.h5ad`, usando `TOPE=400` y
+  `CONVENCION="cero_por_lista"` (`confirm_truncation.py`).
+- **Dos pruebas primarias (sobre `n = 61`, FDR Benjamini-Hochberg sobre los 2 módulos):**
+  1. **Señal en el residual específico ($\delta - \text{prior}$):**
+     `Spearman(score(delta_model - delta_ms, M), score(delta_true - delta_ms, M)) > 0`,
+     p-valor bilateral por permutación (10.000 permutaciones, semilla 0), `q (BH) <= 0.05`.
+  2. **Mejora en error absoluto frente a `mean-shift`:**
+     `|score(delta_model, M) - score(delta_true, M)| < |score(delta_ms, M) - score(delta_true, M)|`,
+     Wilcoxon pareado (`biolab.recovery.wilcoxon_signed_rank`), `q (BH) <= 0.05`.
+
+### 16.1 Resultados medidos (`holdout_k562_oficial`, `bf16`, `n = 61`)
+
+Informe archivado en `MyDrive/cellgemma/informes_efecto25/module_response_eval_bf16.json`:
+
+| Módulo (`n = 61`) | Residual Spearman `rho` (`p` / `q BH`) | Error abs. med (`model` vs `mean-shift`) | Victorias | Wilcoxon (`p` / `q BH`) | Veredicto |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`mito` (`MT-*`)** | **`+0.4774`** (`0.0002` / **`0.0004`**) | **`0.0604`** vs `0.0671` | **`40/61`** | `0.0070` / **`0.0140`** | **Pasa ambas** |
+| **`antiox` (Hallmark ROS)** | `+0.0807` (`0.5369` / `0.5369`) | `0.0087` vs `0.0090` | `35/61` | `0.1690` / `0.1690` | **No pasa (nulo)** |
+
+**Lectura:** sobre el residual $\delta - \text{prior}$, CellGemma captura de forma fuerte y
+estadísticamente significativa la respuesta del módulo **mitocondrial (`MT-*`)** (`rho = +0.477`,
+`q = 0.0004`) y reduce el error absoluto frente a `mean-shift` en `40/61` dianas (`q = 0.014`).
+En cambio, para **Hallmark ROS (`antiox`)** no hay señal medible sobre el residual en este lote
+(`q = 0.537`), por lo que no se debe usar `antiox` como variable predictiva en K562 sin nueva
+evidencia.
