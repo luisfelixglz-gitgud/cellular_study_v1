@@ -62,7 +62,9 @@ class BulkTruth:
     n_rows: dict[str, int]
     effect_p: dict[str, float]
     n_control_rows: int
-    depth: float
+    # `None` = la del propio fichero, no publicada (lector single-cell). Nunca
+    # se rellena con 12.142 por defecto: eso seria afirmar una escala.
+    depth: float | None
     core_control_only: bool
 
     def as_mapping(self, target: str) -> dict[str, dict]:
@@ -141,3 +143,226 @@ def read_bulk_truth(
         depth=float(depth),
         core_control_only=core_control_only,
     )
+
+
+# --------------------------------------------------------------- single-cell
+# `nadig24_hepg2_preprocessed.h5ad` y `replogle22_rpe1_preprocessed.h5ad` NO son
+# el pseudobulk de arriba: son AnnData single-cell YA normalizados y en log1p,
+# con una fila por celula, la diana en `obs["gene"]` y los controles marcados
+# "non-targeting" en esa misma columna. En RPE1 los simbolos estan en
+# `var_names` y no hay columna `var["gene_name"]`.
+#
+# Decisiones de lectura, declaradas aqui porque cambian la cantidad medida:
+#
+# 1. NO se vuelve a normalizar ni a aplicar log1p. Hacerlo sobre datos ya en
+#    log1p da una escala que no existe en ningun sitio. El despacho de
+#    `read_truth` va por ESTRUCTURA (la columna `obs["gene"]`) y no por el
+#    tamano de los valores: un intento anterior separaba los formatos por el
+#    maximo de `X` y rechazaba pseudobulks de cuentas pequenas, que son
+#    entradas legitimas.
+# 2. El operador de agregacion se ELIGE, porque los dos son construibles desde
+#    estos ficheros y NO dan lo mismo (desigualdad de Jensen: sobre celulas
+#    (0, 4, 2) en log1p, la media da 2.0 y el log1p de la media 3.04):
+#
+#    - `"mean_of_log"`: media sobre celulas de los valores ya en log1p. Es lo
+#      nativo del fichero y lo que coincide con `x_ctrl` = media de log1p
+#      [paper Ec. M.3].
+#    - `"log_of_mean"`: `log1p(media(expm1(X)))`. `expm1` es el inverso EXACTO de
+#      `log1p`, asi que no hacen falta las cuentas crudas.
+#
+#    Hasta aqui se creia que armonizar con K562 exigia las cuentas crudas, que
+#    estos ficheros no traen. NO es asi: `expm1` basta. Lo que sigue sin poder
+#    armonizarse es el sentido contrario, porque `K562_gwps_raw_bulk_01.h5ad` ya
+#    viene promediado (una fila por perturbacion y promotor, X = media de UMI
+#    por celula) y de ahi no se recuperan las celulas.
+#
+#    CUIDADO con llamar a esto "armonizado" a secas, porque son dos supuestos:
+#
+#    a) Que `X` sea `log1p` de cuentas normalizadas por profundidad y nada mas
+#       despues. Si el fichero lleva reescalado, z-score o seleccion de genes
+#       variables encima, `expm1` no devuelve expresion normalizada y el
+#       resultado no significa nada. `profundidad_implicita` lo diagnostica.
+#    b) Que la profundidad de normalizacion sea la misma que la de K562
+#       (12.142). Estos ficheros NO la publican, asi que `"log_of_mean"` es la
+#       construccion de K562 **salvo un factor de escala desconocido**, no
+#       exactamente la misma. Como `log1p` no es lineal, un factor distinto no
+#       se cancela en el delta. En Metodos se dice "aproximadamente armonizado"
+#       mientras la profundidad no este comprobada.
+#
+#    El defecto es `"mean_of_log"` porque es lo que miden los numeros que ya
+#    estan reportados; `"log_of_mean"` es el que deja los tres tejidos en la
+#    misma construccion. Cual de los dos entra al manuscrito lo decide el
+#    propietario, y el informe dice siempre cual se uso.
+# 3. La profundidad a la que se normalizo el fichero NO se publica en el. Se
+#    devuelve `depth=None`, que significa "la del fichero, desconocida", en vez
+#    de afirmar 12.142. Por eso los Pearson de tejidos distintos no se comparan
+#    entre si en valor absoluto, solo modelo contra prior dentro de un tejido.
+SC_GENE_COL = "gene"
+# Un valor de log1p sobre expresion normalizada rara vez pasa de ~10; una cuenta
+# cruda de un gen alto pasa de 100 sin esfuerzo. El umbral solo separa esos dos
+# mundos, no afina nada.
+LOG1P_MAX_PLAUSIBLE = 20.0
+
+
+def _sc_genes(adata) -> tuple[str, ...]:
+    if "gene_name" in adata.var:
+        return tuple(str(g).upper() for g in adata.var["gene_name"])
+    return tuple(str(g).upper() for g in adata.var_names)
+
+
+def parece_log1p(x: np.ndarray) -> bool:
+    """Heuristica: `X` ya viene en log1p y no son cuentas."""
+    return bool(x.size) and float(np.max(x)) <= LOG1P_MAX_PLAUSIBLE
+
+
+PSEUDOBULK_OPS = ("mean_of_log", "log_of_mean")
+
+
+def profundidad_implicita(path: Path) -> dict[str, float]:
+    """Diagnostico de los dos supuestos de `"log_of_mean"`, sobre el fichero real.
+
+    Si `X` es `log1p` de cuentas normalizadas a una profundidad `d`, entonces
+    `expm1(X).sum(axis=1)` vale `d` en cada celula. Devuelve la mediana, el
+    minimo, el maximo y el coeficiente de variacion de esas sumas:
+
+    - Sumas casi constantes y cerca de 12.142: misma construccion que K562.
+    - Casi constantes y lejos de 12.142: profundidad distinta, asi que
+      `"log_of_mean"` es la construccion de K562 salvo escala.
+    - Dispersas: el fichero NO es `log1p` de cuentas normalizadas a secas, y
+      entonces `"log_of_mean"` no se puede interpretar.
+
+    No decide nada: imprime el numero para que lo decida quien lo lea.
+    """
+    import anndata as ad
+
+    adata = ad.read_h5ad(path)
+    x = adata.X
+    x = np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=float)
+    sumas = np.expm1(x).sum(axis=1)
+    med = float(np.median(sumas))
+    return {
+        "n_celulas": int(sumas.size),
+        "mediana": med,
+        "min": float(sumas.min()),
+        "max": float(sumas.max()),
+        "cv": float(sumas.std() / med) if med else float("nan"),
+        "report_depth": float(REPORT_DEPTH),
+    }
+
+
+def agregar(x: np.ndarray, op: str) -> np.ndarray:
+    """Pseudobulk de un bloque de celulas ya en log1p, con el operador pedido."""
+    if op == "mean_of_log":
+        return x.mean(axis=0)
+    if op == "log_of_mean":
+        return np.log1p(np.expm1(x).mean(axis=0))
+    raise TruthBulkError(f"pseudobulk {op!r} desconocido; usa uno de {PSEUDOBULK_OPS}")
+
+
+def read_singlecell_truth(
+    path: Path,
+    wanted: set[str] | None = None,
+    *,
+    gene_col: str = SC_GENE_COL,
+    control_label: str = NON_TARGETING,
+    pseudobulk: str = "mean_of_log",
+) -> BulkTruth:
+    """Verdad desde un AnnData single-cell YA normalizado y en log1p.
+
+    `pseudobulk` elige el operador de agregacion sobre celulas, el mismo para la
+    diana y para el control: `"mean_of_log"` (nativo del fichero) o
+    `"log_of_mean"` (la construccion de K562, via `expm1`). Ver la nota 2 de la
+    cabecera de esta seccion: no dan lo mismo.
+
+    Falla ruidosamente si no reconoce el formato: nunca devuelve cero filas ni
+    un delta construido sobre un control vacio.
+    """
+    if pseudobulk not in PSEUDOBULK_OPS:
+        raise TruthBulkError(f"pseudobulk {pseudobulk!r} desconocido; usa uno de {PSEUDOBULK_OPS}")
+    import anndata as ad
+
+    adata = ad.read_h5ad(path)
+    if gene_col not in adata.obs:
+        raise TruthBulkError(
+            f"{path}: obs no trae {gene_col!r}; hay {sorted(adata.obs.columns)}. "
+            "Para el pseudobulk de K562 usa read_bulk_truth."
+        )
+    genes = _sc_genes(adata)
+    if not genes:
+        raise TruthBulkError(f"{path}: var no trae ni 'gene_name' ni var_names utilizables")
+
+    symbols = np.array([str(g).upper() for g in adata.obs[gene_col]])
+    es_control = symbols == control_label.upper()
+    if not es_control.any():
+        raise TruthBulkError(
+            f"{path}: ninguna celula con {gene_col}=={control_label!r}; sin control no hay delta. "
+            f"Valores presentes: {sorted(set(symbols))[:8]}"
+        )
+
+    x = adata.X
+    x = np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=float)
+    if x.shape[1] != len(genes):
+        raise TruthBulkError(f"{path}: X tiene {x.shape[1]} columnas y var {len(genes)} genes")
+    if (x < 0).any():
+        raise TruthBulkError(f"{path}: X tiene valores negativos, asi que no es log1p de expresion")
+    if not parece_log1p(x):
+        raise TruthBulkError(
+            f"{path}: X llega a {float(np.max(x)):.1f}, por encima de {LOG1P_MAX_PLAUSIBLE}, "
+            "asi que no parece estar ya en log1p. Este lector NO normaliza: si son cuentas, "
+            "usa read_bulk_truth."
+        )
+
+    control = agregar(x[es_control], pseudobulk)
+    delta, n_rows = {}, {}
+    for símbolo in sorted(set(symbols[~es_control])):
+        if wanted is not None and símbolo not in wanted:
+            continue
+        celulas = x[symbols == símbolo]
+        delta[símbolo] = agregar(celulas, pseudobulk) - control
+        n_rows[símbolo] = int(celulas.shape[0])
+    return BulkTruth(
+        genes=genes,
+        delta=delta,
+        n_rows=n_rows,
+        effect_p={},  # estos ficheros no traen energy_test_p_value
+        n_control_rows=int(es_control.sum()),
+        depth=None,  # la del fichero, no publicada: nunca se afirma 12.142
+        core_control_only=False,
+    )
+
+
+def es_singlecell(path: Path, gene_col: str = SC_GENE_COL) -> bool:
+    """`True` si el h5ad trae la diana en `obs[gene_col]`, como HepG2 y RPE1.
+
+    El despacho va por ESTRUCTURA y no por magnitudes. Un intento anterior
+    distinguia los dos formatos por el valor maximo de `X` (las cuentas crudas
+    son grandes, el log1p no), y esta mal: un pseudobulk de cuentas pequenas
+    cumple las dos condiciones, asi que esa heuristica rechazaba entradas
+    legitimas. La presencia de la columna si es decisiva.
+    """
+    import anndata as ad
+
+    try:
+        adata = ad.read_h5ad(path, backed="r")
+    except (OSError, KeyError, ValueError):
+        return False
+    try:
+        return gene_col in adata.obs
+    finally:
+        if getattr(adata, "file", None) is not None:
+            adata.file.close()
+
+
+def read_truth(path: Path, wanted: set[str] | None = None, **kwargs) -> BulkTruth:
+    """Despacha al lector que corresponde al formato del fichero.
+
+    Elige por estructura: si `obs` trae la columna de diana, es single-cell ya
+    en log1p; si no, es el pseudobulk de K562. Si el elegido falla, el fallo se
+    propaga tal cual, porque dice exactamente que le falta al fichero.
+    """
+    gene_col = kwargs.get("gene_col", SC_GENE_COL)
+    if es_singlecell(path, gene_col):
+        return read_singlecell_truth(
+            path, wanted, **{k: v for k, v in kwargs.items() if k in {"gene_col", "control_label", "pseudobulk"}}
+        )
+    return read_bulk_truth(path, wanted, **{k: v for k, v in kwargs.items() if k in {"depth", "core_control_only"}})
