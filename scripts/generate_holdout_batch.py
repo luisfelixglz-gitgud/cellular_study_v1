@@ -315,6 +315,11 @@ def main(argv: list[str] | None = None) -> int:
         default=REPO_ROOT / "data" / "holdout_runs" / "k562",
         help="un JSON por diana. En Colab, una ruta de Drive montado",
     )
+    ap.add_argument(
+        "--dataset",
+        default="k562",
+        help="dataset del decoder/control (p.ej. k562, hepg2, rpe1; def. k562)",
+    )
     ap.add_argument("--precision", choices=["nf4", "bf16"], default="nf4")
     ap.add_argument("--replicates", type=int, default=None, help="M aprovechables por diana (def. MIN_SAMPLES_CLEAN)")
     ap.add_argument(
@@ -408,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
     max_genes = cg.OFFICIAL_GENE_SLOTS if args.max_genes is None else args.max_genes
     contract = {
         "model_id": st.model_id,
-        "dataset": "k562",
+        "dataset": args.dataset,
         "temperature": st.temperature,
         "max_new_tokens": max_new,
         "max_genes": max_genes,
@@ -464,8 +469,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         kg = cg.load_hub_json("kg_sentences.json", st.model_id)
         controls = cg.load_hub_json("controls_sample.json", st.model_id)
-        _decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
-        controles = {c: cg.load_control_cell("k562", c, controls, mean_deltas) for c in celdas}
+        _decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
+        controles = {c: cg.load_control_cell(args.dataset, c, controls, mean_deltas) for c in celdas}
     except Exception as exc:
         print("".join(traceback.format_exception(exc)).rstrip())
         print(f"\nFALLO cargando los ficheros del contrato: {type(exc).__name__}: {exc}")
