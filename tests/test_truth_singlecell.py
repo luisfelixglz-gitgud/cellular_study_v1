@@ -1,0 +1,155 @@
+"""Lector de verdad single-cell ya normalizada en log1p (HepG2 y RPE1).
+
+`nadig24_hepg2_preprocessed.h5ad` trae `var["gene_name"]`; `replogle22_rpe1_
+preprocessed.h5ad` solo `var_names`. Los dos marcan los controles en
+`obs["gene"] == "non-targeting"` y traen X ya en log1p, no en cuentas.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from biolab.recovery import REPORT_DEPTH
+from biolab.truth_bulk import (
+    LOG1P_MAX_PLAUSIBLE,
+    TruthBulkError,
+    es_singlecell,
+    parece_log1p,
+    read_singlecell_truth,
+    read_truth,
+)
+
+ad = pytest.importorskip("anndata")
+pd = pytest.importorskip("pandas")
+
+
+def _h5ad_singlecell(tmp_path, *, con_gene_name: bool, nombre: str = "sc.h5ad", gene_col: str = "gene"):
+    """AnnData minimo con la forma de HepG2 (gene_name) o RPE1 (var_names)."""
+    x = np.array(
+        [
+            [1.0, 2.0, 0.0],  # non-targeting
+            [1.0, 2.0, 0.0],  # non-targeting
+            [2.0, 2.0, 0.0],  # AAA
+            [4.0, 2.0, 0.0],  # AAA
+            [1.0, 5.0, 0.0],  # BBB
+        ],
+        dtype=float,
+    )
+    obs = pd.DataFrame({gene_col: ["non-targeting", "non-targeting", "AAA", "AAA", "BBB"]})
+    obs.index = [f"c{i}" for i in range(x.shape[0])]
+    var = pd.DataFrame(index=["g1", "g2", "g3"])
+    if con_gene_name:
+        var["gene_name"] = ["GEN1", "GEN2", "GEN3"]
+    else:
+        var.index = ["GEN1", "GEN2", "GEN3"]
+    path = tmp_path / nombre
+    ad.AnnData(X=x, obs=obs, var=var).write_h5ad(path)
+    return path
+
+
+class TestParecelog1p:
+    def test_cuentas_crudas_no_parecen_log1p(self) -> None:
+        assert parece_log1p(np.array([[0.0, 350.0]])) is False
+
+    def test_valores_pequenos_parecen_log1p(self) -> None:
+        assert parece_log1p(np.array([[0.0, 3.4]])) is True
+
+    def test_el_umbral_es_inclusivo(self) -> None:
+        assert parece_log1p(np.array([[LOG1P_MAX_PLAUSIBLE]])) is True
+
+
+class TestReadSinglecellTruth:
+    def test_hepg2_con_gene_name(self, tmp_path) -> None:
+        t = read_singlecell_truth(_h5ad_singlecell(tmp_path, con_gene_name=True))
+        assert t.genes == ("GEN1", "GEN2", "GEN3")
+        assert t.n_control_rows == 2
+        # AAA: media de celulas (3,2,0) menos control (1,2,0)
+        assert np.allclose(t.delta["AAA"], [2.0, 0.0, 0.0])
+        assert np.allclose(t.delta["BBB"], [0.0, 3.0, 0.0])
+        assert t.n_rows == {"AAA": 2, "BBB": 1}
+
+    def test_rpe1_sin_gene_name_usa_var_names(self, tmp_path) -> None:
+        t = read_singlecell_truth(_h5ad_singlecell(tmp_path, con_gene_name=False))
+        assert t.genes == ("GEN1", "GEN2", "GEN3")
+        assert np.allclose(t.delta["AAA"], [2.0, 0.0, 0.0])
+
+    def test_no_afirma_la_profundidad_del_fichero(self, tmp_path) -> None:
+        t = read_singlecell_truth(_h5ad_singlecell(tmp_path, con_gene_name=True))
+        assert t.depth is None, "afirmar 12.142 sobre un fichero que no la publica es inventarla"
+
+    def test_no_renormaliza_ni_vuelve_a_logaritmar(self, tmp_path) -> None:
+        """El delta sale de los valores tal cual, sin pasar por log1p otra vez."""
+        t = read_singlecell_truth(_h5ad_singlecell(tmp_path, con_gene_name=True))
+        assert np.allclose(t.delta["BBB"], [0.0, 3.0, 0.0])
+
+    def test_wanted_filtra_las_dianas(self, tmp_path) -> None:
+        t = read_singlecell_truth(_h5ad_singlecell(tmp_path, con_gene_name=True), wanted={"BBB"})
+        assert set(t.delta) == {"BBB"}
+
+    def test_falla_ruidosamente_sin_columna_de_diana(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True, gene_col="perturbacion")
+        with pytest.raises(TruthBulkError, match="obs no trae 'gene'"):
+            read_singlecell_truth(p)
+
+    def test_columna_de_diana_configurable(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True, gene_col="perturbacion")
+        t = read_singlecell_truth(p, gene_col="perturbacion")
+        assert set(t.delta) == {"AAA", "BBB"}
+
+    def test_falla_ruidosamente_sin_controles(self, tmp_path) -> None:
+        x = np.array([[1.0, 2.0], [2.0, 2.0]], dtype=float)
+        obs = pd.DataFrame({"gene": ["AAA", "BBB"]}, index=["c0", "c1"])
+        var = pd.DataFrame(index=["GEN1", "GEN2"])
+        p = tmp_path / "sin_ctrl.h5ad"
+        ad.AnnData(X=x, obs=obs, var=var).write_h5ad(p)
+        with pytest.raises(TruthBulkError, match="ninguna celula"):
+            read_singlecell_truth(p)
+
+    def test_rechaza_cuentas_crudas_en_vez_de_tratarlas_como_log1p(self, tmp_path) -> None:
+        x = np.array([[10.0, 400.0], [10.0, 400.0], [20.0, 400.0]], dtype=float)
+        obs = pd.DataFrame({"gene": ["non-targeting", "non-targeting", "AAA"]}, index=["a", "b", "c"])
+        var = pd.DataFrame(index=["GEN1", "GEN2"])
+        p = tmp_path / "cuentas.h5ad"
+        ad.AnnData(X=x, obs=obs, var=var).write_h5ad(p)
+        with pytest.raises(TruthBulkError, match="no parece estar ya en log1p"):
+            read_singlecell_truth(p)
+
+    def test_rechaza_valores_negativos(self, tmp_path) -> None:
+        x = np.array([[1.0, -2.0], [1.0, -2.0], [2.0, -2.0]], dtype=float)
+        obs = pd.DataFrame({"gene": ["non-targeting", "non-targeting", "AAA"]}, index=["a", "b", "c"])
+        var = pd.DataFrame(index=["GEN1", "GEN2"])
+        p = tmp_path / "neg.h5ad"
+        ad.AnnData(X=x, obs=obs, var=var).write_h5ad(p)
+        with pytest.raises(TruthBulkError, match="negativos"):
+            read_singlecell_truth(p)
+
+
+class TestReadTruthDespacha:
+    def test_despacha_al_lector_single_cell(self, tmp_path) -> None:
+        t = read_truth(_h5ad_singlecell(tmp_path, con_gene_name=False))
+        assert np.allclose(t.delta["AAA"], [2.0, 0.0, 0.0])
+        assert t.depth is None
+
+    def test_despacha_al_pseudobulk_cuando_no_hay_columna_de_diana(self, tmp_path) -> None:
+        x = np.array([[2.0, 1.0], [1.0, 1.0], [1.0, 1.0]], dtype=np.float32)
+        obs = pd.DataFrame(index=["3_AAA_P1_ENSG1", "1_non-targeting_nt_E0", "2_non-targeting_nt_E0"])
+        var = pd.DataFrame({"gene_name": ["GEN1", "GEN2"]}, index=["g1", "g2"])
+        p = tmp_path / "pseudobulk.h5ad"
+        ad.AnnData(X=x, obs=obs, var=var).write_h5ad(p)
+        t = read_truth(p)
+        assert t.depth == REPORT_DEPTH, "el pseudobulk si normaliza y si afirma su profundidad"
+        assert set(t.delta) == {"AAA"}
+
+    def test_el_despacho_va_por_estructura_y_no_por_magnitudes(self, tmp_path) -> None:
+        """Un pseudobulk de cuentas pequenas no se confunde con log1p."""
+        x = np.array([[2.0, 1.0], [1.0, 1.0]], dtype=np.float32)
+        obs = pd.DataFrame(index=["3_AAA_P1_ENSG1", "1_non-targeting_nt_E0"])
+        var = pd.DataFrame({"gene_name": ["GEN1", "GEN2"]}, index=["g1", "g2"])
+        p = tmp_path / "cuentas_pequenas.h5ad"
+        ad.AnnData(X=x, obs=obs, var=var).write_h5ad(p)
+        assert es_singlecell(p) is False
+        assert read_truth(p).depth == REPORT_DEPTH
+
+    def test_es_singlecell_detecta_la_columna(self, tmp_path) -> None:
+        assert es_singlecell(_h5ad_singlecell(tmp_path, con_gene_name=True)) is True

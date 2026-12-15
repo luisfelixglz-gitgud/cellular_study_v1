@@ -62,7 +62,9 @@ class BulkTruth:
     n_rows: dict[str, int]
     effect_p: dict[str, float]
     n_control_rows: int
-    depth: float
+    # `None` = la del propio fichero, no publicada (lector single-cell). Nunca
+    # se rellena con 12.142 por defecto: eso seria afirmar una escala.
+    depth: float | None
     core_control_only: bool
 
     def as_mapping(self, target: str) -> dict[str, dict]:
@@ -141,3 +143,149 @@ def read_bulk_truth(
         depth=float(depth),
         core_control_only=core_control_only,
     )
+
+
+# --------------------------------------------------------------- single-cell
+# `nadig24_hepg2_preprocessed.h5ad` y `replogle22_rpe1_preprocessed.h5ad` NO son
+# el pseudobulk de arriba: son AnnData single-cell YA normalizados y en log1p,
+# con una fila por celula, la diana en `obs["gene"]` y los controles marcados
+# "non-targeting" en esa misma columna. En RPE1 los simbolos estan en
+# `var_names` y no hay columna `var["gene_name"]`.
+#
+# Decisiones de lectura, declaradas aqui porque cambian la cantidad medida:
+#
+# 1. NO se vuelve a normalizar ni a aplicar log1p. Hacerlo sobre datos ya en
+#    log1p da una escala que no existe en ningun sitio. El despacho de
+#    `read_truth` va por ESTRUCTURA (la columna `obs["gene"]`) y no por el
+#    tamano de los valores: un intento anterior separaba los formatos por el
+#    maximo de `X` y rechazaba pseudobulks de cuentas pequenas, que son
+#    entradas legitimas.
+# 2. El pseudobulk de una diana es la MEDIA sobre sus celulas de valores ya en
+#    log1p, y el control la media sobre las celulas non-targeting. El control
+#    coincide con la decision 2 de arriba (`x_ctrl` = media de log1p,
+#    [paper Ec. M.3]); el lado de la DIANA no: en K562 es log1p de la media de
+#    cuentas y aqui es media de log1p. Son operadores distintos (desigualdad de
+#    Jensen), asi que el delta de HepG2 y RPE1 NO esta en la misma construccion
+#    que el de K562. Se declara en el informe y NO se corrige aqui: corregirlo
+#    exigiria las cuentas crudas, que estos ficheros no traen.
+# 3. La profundidad a la que se normalizo el fichero NO se publica en el. Se
+#    devuelve `depth=None`, que significa "la del fichero, desconocida", en vez
+#    de afirmar 12.142. Por eso los Pearson de tejidos distintos no se comparan
+#    entre si en valor absoluto, solo modelo contra prior dentro de un tejido.
+SC_GENE_COL = "gene"
+# Un valor de log1p sobre expresion normalizada rara vez pasa de ~10; una cuenta
+# cruda de un gen alto pasa de 100 sin esfuerzo. El umbral solo separa esos dos
+# mundos, no afina nada.
+LOG1P_MAX_PLAUSIBLE = 20.0
+
+
+def _sc_genes(adata) -> tuple[str, ...]:
+    if "gene_name" in adata.var:
+        return tuple(str(g).upper() for g in adata.var["gene_name"])
+    return tuple(str(g).upper() for g in adata.var_names)
+
+
+def parece_log1p(x: np.ndarray) -> bool:
+    """Heuristica: `X` ya viene en log1p y no son cuentas."""
+    return bool(x.size) and float(np.max(x)) <= LOG1P_MAX_PLAUSIBLE
+
+
+def read_singlecell_truth(
+    path: Path,
+    wanted: set[str] | None = None,
+    *,
+    gene_col: str = SC_GENE_COL,
+    control_label: str = NON_TARGETING,
+) -> BulkTruth:
+    """Verdad desde un AnnData single-cell YA normalizado y en log1p.
+
+    Falla ruidosamente si no reconoce el formato: nunca devuelve cero filas ni
+    un delta construido sobre un control vacio.
+    """
+    import anndata as ad
+
+    adata = ad.read_h5ad(path)
+    if gene_col not in adata.obs:
+        raise TruthBulkError(
+            f"{path}: obs no trae {gene_col!r}; hay {sorted(adata.obs.columns)}. "
+            "Para el pseudobulk de K562 usa read_bulk_truth."
+        )
+    genes = _sc_genes(adata)
+    if not genes:
+        raise TruthBulkError(f"{path}: var no trae ni 'gene_name' ni var_names utilizables")
+
+    symbols = np.array([str(g).upper() for g in adata.obs[gene_col]])
+    es_control = symbols == control_label.upper()
+    if not es_control.any():
+        raise TruthBulkError(
+            f"{path}: ninguna celula con {gene_col}=={control_label!r}; sin control no hay delta. "
+            f"Valores presentes: {sorted(set(symbols))[:8]}"
+        )
+
+    x = adata.X
+    x = np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=float)
+    if x.shape[1] != len(genes):
+        raise TruthBulkError(f"{path}: X tiene {x.shape[1]} columnas y var {len(genes)} genes")
+    if (x < 0).any():
+        raise TruthBulkError(f"{path}: X tiene valores negativos, asi que no es log1p de expresion")
+    if not parece_log1p(x):
+        raise TruthBulkError(
+            f"{path}: X llega a {float(np.max(x)):.1f}, por encima de {LOG1P_MAX_PLAUSIBLE}, "
+            "asi que no parece estar ya en log1p. Este lector NO normaliza: si son cuentas, "
+            "usa read_bulk_truth."
+        )
+
+    control = x[es_control].mean(axis=0)
+    delta, n_rows = {}, {}
+    for símbolo in sorted(set(symbols[~es_control])):
+        if wanted is not None and símbolo not in wanted:
+            continue
+        celulas = x[symbols == símbolo]
+        delta[símbolo] = celulas.mean(axis=0) - control
+        n_rows[símbolo] = int(celulas.shape[0])
+    return BulkTruth(
+        genes=genes,
+        delta=delta,
+        n_rows=n_rows,
+        effect_p={},  # estos ficheros no traen energy_test_p_value
+        n_control_rows=int(es_control.sum()),
+        depth=None,  # la del fichero, no publicada: nunca se afirma 12.142
+        core_control_only=False,
+    )
+
+
+def es_singlecell(path: Path, gene_col: str = SC_GENE_COL) -> bool:
+    """`True` si el h5ad trae la diana en `obs[gene_col]`, como HepG2 y RPE1.
+
+    El despacho va por ESTRUCTURA y no por magnitudes. Un intento anterior
+    distinguia los dos formatos por el valor maximo de `X` (las cuentas crudas
+    son grandes, el log1p no), y esta mal: un pseudobulk de cuentas pequenas
+    cumple las dos condiciones, asi que esa heuristica rechazaba entradas
+    legitimas. La presencia de la columna si es decisiva.
+    """
+    import anndata as ad
+
+    try:
+        adata = ad.read_h5ad(path, backed="r")
+    except (OSError, KeyError, ValueError):
+        return False
+    try:
+        return gene_col in adata.obs
+    finally:
+        if getattr(adata, "file", None) is not None:
+            adata.file.close()
+
+
+def read_truth(path: Path, wanted: set[str] | None = None, **kwargs) -> BulkTruth:
+    """Despacha al lector que corresponde al formato del fichero.
+
+    Elige por estructura: si `obs` trae la columna de diana, es single-cell ya
+    en log1p; si no, es el pseudobulk de K562. Si el elegido falla, el fallo se
+    propaga tal cual, porque dice exactamente que le falta al fichero.
+    """
+    gene_col = kwargs.get("gene_col", SC_GENE_COL)
+    if es_singlecell(path, gene_col):
+        return read_singlecell_truth(
+            path, wanted, **{k: v for k, v in kwargs.items() if k in {"gene_col", "control_label"}}
+        )
+    return read_bulk_truth(path, wanted, **{k: v for k, v in kwargs.items() if k in {"depth", "core_control_only"}})
