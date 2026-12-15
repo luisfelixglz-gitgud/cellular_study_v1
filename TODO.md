@@ -529,6 +529,31 @@ hacer, por coste:
       `05_photobiology_engine/`, `biolab/homeostasis.py`, `biolab/photobiology.py`, `schema/` y sus
       tests. Todos los ítems anteriores de servidor, SQLite, homeostasis y fotobiología quedan
       **cerrados por alcance**.
-- [ ] **Siguiente paso activo (§7.5):** diseñar y medir las variables científicas del propietario
-      sobre los **genes nombrados** o el **residual $\delta - \text{prior}$** (nunca sobre el vector
-      completo de 18.238 genes).
+- [x] **Variables científicas (PRs #93–#95):** precisión en genes nombrados (`named_genes_accuracy.py`),
+      respuesta por módulos biológicos (`module_response_eval.py`) y consenso multicelular
+      (`multicell_consensus_filter.py`).
+
+## Roadmap de blindaje biomédico (2026-12-15)
+
+- [x] **Paso 1 (PR #97, GO):** Confusor mitocondrial (`MT-*` / ribosomales) — señal parcial en
+      `non_mito_non_ribo` confirmada ($\rho_{\text{partial}} = +0.4179$, $p = 0.0039$, $n = 48$).
+- [x] **Paso 2 (PR #98, GO):** Precisión de reversión de signo frente a `mean-shift` (`top50_named`:
+      73.21 %, $q = 0.0033$; `consensus_3cells`: 57.14 %, $q = 0.0106$).
+- [x] **Paso 3 (PR #99, GO):** Estratificación por fuerza del efecto (`delta_l2` `lower_half` vs
+      `upper_half`).
+- [ ] **Paso 4 (EN CURSO — PRs #100–#102):** Validación multi-tejido en **HepG2** (35 dianas
+      oficiales `PIE_splits`, `NF4`, 3 células reales `non-targeting`, 6 réplicas). Evaluar con
+      `nadig24_hepg2_preprocessed.h5ad`.
+- [ ] **Paso 4b — Blindaje `NF4` vs `bf16` (auditoría centinela):** Correr **5 dianas centinela**
+      de HepG2 en `bf16` (Colab L4, ~20–30 min) y medir concordancia pareada con
+      `scripts/nf4_vs_bf16_paired.py` (criterio: `sign_agreement > 98 %` y `lfc_spearman > 0.90`)
+      para demostrar empíricamente que la cuantización NF4 no degrada al cambiar de tejido. Repetir
+      la misma auditoría centinela en **RPE1**.
+- [ ] **Paso 4c — Célula sana (RPE1):** Extraer controles reales y correr 35–50 dianas oficiales
+      en RPE1 (línea no tumoral) para validar generalización fuera de cáncer.
+- [ ] **Paso 5 (tras regreso de Claude):** Validación en fármacos (**Tahoe** + DILIrank FDA) y
+      células primarias sanas (**Parse** PBMCs).
+- [ ] **Cobertura ampliada (opcional por lotes `--shard`):** Tras cerrar HepG2 + RPE1, ampliar
+      K562 con 150–200 dianas aleatorias estratificadas del split oficial de 838 para cerrar
+      cualquier objeción de sesgo de intersección.
+
