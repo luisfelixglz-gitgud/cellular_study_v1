@@ -153,3 +153,41 @@ class TestReadTruthDespacha:
 
     def test_es_singlecell_detecta_la_columna(self, tmp_path) -> None:
         assert es_singlecell(_h5ad_singlecell(tmp_path, con_gene_name=True)) is True
+
+
+class TestOperadorDePseudobulk:
+    """Los dos operadores son construibles y NO dan lo mismo (Jensen)."""
+
+    def test_expm1_es_el_inverso_exacto_de_log1p(self) -> None:
+        x = np.array([0.0, 0.5, 3.4, 9.4, 20.0])
+        assert np.allclose(np.log1p(np.expm1(x)), x, rtol=0, atol=1e-12)
+
+    def test_mean_of_log_es_el_defecto(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True)
+        assert np.allclose(
+            read_singlecell_truth(p).delta["AAA"], read_singlecell_truth(p, pseudobulk="mean_of_log").delta["AAA"]
+        )
+
+    def test_log_of_mean_reproduce_la_construccion_de_k562(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True)
+        t = read_singlecell_truth(p, pseudobulk="log_of_mean")
+        # AAA: celulas (2,4) en g1 contra control (1,1); todo via expm1/log1p
+        esperado = np.log1p(np.expm1(np.array([2.0, 4.0])).mean()) - np.log1p(np.expm1(np.array([1.0, 1.0])).mean())
+        assert np.isclose(t.delta["AAA"][0], esperado)
+
+    def test_los_dos_operadores_difieren(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True)
+        a = read_singlecell_truth(p, pseudobulk="mean_of_log").delta["AAA"]
+        b = read_singlecell_truth(p, pseudobulk="log_of_mean").delta["AAA"]
+        assert not np.allclose(a, b), "si coincidieran, la eleccion no importaria y no haria falta declararla"
+
+    def test_operador_desconocido_falla_ruidosamente(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True)
+        with pytest.raises(TruthBulkError, match="desconocido"):
+            read_singlecell_truth(p, pseudobulk="media")
+
+    def test_read_truth_pasa_el_operador(self, tmp_path) -> None:
+        p = _h5ad_singlecell(tmp_path, con_gene_name=True)
+        a = read_truth(p, pseudobulk="log_of_mean").delta["AAA"]
+        b = read_singlecell_truth(p, pseudobulk="log_of_mean").delta["AAA"]
+        assert np.allclose(a, b)

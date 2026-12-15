@@ -160,14 +160,28 @@ def read_bulk_truth(
 #    tamano de los valores: un intento anterior separaba los formatos por el
 #    maximo de `X` y rechazaba pseudobulks de cuentas pequenas, que son
 #    entradas legitimas.
-# 2. El pseudobulk de una diana es la MEDIA sobre sus celulas de valores ya en
-#    log1p, y el control la media sobre las celulas non-targeting. El control
-#    coincide con la decision 2 de arriba (`x_ctrl` = media de log1p,
-#    [paper Ec. M.3]); el lado de la DIANA no: en K562 es log1p de la media de
-#    cuentas y aqui es media de log1p. Son operadores distintos (desigualdad de
-#    Jensen), asi que el delta de HepG2 y RPE1 NO esta en la misma construccion
-#    que el de K562. Se declara en el informe y NO se corrige aqui: corregirlo
-#    exigiria las cuentas crudas, que estos ficheros no traen.
+# 2. El operador de agregacion se ELIGE, porque los dos son construibles desde
+#    estos ficheros y NO dan lo mismo (desigualdad de Jensen: sobre celulas
+#    (0, 4, 2) en log1p, la media da 2.0 y el log1p de la media 3.04):
+#
+#    - `"mean_of_log"`: media sobre celulas de los valores ya en log1p. Es lo
+#      nativo del fichero y lo que coincide con `x_ctrl` = media de log1p
+#      [paper Ec. M.3].
+#    - `"log_of_mean"`: `log1p(media(expm1(X)))`. `expm1` es el inverso EXACTO
+#      de `log1p`, asi que esto recupera la expresion normalizada por celula sin
+#      necesitar las cuentas crudas y reproduce la construccion de K562, donde
+#      cada fila de pseudobulk es `log1p` de la media de cuentas de sus celulas.
+#
+#    Hasta aqui se creia que armonizar con K562 exigia las cuentas crudas, que
+#    estos ficheros no traen. NO es asi: `expm1` basta. Lo que sigue sin poder
+#    armonizarse es el sentido contrario, porque `K562_gwps_raw_bulk_01.h5ad` ya
+#    viene promediado (una fila por perturbacion y promotor, X = media de UMI
+#    por celula) y de ahi no se recuperan las celulas.
+#
+#    El defecto es `"mean_of_log"` porque es lo que miden los numeros que ya
+#    estan reportados; `"log_of_mean"` es el que deja los tres tejidos en la
+#    misma construccion. Cual de los dos entra al manuscrito lo decide el
+#    propietario, y el informe dice siempre cual se uso.
 # 3. La profundidad a la que se normalizo el fichero NO se publica en el. Se
 #    devuelve `depth=None`, que significa "la del fichero, desconocida", en vez
 #    de afirmar 12.142. Por eso los Pearson de tejidos distintos no se comparan
@@ -190,18 +204,38 @@ def parece_log1p(x: np.ndarray) -> bool:
     return bool(x.size) and float(np.max(x)) <= LOG1P_MAX_PLAUSIBLE
 
 
+PSEUDOBULK_OPS = ("mean_of_log", "log_of_mean")
+
+
+def agregar(x: np.ndarray, op: str) -> np.ndarray:
+    """Pseudobulk de un bloque de celulas ya en log1p, con el operador pedido."""
+    if op == "mean_of_log":
+        return x.mean(axis=0)
+    if op == "log_of_mean":
+        return np.log1p(np.expm1(x).mean(axis=0))
+    raise TruthBulkError(f"pseudobulk {op!r} desconocido; usa uno de {PSEUDOBULK_OPS}")
+
+
 def read_singlecell_truth(
     path: Path,
     wanted: set[str] | None = None,
     *,
     gene_col: str = SC_GENE_COL,
     control_label: str = NON_TARGETING,
+    pseudobulk: str = "mean_of_log",
 ) -> BulkTruth:
     """Verdad desde un AnnData single-cell YA normalizado y en log1p.
+
+    `pseudobulk` elige el operador de agregacion sobre celulas, el mismo para la
+    diana y para el control: `"mean_of_log"` (nativo del fichero) o
+    `"log_of_mean"` (la construccion de K562, via `expm1`). Ver la nota 2 de la
+    cabecera de esta seccion: no dan lo mismo.
 
     Falla ruidosamente si no reconoce el formato: nunca devuelve cero filas ni
     un delta construido sobre un control vacio.
     """
+    if pseudobulk not in PSEUDOBULK_OPS:
+        raise TruthBulkError(f"pseudobulk {pseudobulk!r} desconocido; usa uno de {PSEUDOBULK_OPS}")
     import anndata as ad
 
     adata = ad.read_h5ad(path)
@@ -235,13 +269,13 @@ def read_singlecell_truth(
             "usa read_bulk_truth."
         )
 
-    control = x[es_control].mean(axis=0)
+    control = agregar(x[es_control], pseudobulk)
     delta, n_rows = {}, {}
     for símbolo in sorted(set(symbols[~es_control])):
         if wanted is not None and símbolo not in wanted:
             continue
         celulas = x[symbols == símbolo]
-        delta[símbolo] = celulas.mean(axis=0) - control
+        delta[símbolo] = agregar(celulas, pseudobulk) - control
         n_rows[símbolo] = int(celulas.shape[0])
     return BulkTruth(
         genes=genes,
@@ -286,6 +320,6 @@ def read_truth(path: Path, wanted: set[str] | None = None, **kwargs) -> BulkTrut
     gene_col = kwargs.get("gene_col", SC_GENE_COL)
     if es_singlecell(path, gene_col):
         return read_singlecell_truth(
-            path, wanted, **{k: v for k, v in kwargs.items() if k in {"gene_col", "control_label"}}
+            path, wanted, **{k: v for k, v in kwargs.items() if k in {"gene_col", "control_label", "pseudobulk"}}
         )
     return read_bulk_truth(path, wanted, **{k: v for k, v in kwargs.items() if k in {"depth", "core_control_only"}})
