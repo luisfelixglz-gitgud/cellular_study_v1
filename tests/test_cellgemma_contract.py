@@ -212,11 +212,11 @@ def test_la_deduplicacion_conserva_la_primera_y_no_la_ultima():
 
 
 def test_decode_lfc_registra_los_duplicados_para_poder_revisar_la_regla(control):
-    pytest.importorskip("torch")
-    out = cg.decode_lfc("+AAA -BBB +AAA", control, decoder=None)
+    torch = pytest.importorskip("torch")
+    out = cg.decode_lfc("+AAA -BBB +AAA", control, decoder=lambda feats, _base: torch.zeros(len(feats)))
     assert out.n_duplicates == 1
     assert out.duplicates == ("AAA",)
-    assert out.duplicate_positions == (3,)
+    assert out.duplicate_positions == (2,)
 
 
 # -------------------------------------------- cortador por densidad (sin torch)
