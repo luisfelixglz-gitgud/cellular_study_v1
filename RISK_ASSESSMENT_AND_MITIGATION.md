@@ -2072,3 +2072,37 @@ Excluidas mitocondriales directas (10): `COX5A`, `CYCS`, `MRPL38`, `MRPL39`, `MR
 **Conclusión (GO):** la señal del residual específico de CellGemma en `MT-*` **no** es un
 artefacto de dianas mitocondriales/ribosomales directas ni de esencialidad/viabilidad en DepMap
 (`rho_partial = +0.4179`, `p_perm = 0.0039` en las 48 dianas restantes).
+
+---
+
+## 20. Prerregistro Paso 2 — Inversiones de signo frente a `mean-shift` (2026-12-15)
+
+Definición fijada **antes** de ejecutar el cálculo sobre `holdout_k562_oficial` (`all_named` y
+`top50_named`) y `holdout_k562_cellidx` (`consensus_3cells`, 2 réplicas/célula), ambos en `bf16`
+con `TOPE = 400` y `CONVENCION = "cero_por_lista"`:
+
+- **Dos métricas por diana y subconjunto** (ignorando ceros exactos en `y_true`, `y_mod` o `y_ms`):
+  1. **`flip_precision`:** entre los genes donde **CellGemma contradice a `mean-shift`**
+     (`sign(y_mod) != sign(y_ms)`), fracción en la que **CellGemma tiene razón**
+     (`sign(y_mod) == sign(y_true)`). Se contrasta contra `0.50` con Wilcoxon pareado por diana
+     (`biolab.recovery.wilcoxon_signed_rank`, sin `scipy`) y FDR Benjamini-Hochberg sobre los 3
+     subconjuntos.
+  2. **`discordant_recovery`:** entre los genes donde **la verdad contradice a `mean-shift`**
+     (`sign(y_true) != sign(y_ms)`, donde `mean-shift` acierta 0 %), fracción que CellGemma
+     invierte correctamente (`sign(y_mod) == sign(y_true)`).
+- **Criterio Go/No-Go:** **Go** si `flip_precision > 50 %` con `q (BH) <= 0.05` en al menos uno
+  de los subconjuntos priorizados (`top50_named` o `consensus_3cells`), demostrando que cuando el
+  modelo contradice al promedio genérico acierta significativamente mejor que el azar.
+
+### 20.1 Resultados medidos (`sign_flip_eval_bf16.json`) — Veredicto: **GO**
+
+| Subconjunto | `n` (con flips) | Flips/diana (med) | `flip_precision` (med) | `>50 %` | Wilcoxon (`p` / `q BH`) | `discordant_recovery` (med) | Veredicto |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`all_named`** | `61` | `37` | `54.17 %` | `36/61` | `0.0874` / `0.0874` | `10.36 %` | NS |
+| **`top50_named`** | `56` | `6` | **`73.21 %`** | **`36/56`** | `0.0011` / **`0.0033`** | **`23.08 %`** | **Pasa** |
+| **`consensus_3cells`** | `57` | `14` | **`57.14 %`** | **`36/57`** | `0.0071` / **`0.0106`** | **`14.52 %`** | **Pasa** |
+
+**Conclusión (GO):** dentro de los subconjuntos priorizados, cuando CellGemma **contradice a
+`mean-shift`**, acierta significativamente por encima del azar: **`73.21 %`** en `top50_named`
+(`q = 0.0033`, rescatando `23.1 %` de los genes donde `mean-shift` falla) y **`57.14 %`** en
+`consensus_3cells` (`q = 0.0106`). Sin filtrar (`all_named`), la señal se diluye (`54.2 %`, NS).
