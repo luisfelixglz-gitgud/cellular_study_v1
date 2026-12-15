@@ -1827,3 +1827,96 @@ sobre las diferencias pareadas por diana, con FDR sobre las tres parejas.
 Aviso que va antes que los números, y también en la salida del script: cada célula aporta 2
 réplicas contra las 6 que promedia §9. Menos promedio es más ruido, así que estos márgenes se
 comparan **entre sí** y nunca con el +0,0144 publicado.
+
+---
+
+## 15. Cierre de la fase de validación en K562 (2026-12-15)
+
+Cierra los cuatro puntos pendientes de validación en `ESTADO_Y_TRASPASO_2026-12-15.md` (§7.1–§7.4),
+todos medidos en CPU contra `K562_gwps_raw_bulk_01.h5ad` (respaldado en
+`MyDrive/cellgemma/verdad/`) y sin mezclar precisiones. Todos los informes JSON quedan archivados
+en `MyDrive/cellgemma/informes_efecto25/` y `D:\AI\stuffforai\runs\informes_nf4\`.
+
+### 15.1 Margen por célula (`scripts/margin_by_cell.py`, descriptivo, `n = 61`)
+
+2 réplicas por célula, tope 400, `cero_por_lista` (`margin_by_cell_bf16.json` y
+`margin_by_cell_nf4.json`):
+
+| Célula | `bf16` mediana margen (gana) | `nf4` mediana margen (gana) |
+| :---: | :---: | :---: |
+| `0` | `+0.0066` (`41/61`) | `+0.0059` (`36/61`) |
+| `1` | `+0.0039` (`40/61`) | `+0.0057` (`39/61`) |
+| `2` | `+0.0062` (`42/61`) | `+0.0033` (`39/61`) |
+
+Comparaciones pareadas entre células (Wilcoxon con signo + BH):
+- **`bf16`:** `[0, 1]` dif `+0.0030` (`35/61`, `p = 0.0888`, `q = 0.1332`); `[0, 2]` dif `-0.0013`
+  (`25/61`, `p = 0.5068`, `q = 0.5068`); `[1, 2]` dif `-0.0009` (`25/61`, `p = 0.0538`, `q = 0.1332`).
+- **`nf4`:** `[0, 1]` dif `+0.0014` (`33/61`, `p = 0.7591`, `q = 0.9602`); `[0, 2]` dif `-0.0017`
+  (`30/61`, `p = 0.9602`, `q = 0.9602`); `[1, 2]` dif `-0.0021` (`24/61`, `p = 0.4074`, `q = 0.9602`).
+
+**Lectura:** aunque `cell_idx` cambia qué genes nombra el modelo (§14), **el margen contra
+`mean-shift` no depende de haber elegido `cell_idx 0`** en ninguna de las dos precisiones
+(`q >= 0.133` en `bf16`, `q = 0.960` en `nf4`). El veredicto de §9 (`41/61`) no es un artefacto de
+la célula elegida.
+
+### 15.2 Métrica secundaria DEG $R^2$ con $k = 20$ (`scripts/deg_r2.py`, PR #87)
+
+Medida sobre `holdout_k562_oficial` (`bf16`, `n = 61/61`, `deg_r2_oficial.json`) sobre **perfiles
+absolutos** normalizados a `12.142 + log1p` (`x_ctrl + delta`), seleccionando los top-20 genes
+compartidos por `|y_true_abs - x_ctrl|` (sustitución declarada de Wilcoxon FDR < 0.05 porque el
+pseudobulk no trae `p_adj`):
+
+- **`model_r2`:** mediana `0.8684` (Q25 `0.7837`, Q75 `0.9201`, IQR `0.1363`).
+- **`mean_shift_r2`:** mediana `0.8427` (Q25 `0.7542`, Q75 `0.9260`, IQR `0.1718`).
+- **Margen pareado (`model - mean_shift`):** mediana `+0.0061` (Q25 `-0.0142`, Q75 `+0.0642`, IQR
+  `0.0784`), `36/61` victorias, Wilcoxon `p = 0.0303`.
+- Referencia del informe `[paper Tabla M.2, casilla 3]`: `0.948` CellGemma frente a `0.924`
+  mean-shift (diferencia `+0.024`; aquí la diferencia entre medianas es `+0.0257`, en un nivel
+  absoluto más bajo por las diferencias de denominador y selección de DEGs declaradas).
+
+### 15.3 Efecto de la frase `Source:` oficial en célula 0 (`scripts/source_phrase_effect.py`, PR #88)
+
+Comparación descriptiva en `cell_idx = 0` entre `holdout_k562_cellidx` (`Source:` oficial del PR
+81) y `holdout_k562_oficial` (frase anterior, `M = 6`), tope 400, `cero_por_lista`
+(`source_phrase_effect_bf16.json`, `n = 61`):
+
+- **Primaria (`M = 2 vs M = 6`, lectura débil):** `new_med = +0.0066` (`41/61`) vs `old_med =
+  +0.0144` (`41/61`), `diff_med = -0.0024`, Wilcoxon `p = 0.0445`.
+- **Sensibilidad (`M = 4 todas c0 vs M = 6`):** `new_med = +0.0119` (`44/61`) vs `old_med =
+  +0.0144` (`41/61`), `diff_med = +0.0000`, Wilcoxon `p = 0.7001`.
+
+**Lectura:** la caída en `M = 2` es ruido por promediar menos réplicas; con `M = 4` la diferencia
+pareada desaparece (`diff_med = +0.0000`, `p = 0.7001`). Los 16/1.000 genes distintos de la frase
+`Source:` oficial no alteran el margen en célula 0.
+
+### 15.4 Calibración pareada `bf16` vs `NF4` (`scripts/nf4_vs_bf16_paired.py`, PR #89)
+
+Cierra el ABIERTO 2 de calibración de precisión comparando `margin_by_cell_bf16.json` y
+`margin_by_cell_nf4.json` sobre las 61 dianas y 3 células (`nf4_vs_bf16_paired.json`):
+
+| Bloque (`n = 61`) | `bf16` med | `nf4` med | `dif (bf16 − nf4)` | `bf16 > nf4` | `p` | `q (BH)` | Spearman `rho` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Célula `0` | `+0.0066` | `+0.0059` | `+0.0036` | `36/61` | `0.2052` | `0.6155` | `0.7376` |
+| Célula `1` | `+0.0039` | `+0.0057` | `+0.0005` | `32/61` | `0.7754` | `0.7754` | `0.8111` |
+| Célula `2` | `+0.0062` | `+0.0033` | `-0.0005` | `29/61` | `0.4578` | `0.6867` | `0.6079` |
+| **Media 3 células** | **`+0.0060`** | **`+0.0056`** | **`+0.0010`** | **`33/61`** | **`0.1378`** | — | **`0.8473`** |
+
+**Lectura:** no hay diferencia estadísticamente significativa entre `bf16` y `NF4` en ninguna célula
+(`q >= 0.615`) ni en la media (`dif = +0.0010`, `p = 0.1378`), y el ordenamiento entre dianas es
+fuertemente concordante (`Spearman rho = 0.8473`). `NF4` en la RTX 5070 local es estadísticamente
+equivalente a `bf16` en L4 para este régimen, manteniendo la regla de no mezclar directorios ni
+informes.
+
+### 15.5 Conclusión de la fase de validación y transición a §7.5
+
+1. **Qué queda validado con medida:** CellGemma en K562 supera de forma reproducible al `mean-shift`
+   tanto en Pearson $\Delta$ (§9: `41/61`, `p = 0.0099`) como en DEG $R^2$ ($k = 20$: `36/61`,
+   `p = 0.0303`). El margen no depende de la célula control elegida (§15.1), ni de la frase
+   `Source:` anterior (§15.3), ni de la esencialidad en DepMap (PR #78), ni se degrada en `NF4`
+   frente a `bf16` (§15.4).
+2. **Qué sigue acotando el uso:** la señal específica del modelo es real pero pequeña sobre el
+   vector completo de 18.238 genes porque ~17.500 genes reciben el prior global; la variabilidad
+   entre células vive sobre todo en los genes nombrados (`jaccard_topk`, §14).
+3. **Implicación directa para §7.5:** cualquier variable científica o heurística construida encima
+   de CellGemma debe operar sobre los **genes nombrados** o sobre el **residual $\delta - \text{prior}$**,
+   nunca sobre el vector decodificado completo de 18.238 genes.
