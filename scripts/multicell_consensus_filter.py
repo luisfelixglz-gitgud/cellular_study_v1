@@ -27,6 +27,7 @@ if str(REPO_ROOT) not in sys.path:  # pragma: no cover - arranque como script
 
 from biolab import recovery as rec  # noqa: E402
 from biolab import run_dir as rd  # noqa: E402
+from biolab.truth_bulk import PSEUDOBULK_OPS  # noqa: E402
 from scripts import truncation_sweep as ts  # noqa: E402
 from scripts.cell_consistency import equilibrar, replicas_por_diana  # noqa: E402
 from scripts.confirm_truncation import CONVENCION, TOPE  # noqa: E402
@@ -97,6 +98,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--run-dir", type=Path, required=True)
     p.add_argument("--truth-bulk", type=Path, required=True)
     p.add_argument("--por-celula", type=int, default=DEFAULT_POR_CELULA)
+    p.add_argument("--dataset", default="k562", help="dataset del decoder y de las celulas control")
+    p.add_argument(
+        "--controls-json",
+        type=Path,
+        default=None,
+        help="fichero local de celulas control (p. ej. shared_data/hepg2_controls_sample.json); "
+        "por defecto se baja controls_sample.json del hub",
+    )
+    p.add_argument(
+        "--pseudobulk",
+        choices=PSEUDOBULK_OPS,
+        default="mean_of_log",
+        help="operador de agregacion de la verdad single-cell (HepG2, RPE1). "
+        "mean_of_log: lo nativo del fichero. log_of_mean: la construccion de K562, "
+        "aproximada salvo la profundidad, que esos ficheros no publican. Se ignora "
+        "con el pseudobulk de K562, que no tiene celulas que agregar.",
+    )
     p.add_argument("--out", type=Path, required=True)
     return p
 
@@ -105,21 +123,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     from biolab import cellgemma as cg
     from biolab.config import load_settings
-    from biolab.truth_bulk import read_bulk_truth
+    from biolab.truth_bulk import read_truth
 
     def _load(p: Path) -> dict:
         return json.loads(p.read_text(encoding="utf-8"))
 
     prec = rd.assert_homogeneous(sorted(args.run_dir.glob("*.json")), _load)["precision"]
     crudas = replicas_por_diana(args.run_dir)
-    bulk = read_bulk_truth(args.truth_bulk, wanted=set(crudas))
+    bulk = read_truth(args.truth_bulk, wanted=set(crudas), pseudobulk=args.pseudobulk)
 
     st = load_settings()
-    controls_json = cg.load_hub_json("controls_sample.json", st.model_id)
-    decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
+    controls_json = (
+        json.loads(args.controls_json.read_text(encoding="utf-8-sig"))
+        if args.controls_json is not None
+        else cg.load_hub_json("controls_sample.json", st.model_id)
+    )
+    decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
 
     celdas = sorted({f["celda"] for filas in crudas.values() for f in filas})
-    controles = {c: cg.load_control_cell("k562", c, controls_json, mean_deltas) for c in celdas}
+    controles = {c: cg.load_control_cell(args.dataset, c, controls_json, mean_deltas) for c in celdas}
     c0 = controles[celdas[0]]
     gene_to_idx = {g: i for i, g in enumerate(c0.genes)}
     md = np.array([float(mean_deltas[g]) for g in c0.genes], dtype=float)
@@ -175,6 +197,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = summarize_consensus(per_target)
     report = {
         "preregistration": "RISK §18",
+        "dataset": args.dataset,
+        "run_dir": str(args.run_dir),
+        "pseudobulk": args.pseudobulk,
+        "truth_depth": bulk.depth,
         "precision": prec,
         "celdas": celdas,
         "por_celula": args.por_celula,
