@@ -1811,3 +1811,19 @@ anterior, no es un hallazgo nuevo.
 - Que las dos precisiones coincidan en dirección y en tamaño sobre lotes independientes es la
   réplica más limpia que tiene este proyecto hasta ahora, y de paso refuerza el veredicto de la
   calibración NF4 vs bf16.
+
+### 14.4 `scripts/margin_by_cell.py`: el margen de §9, célula a célula (descriptivo)
+
+Lo abre §14.3 y **no está prerregistrado**: se calcula después de haber visto que la célula cambia
+lo que el modelo nombra, así que no decide nada y no toca el veredicto de §9, que ya está
+publicado. El script lo imprime en su propia cabecera para que nadie lo lea como una prueba.
+
+Calcula, por diana y por célula, `Pearson(δ del modelo con esa célula, verdad) −
+Pearson(mean-shift de esa célula, verdad)`, con el tope 400 y `cero_por_lista` de §7.2 (los
+importa de `confirm_truncation.py`, no los redefine: si se pudieran mover aquí sería otra búsqueda
+contra la misma verdad). Después compara las células entre sí con Wilcoxon de rangos con signo
+sobre las diferencias pareadas por diana, con FDR sobre las tres parejas.
+
+Aviso que va antes que los números, y también en la salida del script: cada célula aporta 2
+réplicas contra las 6 que promedia §9. Menos promedio es más ruido, así que estos márgenes se
+comparan **entre sí** y nunca con el +0,0144 publicado.
