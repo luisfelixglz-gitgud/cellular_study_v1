@@ -186,9 +186,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ms_mean = np.mean(np.vstack([shifts[c] for c in celdas]), axis=0)
 
     per_target: dict[str, dict[str, Any]] = {}
+    missing_in_truth: list[str] = []
     prefix_lengths: list[int] = []
     for target, filas in sorted(crudas.items()):
         if target not in bulk.delta:
+            missing_in_truth.append(target)
             continue
         verdad = bulk.as_mapping(target)
         eq_filas = equilibrar(filas, args.por_celula)
@@ -251,12 +253,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "por_celula": args.por_celula,
         "tope": TOPE,
         "convencion": CONVENCION,
+        "n_targets_in_run_dir": len(crudas),
+        "missing_in_truth": missing_in_truth,
         "prefix_lengths": pref_stats,
         "summary": summary,
         "by_target": per_target,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    if missing_in_truth:
+        print(f"AVISO: {len(missing_in_truth)} dianas de --run-dir ausentes en la verdad: {missing_in_truth[:10]}")
 
     print(
         f"[prefix_lengths] n={pref_stats['n']} med={_fmt(pref_stats['median'], '.0f')} "

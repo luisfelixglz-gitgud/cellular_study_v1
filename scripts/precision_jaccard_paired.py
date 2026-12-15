@@ -28,9 +28,12 @@ Criterio de lectura, escrito ANTES de calcular nada:
 - Si `inter` baja con `q (BH) <= 0.05` sobre la familia de las metricas
   reportadas, queda medido que cambiar de precision cambia los genes nombrados,
   que es el resultado de Lee reproducido de forma independiente.
-- Las parejas se emparejan **por semilla y por celula**: una replica bf16 solo se
-  compara con la NF4 de su misma semilla y su misma celula. Comparar semillas
-  distintas mide muestreo, no precision.
+- Por defecto (`--pair-by cell`) las parejas `inter` se emparejan por
+  `(target, cell_idx)`: todas las combinaciones `(bf16, NF4)` sobre la misma
+  celula control, en igualdad de condiciones con `intra_bf16` e `intra_nf4`
+  (necesario cuando `bf16` corre con `batch=2` y `NF4` con `batch=1`, que
+  desplaza las semillas por celula). `--pair-by seed_cell` conserva el
+  emparejamiento estricto por `(seed, cell_idx)` cuando las semillas coinciden.
 
 Esto NO mezcla precisiones en un informe de resultados: es un informe de
 calibracion, que es el unico sitio donde la regla del proyecto permite ponerlas

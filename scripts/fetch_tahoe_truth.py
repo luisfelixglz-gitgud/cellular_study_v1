@@ -20,7 +20,7 @@ Por que existe este script:
 
 Uso (Windows):
     uv run --no-sync python scripts/fetch_tahoe_truth.py \
-        --out D:\\AI\\stuffforai\\truth\\tahoe_a549_5uM_truth.parquet
+        --out data/tahoe_a549_5uM_truth.parquet
 """
 
 from __future__ import annotations
@@ -197,26 +197,30 @@ def _read_hf_shard_with_retry(
     hf_path: str,
     fs: object,
     *,
+    columns: list[str] | None,
     cell_id: str,
     concentration_unit: str,
     max_retries: int = 4,
-) -> pa.Table:
+) -> tuple[pa.Table, list[str]]:
     import time
 
     last_exc: Exception | None = None
+    resolved_cols = columns
     for attempt in range(1, max_retries + 1):
         try:
-            schema_names = set(pq.read_schema(hf_path, filesystem=fs).names)
-            cols = [c for c in KEEP_COLUMNS if c in schema_names]
-            return pq.read_table(
+            if resolved_cols is None:
+                schema_names = set(pq.read_schema(hf_path, filesystem=fs).names)
+                resolved_cols = [c for c in KEEP_COLUMNS if c in schema_names]
+            table = pq.read_table(
                 hf_path,
                 filesystem=fs,
-                columns=cols,
+                columns=resolved_cols,
                 filters=[
                     ("Cell_ID_Cellosaur", "==", cell_id),
                     ("concentration_unit", "==", concentration_unit),
                 ],
             )
+            return table, resolved_cols
         except Exception as exc:
             last_exc = exc
             if attempt == max_retries:
@@ -256,15 +260,17 @@ def _process_hf_shards(
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     scanned = 0
     matched_rows = 0
+    cached_cols: list[str] | None = None
     for idx, shard in enumerate(shards, start=1):
         stem = _shard_stem(shard)
         done_marker = checkpoint_dir / f"{stem}.done"
         if done_marker.exists():
             continue
         hf_path = f"datasets/{repo_id}/{shard}"
-        table = _read_hf_shard_with_retry(
+        table, cached_cols = _read_hf_shard_with_retry(
             hf_path,
             fs,
+            columns=cached_cols,
             cell_id=cell_id,
             concentration_unit=concentration_unit,
         )
