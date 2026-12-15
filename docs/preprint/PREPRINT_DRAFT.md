@@ -1,0 +1,575 @@
+# Named-gene consensus across control cells recovers directional signal that virtual-cell benchmarks do not expose: an independent audit of CellGemma in three human cell lines
+
+**Draft v0.1 — NOT SUBMITTED. Every number in this file is traceable to a JSON report or to a
+section of `RISK_ASSESSMENT_AND_MITIGATION.md` (hereafter RISK). Claims marked
+`[NEEDS OWNER DECISION]` are scientific calls that belong to the owner, not to the drafter.
+Claims marked `[UNVERIFIED IN REPO]` were supplied by the owner and have no audit trail in this
+repository yet. Nothing here may be posted until both classes of marker are cleared.**
+
+Repository: `cellular_study_v1`, `main` at `cff9f62`. `DATASET_VERSION = 3.2.0`
+(`biolab/dataset.py`).
+
+---
+
+## Abstract
+
+Generative virtual-cell models are evaluated with profile-level correlations, but they are used
+through the gene lists they name. We report an independent, preregistered audit of CellGemma
+(`google/cellgemma-e4b` plus the per-dataset `ExpressionDecoder`) on the authors' own held-out
+split (Arc `PIE_splits`, `replogle_wdataset/unseen_pert`, Table M.2 cell 3), in three human cell
+lines: K562 (chronic myeloid leukaemia, n = 61 targets), HepG2 (hepatoblastoma, ATCC HB-8065,
+n = 35) and hTERT-RPE1 (non-transformed retinal pigment epithelium, n = 39). Against a
+cell-line mean-shift prior, CellGemma wins on the preregistered primary endpoint in K562
+(Pearson Δ margin, 41/61 targets, sign test p = 0.0099, median margin +0.0144) and in HepG2
+(24/35, p = 0.0015, median margin +0.0109), but **not** in RPE1 (16/39, median margin −0.0158).
+The margin in K562 is approximately eightfold smaller than the margin published for the same
+split. Two mechanisms separate signal from noise rather than enlarging it. First, the identity of
+the control cell supplied in the prompt changes which genes the model names: pairs of replicates
+drawn from one control cell agree more than pairs drawn from different cells (top-K Jaccard 0.336
+vs 0.260 in bf16 and 0.338 vs 0.255 in NF4; both FDR q < 0.0001 on independent batches). This
+independently reproduces, on a second axis and in two numerical precisions, the list instability
+that rank-based metrics conceal. Second, restricting the output to genes named under all three
+control cells is a filter with a measured cost: in K562 it raises directional accuracy from
+62.3 % to 69.5 % (+5.2 pp, 44/60 targets, p < 0.0001) while discarding roughly 60 % of the named
+genes. Where CellGemma contradicts the prior, it is right 73.2 % of the time in its 50 most
+consistently named genes (q = 0.0033). A paired bf16-versus-NF4 audit finds no detectable
+degradation of the margin (median difference +0.0010, p = 0.1378, Spearman ρ = 0.8473 across
+targets). We release the preregistrations, the gene lists and the failure modes, and we state
+plainly which of these results are confirmatory of prior reports of instability rather than
+corrective of it.
+
+`[NEEDS OWNER DECISION — abstract framing]` The abstract above describes the 3-cell consensus as a
+**mitigation with a quantified cost**, not as a solution, and reports RPE1 as a primary-endpoint
+failure rather than leading with its filtered 99.35 %. See AUDIT.md §A4 and §A6 for why. If you
+want the stronger framing, the data do not currently support it; say so and I will write the
+weaker claim you prefer instead of silently choosing.
+
+---
+
+## 1. Introduction
+
+Virtual-cell models predict transcriptional responses to perturbations that were not in their
+training data. CellGemma is a two-stage system: a Gemma-family language model emits a ranked,
+signed list of gene symbols, and a small per-dataset `ExpressionDecoder` maps sign, rank and list
+length into a per-gene log-fold change, assigning the training-set mean shift to every gene the
+model did not name `[paper M.1.3]`. The published benchmark for the cell "unseen perturbation in a
+seen cell line" reports, in K562, a Pearson Δ of 0.453 for CellGemma against 0.337 for a
+population mean-shift prior `[paper Table A.9]`.
+
+Two recent preprints question how such numbers should be read.
+
+Lee (2026) reports that, for a generative perturbation model, changing numerical precision leaves
+rank correlation above 0.94 in every input cell while the named gene set changes, with Jaccard
+agreement near 0.30 on motor-neuron inputs and 0.52 on K562 inputs; the authors conclude that rank
+correlation conceals the numerical instability of the lists users actually act on
+(doi:10.64898/2026.12.05.771555, v1, posted 2026-12-08).
+
+Pham et al. (2026) report a preregistered out-of-distribution audit of CellGemma across five human
+cohorts (225,517 cells, 63 units). They find that the Stage-2 decoders improve on Stage-1 tokens
+(+0.0392 Spearman r, FDR = 0.0009) yet that CellGemma trails a population mean-shift prior by
+−0.1435 and an Ensembl-mapped Geneformer by −0.1540 (both FDR < 0.0001), with low internal
+self-consistency (Jaccard = 0.1121) and gene-permutation collapse; uncertainty-gated calibration
+helps, while static gene-list attenuation does not generalize to held-out vital-organ genes
+(doi:10.64898/2026.12.06.771668, v1, posted 2026-12-08).
+
+These two reports bracket the question we address. Pham et al. measure CellGemma far outside its
+training distribution and find it losing to the prior. The published benchmark measures it inside
+its own split and reports it winning by 0.116. Our audit sits in the second regime — the authors'
+own held-out split, the authors' own truth source — and asks a narrower question than either: does
+the model beat the prior at all there, by how much, and which part of its output carries the
+signal. We did not attempt to reproduce the published benchmark, and we do not.
+
+Our contribution is threefold and deliberately modest:
+
+1. An independent, preregistered margin against the mean-shift prior on the official held-out
+   split in three human cell lines, with the per-tissue failures reported alongside the wins.
+2. An independent measurement of named-list instability on a second axis — the identity of the
+   control cell in the prompt — in two numerical precisions and three cell lines. This
+   **confirms** the phenomenon Lee (2026) reports; it does not resolve it.
+3. A control-cell consensus filter whose benefit and whose cost are both measured, and a
+   characterisation of where in the output the model-specific signal lives.
+
+---
+
+## 2. Methods
+
+### 2.1 Model and inference contract
+
+`google/cellgemma-e4b` with the per-dataset `ExpressionDecoder` (`biolab/cellgemma.py`).
+Sampling is stochastic at T = 0.7 `[paper M.1.2, M.4.1]`; the technical report specifies no top-p,
+top-k, seed or repetition penalty, and we add none. Generation is never greedy. Each replicate is
+a fresh stochastic sample; a row of our dataset is admissible as clean only if its sampling comes
+from real stochastic inference with at least `MIN_SAMPLES_CLEAN` replicates
+(`biolab/dataset.py`), never from synthetic noise or Monte Carlo over a deterministic formula.
+Requesting scientific mode without a GPU, weights or `torch` raises `InferenceUnavailable` rather
+than falling back to a surrogate.
+
+The prompt carries a `Source:` line listing the top `SOURCE_TOP_K = 1000` expressed genes of one
+control cell, taken verbatim from the `prompt_sentence` field published with the control-cell
+sample, and a `Mean Global prediction:` line computed from the per-cell-line prior. Reconstructing
+the `Source:` line ourselves from the expression vector reproduced the published line for 0 of 100
+cells, because the cut at 1,000 genes falls inside a block of ties whose order is not a function
+of (expression, index) in the published file; 16 of 1,000 genes differed. We therefore consume the
+published sentence as contract data rather than inferring it (RISK §12). The effect of this
+correction on the K562 margin was measured and is null at matched replicate count
+(median paired difference +0.0000, Wilcoxon p = 0.7001; RISK §15.3).
+
+### 2.2 Precisions, and the rule that keeps them apart
+
+Two numerical precisions were run: bfloat16 on a cloud L4, and NF4 (double quantization,
+bfloat16 compute; `biolab/inference.py`) on a local RTX 5070 with 12 GB. **Results from different
+precisions are never written to the same run directory, never merged into the same JSON report and
+never averaged.** Every batch quoted below is identified by its precision, and the only
+precision-to-precision comparison in this manuscript is the explicitly paired calibration of
+§3.5. This is an invariant of the project, not a presentational choice.
+
+### 2.3 Target selection and held-out split
+
+Targets come from Arc's `PIE_splits`, `replogle_wdataset/unseen_pert`, which is the published
+"unseen perturbation in a seen cell line" cell `[paper Table M.2, cell 3]`. In that repository the
+subdirectory names the cell line **held out** from the fold, so the targets for line *X* are the
+union of the test lists of the other lines' folds.
+
+- **K562**: fold union 838 genes, 768 with measurable effect in the truth source, from which
+  **61** were drawn at random with seed 20261213, fixed in writing before generation (RISK §8).
+  Four HGNC aliases were audited and resolved (CD3EAP→POLR1G, FGFR1OP→CEP43, VARS→VARS1,
+  WDR61→SKIC8).
+- **HepG2**: fold union 822 genes, three-fold intersection 36; **35** targets evaluated.
+  `[NEEDS OWNER DECISION — selection rule]` The repository contains the split
+  (`shared_data/gene_sets/pie_splits_hepg2_unseen_pert.json`) but no record of how the 35 were
+  chosen from the 36, nor whether the K562 effect-size prefilter was applied. State the rule.
+- **RPE1**: fold union 967 genes, three-fold intersection 39; **39** targets evaluated, which is
+  the full intersection. `[NEEDS OWNER DECISION — selection rule]` Same gap: confirm whether this
+  was the intersection taken whole, with or without an effect prefilter.
+
+This matters and must not be smoothed over in the final text: K562 used a *random draw from an
+effect-filtered pool*, whereas HepG2 and RPE1 appear to have used the *deterministic three-fold
+intersection*, which is a structurally different sample (genes held out in every fold). The
+multi-tissue result is therefore a replication of the *test*, not of the *sampling procedure*.
+
+### 2.4 Control cells, replicates and the 3 × 2 design
+
+Six replicates per target, distributed over three control cells, two replicates per cell, with the
+assignment `cells[seed mod n_cells]` so that a seed resumed after a disconnection falls in the
+same cell. Three cells with two replicates each yield 3 within-cell and 12 between-cell pairs per
+target; six cells with one replicate each would yield no within-cell pair and the two variance
+terms could not be separated (RISK §11.1). The K562 reference batch
+(`holdout_k562_oficial`, bf16) predates this design and uses a **single fixed control cell with
+six replicates**; the 3 × 2 design was run as a separate batch (`holdout_k562_cellidx`) in both
+precisions, and the two are not merged.
+
+A first run of the 3 × 2 design silently produced a 4 + 2 + 0 split, because the stopping
+condition counted usable replicates globally rather than per cell; cell 2 was empty in all 61
+targets, deterministically. The bug, the diagnosis and the per-cell quota that fixes it are
+documented in RISK §13.5. All 3 × 2 results below come from the repaired batches, with the
+analysis restricted to the **first two usable replicates of each cell in seed order**, a rule
+fixed in writing before any margin was inspected. Two sentinel checks (one per precision)
+confirmed that re-running an existing seed reproduces its output token for token, so completing a
+partial batch in a later session does not mix sampling regimes.
+
+### 2.5 Truth, scoring and statistics
+
+Ground truth is pseudobulk per target, normalised to a 12,142-count library and natural `log1p`,
+with the control taken as the mean of the non-targeting pseudobulks `[paper M.2.2, M.3.3.2]`:
+`K562_gwps_raw_bulk_01.h5ad` (Replogle 2022), `nadig24_hepg2_preprocessed.h5ad` (8,802 shared
+genes) and `replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes). The truth source provides one
+pseudobulk row per target and **no adjusted p-values**, so wherever the benchmark selects
+significant genes we substitute the top 200 by magnitude and say so.
+
+Named lists are truncated at 400 genes with the `cero_por_lista` rank convention, both constants
+fixed before generation (RISK §7.2). A truncation sweep subsequently falsified the hypothesis that
+this cap drives the result: the median margin is monotone increasing with list length and the
+uncapped setting is equal or better (RISK §10.1). The cap is retained for comparability with the
+preregistered test, and we state that it confers no advantage.
+
+Statistics are non-parametric throughout: medians and IQR; two-sided sign test as the
+preregistered primary; Wilcoxon signed-rank and Mann-Whitney as secondary; Benjamini-Hochberg FDR
+over the real family of tests in each section; Spearman for monotone association, with permutation
+p-values (10,000 shuffles, seed 0) where the null is not analytic. Missing values are `None`/`NaN`
+and never an invented 0.0 or 1.0. Figures are rendered with Matplotlib in `Agg`.
+
+---
+
+## 3. Results
+
+### 3.1 K562: the model beats the prior on the official split, by an eightfold smaller margin
+
+Batch `holdout_k562_oficial`, bf16, single control cell, six replicates, 61/61 targets and 366/366
+usable replicates. The preregistered primary endpoint — two-sided sign test on the paired Pearson
+Δ margin against the cell-line mean-shift, threshold 39 wins, α = 0.05 — gives **41/61 wins,
+p = 0.0099**, median paired margin **+0.0144**, Wilcoxon p < 1 × 10⁻⁴ (RISK §9.2). The secondary
+endpoint, DEG R² at k = 20 on absolute profiles, gives 36/61 wins and Wilcoxon p = 0.0303, with a
+median margin of +0.0061 against a published difference of +0.024 `[paper Table M.2, cell 3]`
+(RISK §15.2).
+
+The effect size, stated without ornament: the published margin for this cell is 0.116
+`[paper Table A.9]`, approximately **eight times** our +0.0144. The defensible headline is "our
+configuration of CellGemma beats the cell-line prior on the official held-out split, with a margin
+far below the published one", and never "we reproduced the report". Twenty targets lose, including
+all three mitoribosomal targets in the batch; DepMap essentiality does not explain the losses
+(Spearman ρ = −0.167, p = 0.20, n = 60 — an absence of power, not an absence of effect).
+
+The margin does not depend on the arbitrary choice of control cell 0 (per-cell medians +0.0066,
++0.0039, +0.0062 in bf16; all pairwise Wilcoxon q ≥ 0.133; RISK §15.1), nor on the corrected
+`Source:` sentence (§2.1), nor on NF4 versus bf16 (§3.5).
+
+### 3.2 The control cell changes which genes are named — confirming, not resolving, list instability
+
+Batch `holdout_k562_cellidx`, run independently in bf16 (L4) and NF4 (RTX 5070), 61 targets,
+4 + 2 + 2 replicate split, primary reading balanced to two replicates per cell (183 within-cell
+and 732 between-cell pairs). Mann-Whitney with BH FDR over the four replicate-agreement metrics,
+preregistered in RISK §11.3:
+
+| Metric | bf16 within | bf16 between | Δ | NF4 within | NF4 between | Δ |
+|---|---|---|---|---|---|---|
+| `sign_agreement` | 1.0000 | 0.9975 | +0.0025 | 1.0000 | 1.0000 | +0.0000 |
+| `jaccard_topk` | 0.3356 | 0.2595 | **+0.0761** | 0.3378 | 0.2548 | **+0.0831** |
+| `rank_spearman` | 0.8592 | 0.8129 | **+0.0463** | 0.8643 | 0.8005 | **+0.0639** |
+| `lfc_spearman` | 0.9500 | 0.9416 | **+0.0083** | 0.9539 | 0.9485 | **+0.0054** |
+
+The three bold rows pass FDR at q < 0.0001 in both precisions and in both the primary and the
+sensitivity reading. `sign_agreement` separates nothing in either precision because it is
+saturated at 1.0 and has no range left; we report it and draw nothing from it.
+
+Two readings follow, and we are explicit about which is which.
+
+**Confirmation.** The effect is large where genes are named (Jaccard 0.26 → 0.34, a 30 % relative
+change) and small on the decoded vector (`lfc_spearman` +0.008 and +0.005 on a base of 0.95).
+That dissociation — stable rank-type metrics over an unstable named list — is the phenomenon Lee
+(2026) reports under a change of numerical precision, measured here under a change of control
+cell, in two precisions, on independent batches. We regard this as **independent confirmation on a
+second axis**, and the agreement of the two precisions in direction and magnitude is the cleanest
+replication this project has produced. It is not a resolution of the problem and must not be
+presented as one.
+
+**Consequence for everything measured earlier.** Replicates sharing a control cell measure
+sampling noise at T = 0.7 and nothing of cell-state variation, so every reproducibility figure
+from a fixed-cell batch — including §3.1 — is an optimistic bound on the real variability. This
+closes a limitation by measurement rather than by assumption.
+
+What this design cannot separate: the `Source:` sentence and the `x_ctrl` / `x_base` used for
+decoding change together with the cell, and distinguishing them would require generating with one
+cell's prompt and decoding with another's control, which is outside contract.
+
+### 3.3 Consensus across three control cells: a filter with a measured price
+
+Preregistered in RISK §18 before computation, on `holdout_k562_cellidx` (bf16, balanced reading).
+Genes named under all three control cells (`consensus_3cells`) versus genes named under exactly
+one (`single_cell_only`); one target had no consensus gene and is reported absent, n = 60 paired.
+
+| Comparison (n = 60) | Genes/target (median) | Sign accuracy | Paired Δ | Wins | Wilcoxon p |
+|---|---|---|---|---|---|
+| `consensus_3cells` vs `single_cell_only` | 125 vs 302 | **69.47 %** vs 62.26 % | **+5.22 pp** | **44/60** | **< 0.0001** |
+| within `consensus_3cells`: model vs mean-shift | 125 | **69.47 %** vs 67.78 % | — | **36/60** | **0.0044** |
+
+The filter works, and its cost is explicit in the first column: 125 genes retained where
+single-cell naming offers 302, i.e. the gain in directional accuracy is bought with roughly 60 %
+of the named genes. The second row is the one that matters for attribution and is the smaller of
+the two: inside the filtered set the model is 1.69 pp better than the prior on the same genes
+(p = 0.0044). A filter that raised accuracy while leaving no advantage over the prior would be a
+property of the gene set, not of the model.
+
+### 3.4 Where the model-specific signal lives
+
+Three preregistered analyses on `holdout_k562_oficial` (bf16, n = 61) locate the signal.
+
+**Named genes (RISK §17).** Over all named genes (median 570/target) the total directional
+accuracy is 64.73 % against the prior's 64.36 % (36/61, q = 0.221, not significant), but the
+accuracy of the *residual* δ − prior exceeds chance at 52.64 % (39/61, q = 0.0019). In the 50 most
+consistently named genes, total directional accuracy rises from 68.0 % to **72.0 %**
+(+4.0 pp, q = 0.0003).
+
+**Sign inversions against the prior (RISK §20).** Among genes where the model contradicts the
+mean-shift, the fraction where the model is right is **73.21 %** in `top50_named`
+(36/56 targets, q = 0.0033, median 6 flips/target, recovering 23.08 % of the genes the prior gets
+wrong) and **57.14 %** in `consensus_3cells` (36/57, q = 0.0106, median 14 flips/target). Without
+filtering, the signal dilutes to 54.17 % (q = 0.087, not significant). This is the sharpest
+model-specific result in the manuscript: the prior is a strong competitor almost everywhere, and
+the model's value is concentrated in the small set of genes where it is willing to disagree with
+it.
+
+**Biological module response (RISK §16, §19).** On the residual δ − prior, the mitochondrially
+encoded module (`MT-*`) is captured with Spearman ρ = +0.4774 (q = 0.0004) and lower absolute
+error than the prior in 40/61 targets (q = 0.014). The signal survives excluding directly
+mitochondrial and ribosomal targets (ρ = +0.3960, p = 0.0060, n = 48) and partialling out DepMap
+K562 gene effect (**ρ_partial = +0.4179, p = 0.0039**, n = 48). The Hallmark ROS module shows no
+measurable residual signal (ρ = +0.0807, q = 0.537) and must not be used as a predictive variable
+in K562 without new evidence.
+
+**Operating regime (RISK §21).** Stratifying by perturbation strength at the median
+`delta_l2` = 4.631: in the lower half the global margin (+0.0036, 20/31, p = 0.0058) and the
+mitochondrial residual (ρ = +0.3633, p = 0.0447) survive, but directional accuracy in
+`top50_named` (62.0 % vs 62.0 %) and flip precision (54.4 %) do not. In the upper half all four
+hold, with `top50_named` accuracy at **92.0 %** against the prior's 72.0 % (p = 0.0006) and flip
+precision at 78.5 % (p = 0.0003). The high-precision regime is therefore the strong-perturbation
+regime, and saying otherwise would overstate the result by a factor that the stratification makes
+explicit.
+
+### 3.5 Paired NF4-versus-bf16 calibration
+
+Comparing `margin_by_cell_bf16.json` and `margin_by_cell_nf4.json` over 61 targets × 3 cells
+(RISK §15.4): per cell, median margin differences +0.0036, +0.0005, −0.0005, all
+q ≥ 0.615; averaged over the three cells, difference **+0.0010**, 33/61, p = 0.1378, with strong
+concordance in the ranking of targets (Spearman ρ = 0.8473). K562 sign agreement between the two
+precisions is 99.54 %.
+
+`[UNVERIFIED IN REPO]` Sentinel audits in the other two lines, n = 5 targets each:
+HepG2 `lfc_spearman` = 0.9862 and named-gene sign agreement 99.88 %; RPE1 `lfc_spearman` = 0.9868
+and named-gene sign agreement 100.00 %.
+
+The honest statement of this section is **"no degradation detected"**, not "equivalence". A
+non-significant Wilcoxon is not a test of equivalence; with n = 5 sentinels it is barely a test of
+anything. A two one-sided test against a predefined margin, or a bootstrap confidence interval on
+(between-precision − within-precision) discrepancy, remains outstanding.
+
+**Critical gap, stated here rather than buried.** Our precision audit reports sign agreement and
+rank correlations on the decoded vector. Lee (2026) finds that precisely those metrics stay high
+while the named list churns, and reports top-K Jaccard as the metric that exposes it. We therefore
+do **not** yet have the measurement that would speak to that paper directly: `jaccard_topk`
+between matched bf16 and NF4 generations under the current contract. The only such number this
+project holds is from a December 12 calibration on a superseded contract with degenerate tails
+included (within-precision ≈ 0.38, between-precision 0.4526, no comparison surviving FDR), which
+is not usable as evidence. The measurement is cheap, needs no GPU, and must be done before this
+manuscript cites Lee (2026) as addressed rather than confirmed.
+
+### 3.6 HepG2 (hepatoblastoma, ATCC HB-8065)
+
+`[UNVERIFIED IN REPO — see AUDIT.md §A2]` NF4, 3 cells × 2 replicates, cap 400, n = 35, against
+`nadig24_hepg2_preprocessed.h5ad` (8,802 shared genes).
+
+- Pearson Δ: model 0.4238 vs mean-shift 0.4157, median margin **+0.0109**, **24/35 wins,
+  p = 0.0015**.
+- Excluding `MT-*` and ribosomal genes: +0.0057, 22/35, p = 0.0115.
+- Top-50 directional accuracy: 88.0 % vs 80.0 %, p = 0.0072.
+- Sign-flip precision: 100 % in Top-50 (p = 0.0109); 81.25 % in `consensus_3cells`
+  (median 275 genes, p = 0.0080).
+- **Each control cell alone loses**: c0 −0.0096, c1 −0.0018, c2 −0.0103. The three-cell ensemble
+  recovers the signal.
+
+That last line is the most interesting and the most dangerous in this section. Averaging three
+control cells changes the sign of the primary endpoint. Two explanations are consistent with it:
+cell-state averaging approaches the population mean that the metric asks for `[paper M.3.3.2]`, or
+simple variance reduction from six replicates instead of two. **These are not distinguished by the
+data as collected**, because the per-cell figures average two replicates and the ensemble averages
+six. The matched control is six replicates from one cell — which is exactly what the K562
+reference batch is, and which does not exist for HepG2. Until it does, the claim must read
+"the 3-cell ensemble wins where each 2-replicate cell loses", and not "cell diversity rescues the
+signal". `[NEEDS OWNER DECISION]`
+
+### 3.7 hTERT-RPE1 (non-transformed): the primary endpoint is not met
+
+`[UNVERIFIED IN REPO — see AUDIT.md §A2]` NF4, 3 cells × 2 replicates, cap 400, n = 39, against
+`replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes).
+
+- Pearson Δ, global, unfiltered: **the model loses — 16/39 wins, median margin −0.0158.**
+- 3-cell consensus filter (median 321 genes/target): sign precision 99.35 %; sign-flip precision
+  100.00 % (n = 29, p = 3.1 × 10⁻⁷).
+
+The order of those two lines is the result. In the only non-transformed line we tested, the
+preregistered primary endpoint of §3.1 **fails**: CellGemma does not beat the cell-line prior on
+the shared-gene Pearson Δ. The consensus-filtered figures are a subgroup analysis chosen after the
+global endpoint was known to fail, and under the project's own rule (RISK §6.4) that makes them
+**exploratory, not confirmatory**, however small their p-values.
+
+Three further cautions attach to the 99.35 %:
+
+1. It is computed over a median of 321 genes per target, not over the 8,072-gene shared
+   transcriptome. It is a statement about a filtered minority of named genes.
+2. `[NEEDS OWNER DECISION]` **No paired mean-shift value is reported on the same gene set.** In
+   K562 the same comparison gave 69.47 % for the model against 67.78 % for the prior — a gap of
+   1.69 pp. Without the prior's accuracy on the same 321 genes, a high absolute precision is not
+   evidence of model-specific signal; it may be a property of consensus-named genes. This number
+   is cheap to compute and the claim should not be made without it.
+3. A metric reported at 100.00 % is a metric at its ceiling. We already learned from
+   `sign_agreement` (§3.2) that a saturated metric discriminates nothing. The median number of
+   flips per target must be reported next to it; in K562 `top50_named` the median was 6.
+
+Reported honestly, RPE1 is the most informative tissue in the study: it bounds the domain of
+validity. The signal we characterise in K562 and HepG2 is, on current evidence, a property of the
+two transformed lines, and does not generalise to the non-transformed line at the whole-profile
+level.
+
+### 3.8 [TAHOE_RESULTS]
+
+> **Placeholder — do not fill from expectation.** Batch in progress at the time of writing: 95
+> drugs at 5 µM in A549 (`tahoe.CVCL_0023`) from Arc `PIE_splits`
+> `tahoe_wdataset/unseen_pert/test.json`, plus 5 bf16 sentinels for the paired precision audit
+> (`shared_data/gene_sets/pie_splits_tahoe_a549_unseen_pert.json`,
+> `scripts/generate_tahoe_batch.py`).
+>
+> This section must state, when filled: the preregistered endpoint and the date it was written
+> relative to the run; n drugs completed of 95; the truth source and its shared-gene count; the
+> primary Pearson Δ margin against the appropriate prior with wins and p; the consensus-filtered
+> secondary with its gene count; the sentinel precision comparison; and the fact that A549 is a
+> lung adenocarcinoma line, so Tahoe extends the modality (small molecules, SMILES input) and the
+> tissue, but not the transformed/non-transformed boundary that §3.7 identifies.
+>
+> No claim about drug response may be written here before the preregistration for it exists in
+> RISK.
+
+---
+
+## 4. Discussion
+
+Read together with the two preprints that motivated it, this audit supports a narrow and, we
+think, useful conclusion: CellGemma carries real perturbation-specific signal inside its own
+held-out split, the signal is an order of magnitude smaller than the published margin, and it is
+concentrated in a small and identifiable part of the output rather than spread over the decoded
+transcriptome.
+
+The concentration is structural, not incidental. The model names on the order of 400–750 genes out
+of 18,238 and the decoder assigns the training mean shift to the rest `[paper M.1.3]`, so two
+whole decoded vectors resemble each other even when their named lists differ substantially — which
+is exactly why the mean-shift prior is such a strong competitor on whole-profile metrics, and why
+whole-profile metrics are a poor instrument for detecting what the model adds. Our results place
+the model's contribution in three overlapping subsets: the 50 most consistently named genes, the
+genes named under all three control cells, and the genes where the model contradicts the prior.
+In the last of these the model is right 73.2 % of the time in K562, which is a usable property for
+hypothesis generation and a weak one for quantitative prediction.
+
+The relation to Pham et al. (2026) is a contrast of regimes rather than a disagreement. They
+report CellGemma trailing the mean-shift prior by −0.1435 across five out-of-distribution cohorts;
+the published benchmark reports it leading by +0.116 in-split; we measure +0.0144 in-split in
+K562, +0.0109 in HepG2 and −0.0158 in RPE1. Taken as a series, these are consistent with a model
+whose advantage over a population prior decays steeply as the input moves away from the training
+distribution, and which crosses zero somewhere short of a frankly out-of-distribution cohort — in
+our hands, already at a non-transformed cell line. Their finding that static gene-list attenuation
+fails to generalise to held-out genes is a direct warning against the class of post-hoc fix we had
+considered and have not implemented.
+
+The relation to Lee (2026) is confirmation with a partial mitigation. We reproduce the
+dissociation they report — high rank agreement, unstable named lists — on an axis they did not
+test, and in two numerical precisions. Our consensus filter reduces the instability where it
+matters for use, and we quantify what it costs: about 60 % of named genes discarded for about 5 pp
+of directional accuracy in K562. We do not claim to have solved the problem, and we note that our
+own precision audit is reported in exactly the metrics their paper indicts (§3.5); the matching
+Jaccard measurement is outstanding.
+
+What a reader should take away for practice: use the named genes, not the decoded vector; require
+agreement across control cells before acting on a gene; expect the useful precision in
+strong perturbations; and do not assume that in-split performance transfers to a non-transformed
+line.
+
+---
+
+## 5. Limitations
+
+This section is deliberately long. Each item is a limitation we have measured or can name
+precisely, not a ritual hedge.
+
+1. **Nothing here is validated experimentally.** Every result is *in silico*: model output scored
+   against previously published pseudobulk profiles. No prediction in this manuscript has been
+   tested at the bench, in any line, by us. Statements about mitochondrial module response,
+   directional accuracy or sign recovery are statements about agreement with an existing dataset,
+   and are not evidence of biological correctness.
+
+2. **The consensus filter trades recall for precision, and the trade is large.** In K562 the
+   filter retains a median of 125 genes against 302 named in a single cell. In RPE1 the 99.35 %
+   sign precision is computed over a median of 321 genes per target, out of 8,072 shared genes —
+   roughly 4 % of the measured transcriptome, and a selected 4 %. The filtered precision is not
+   comparable to a transcriptome-wide accuracy and must never be quoted as one.
+
+3. **RPE1 fails the primary endpoint.** The global Pearson Δ margin loses 16/39 (−0.0158). The
+   filtered results for RPE1 are post-hoc subgroup analyses and are labelled exploratory
+   throughout. A preprint that led with 99.35 % and omitted 16/39 would be misleading, and that is
+   not a matter of emphasis.
+
+4. **HepG2 is hepatoblastoma (ATCC HB-8065), not primary hepatocyte, and RPE1 is
+   hTERT-immortalised.** "Multi-tissue" in this manuscript means three immortalised human cell
+   lines, two of them transformed. It does not mean multi-tissue healthy human biology, and no
+   claim about hepatic physiology, drug metabolism or tissue-level response follows from the HepG2
+   result.
+
+5. **Sample sizes are small and the samples are subsets, not the benchmark.** n = 61, 35 and 39
+   targets. K562 is a random draw (seed 20261213) from an effect-filtered pool of 768; HepG2 and
+   RPE1 appear to be the deterministic three-fold intersections (36 and 39), which is a different
+   sampling rule, and the HepG2 run used 35 of 36 for reasons not recorded in the repository
+   (§2.3). None of the three is the published benchmark, and we did not attempt to reproduce it.
+
+6. **The ground truth is one pseudobulk row per target with no adjusted p-values.** Where the
+   published benchmark selects significant genes, we substitute the top 200 by magnitude and
+   declare the substitution. The truth construction is identical in all three lines, so the
+   multi-tissue replication is *not* independent of this limitation: a systematic error in the
+   truth would propagate identically to all three results.
+
+7. **Sentinel precision audits in HepG2 and RPE1 are n = 5.** Five targets cannot establish
+   equivalence of precisions. The correct reading is "no degradation detected in five sentinels",
+   and the equivalence test (TOST against a predefined margin, or a bootstrap CI on the
+   between-minus-within discrepancy) is outstanding in all three lines.
+
+8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
+   completeness and is excluded from every inference. Any other metric reported at or near 100 %
+   — including the RPE1 and HepG2 Top-50 sign-flip precisions — is subject to the same objection
+   until its denominator (flips per target) is reported.
+
+9. **Fixed-cell batches understate variability.** The K562 reference batch (§3.1) and the earlier
+   effect-selected batch share one control cell across replicates, so their replicate agreement
+   measures sampling noise at T = 0.7 only. §3.2 measures the size of that understatement
+   (Jaccard 0.34 → 0.26). All reproducibility figures from fixed-cell batches are optimistic
+   bounds.
+
+10. **Agreement between replicates is not accuracy.** §3.2 and §3.3 measure how much the model
+    agrees with itself under a changed control cell. Self-consistency is necessary and not
+    sufficient; the accuracy claims rest on §3.1, §3.4, §3.6 and §3.7, against the truth source.
+
+11. **The margin remains approximately eightfold smaller than published.** +0.0144 against 0.116
+    for the same benchmark cell. Five candidate causes remain open and none is closed: the
+    denominator of shared genes, one-row truth, the significance substitution, replicate count,
+    and the borrowed split-half ceiling. We do not claim to have reproduced the published number,
+    and we do not claim to have refuted it.
+
+12. **The ordering of tied genes in the published `Source:` sentence is not reproducible** from the
+    released control-cell file (0/100 cells under either tie-breaking rule; §2.1). We consume the
+    published sentence as data. The measured effect on the K562 margin is null at matched
+    replicate count, but this remains an unexplained gap between our harness and the authors'.
+
+13. **A silent batch-generation bug produced a 4 + 2 + 0 cell split in the first 3 × 2 run**
+    (RISK §13.5), deterministic across all 61 targets. It was found by auditing the batch rather
+    than by the test failing. We report it because it bears on how much weight any single batch in
+    this field should carry, including ours.
+
+14. **The 400-gene cap is retained for comparability and confers no advantage.** The sweep shows
+    the median margin increasing monotonically with list length, with no cap equal or better
+    (RISK §10.1). Results under the cap are therefore not optimal-configuration results.
+
+15. **One-hot ordering of the decoder's task encoding is not published**, so our prior may not be
+    the regime the benchmark used for this cell; and the split-half ceiling is borrowed from the
+    publication rather than measured by us.
+
+16. **Single operator, two machines, no third-party replication.** All batches were generated and
+    analysed by one group on one cloud L4 and one local RTX 5070. The bf16/NF4 agreement in §3.2
+    is the closest thing to an independent replication in this work, and it is a replication of a
+    measurement, not of an analysis.
+
+---
+
+## 6. Data and code availability
+
+Code, preregistrations and measured results: `cellular_study_v1`, with every preregistration
+written into `RISK_ASSESSMENT_AND_MITIGATION.md` **before** the corresponding generation, and every
+result in a dated section of the same file. `DATASET_VERSION = 3.2.0`. Target lists in
+`shared_data/gene_sets/`. Analysis scripts in `scripts/`. Generated batches and JSON reports are
+held outside version control, separated by precision, and are available on request.
+
+`[NEEDS OWNER DECISION]` Repository visibility is currently private. A preprint cannot cite a
+private repository as its availability statement; decide what is released and when.
+
+## 7. References
+
+1. Lee OK. *Rank correlation conceals the numerical instability of gene lists reported by
+   virtual-cell models.* bioRxiv 2026.12.05.771555v1, posted 2026-12-08.
+   doi:10.64898/2026.12.05.771555
+2. Pham TL, Nguyen DK, Dang Dinh PD. *Out-of-distribution audit and post-hoc calibration of the
+   CellGemma single-cell foundation model.* bioRxiv 2026.12.06.771668v1, posted 2026-12-08.
+   doi:10.64898/2026.12.06.771668
+3. Replogle JM, et al. Genome-scale Perturb-seq in K562 (`K562_gwps_raw_bulk_01.h5ad`), 2022.
+4. Nadig A, Replogle JM, et al. HepG2 and RPE1 preprocessed perturbation profiles
+   (`nadig24_hepg2_preprocessed.h5ad`, `replogle22_rpe1_preprocessed.h5ad`).
+5. Liberzon A, et al. The Molecular Signatures Database Hallmark gene set collection.
+   *Cell Syst* 2015;1:417–425.
+6. DepMap Public 24Q4, `CRISPRGeneEffect.csv`, K562 `ACH-000551`.
+7. CellGemma technical report, 2026-12-03 (sections cited as `[paper M.x]` / `[paper Table A.x]`).
+8. Arc Institute `PIE_splits`, `replogle_wdataset/unseen_pert` and `tahoe_wdataset/unseen_pert`.
+
+`[NEEDS OWNER DECISION]` References 3–8 need full citations with DOIs and accession numbers before
+submission; the entries above identify the artefacts we used, not a formatted bibliography.

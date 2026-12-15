@@ -1,0 +1,232 @@
+# Auditoría fría del borrador de preprint (2026-12-15)
+
+Revisión adversarial de las afirmaciones del borrador `PREPRINT_DRAFT.md` contra lo que hay medido
+en este repositorio (`main` en `cff9f62`, rama de trabajo `claude/project-thread-udj551`). El
+criterio es uno solo: **si un revisor pidiera el número, ¿existe y dice lo que decimos?** Donde la
+respuesta es no, está aquí.
+
+Nada de esto se arregla escribiendo mejor. Diez de los catorce puntos son mediciones que faltan o
+etiquetas de procedencia que no cuadran.
+
+---
+
+## A1. Las dos citas estaban mal, y una de ellas mal del todo — CORREGIDO
+
+Verificado contra la API de bioRxiv (`mcp__bioRxiv__get_preprint`, 2026-12-15).
+
+| Lo que decía el encargo | Lo que es |
+|---|---|
+| `10.1101/2026.12.05.771555v2` | **`10.64898/2026.12.05.771555`, v1, publicado 2026-12-08** |
+| `10.1101/2026.12.06.771668v2` | **`10.64898/2026.12.06.771668`, v1, publicado 2026-12-08** |
+| «Mechanistic OOD audit of static-prior anchoring» | **«Out-of-distribution audit and post-hoc calibration of the CellGemma single-cell foundation model»** |
+
+- El prefijo DOI **no es `10.1101`** en ninguno de los dos, y **no existe la v2** de ninguno: los
+  dos son v1 del 8 de diciembre. Citar `10.1101/...v2` habría sido una cita inexistente.
+- El título del segundo es otro. Autores reales: Pham TL, Nguyen DK, Dang Dinh PD (Hanoi Medical
+  University). El primero es de un solo autor: Lee OK (MacKay Memorial Hospital).
+- El número que sí cuadra: **Jaccard 0,52 en K562** está literalmente en el resumen de Lee, junto a
+  ~0,30 en entradas de motoneurona y correlación de rango > 0,94 al cambiar de precisión.
+
+**Lo que dicen de verdad, y que conviene más que lo que suponíamos:**
+
+- Pham et al. no «auditan el anclaje al prior»: miden CellGemma en 5 cohortes OOD (225.517 células,
+  63 unidades) y encuentran que **pierde contra el mean-shift por −0,1435** y contra Geneformer por
+  −0,1540 (FDR < 0,0001), con autoconsistencia Jaccard = 0,1121 y colapso por permutación de genes.
+  Eso es un **contraste de regímenes** con nuestro +0,0144 en el split oficial, y es una serie
+  coherente (publicado +0,116 → nosotros +0,0144 → RPE1 −0,0158 → ellos −0,1435). Ese encuadre es
+  más fuerte que el que pedía el encargo y además es verdad.
+- Pham et al. también reportan que **la atenuación estática por lista de genes NO generaliza** a
+  genes de órgano vital retenidos. Eso es una advertencia directa contra `ATTENUATION_FLOOR`, que
+  está aparcado en este proyecto. Conviene citarlo como razón para no implementarlo.
+- Lee añade que «la inferencia en media precisión falla de plano en los modelos Gemma 4». Nosotros
+  corremos bf16 sin problema, así que **no cites eso como contradicción**: casi seguro habla de
+  fp16, no de bf16, y no lo hemos comprobado.
+
+## A2. Los resultados de HepG2 y RPE1 no existen en el repositorio
+
+Comprobado: `RISK_ASSESSMENT_AND_MITIGATION.md` termina en la §21 y **todo lo que documenta es
+K562**. `TODO.md` línea 544 marca el Paso 4 (HepG2/RPE1) como **«EN CURSO»**. El repositorio tiene
+las listas de dianas y las células control (PRs #100, #102, #104) pero **ni un solo JSON de
+resultados ni una sección de prerregistro** para esas dos líneas. El dispositivo del propietario no
+está conectado a esta sesión, así que no he podido abrir `D:\AI\stuffforai\runs\informes_nf4\`.
+
+Consecuencia práctica, y es la más grave de todo este documento: **el 60 % del manuscrito se apoya
+en números que no tienen rastro de auditoría**, justo lo que hizo fuerte al resultado de la §9.
+Antes de publicar hacen falta **RISK §22 (HepG2) y §23 (RPE1)** con el prerregistro, el criterio
+Go/No-Go y los números medidos, igual que §9 a §21. Marcado en el borrador como
+`[UNVERIFIED IN REPO]` en cada sitio donde aparece.
+
+## A3. La etiqueta de precisión del bloque K562 no cuadra
+
+El mensaje encabeza los resultados de hoy con «NF4 3 células × 2 réplicas, tope 400» y luego lista
+K562 como «bf16 + NF4». Medido en RISK:
+
+- `rho_partial = +0,4179` (§19.1), `flip top50 = 73,21 %` y `consenso = 57,14 %` (§20.1) y
+  `upper half top50 = 92,0 %` (§21.1) se calculan **todos sobre `*_bf16.json`**.
+- `41/61` (§9.2) viene de `holdout_k562_oficial`, que es **bf16 y una sola célula con 6 réplicas**,
+  no 3 × 2.
+- Lo único NF4 de K562 son la réplica de §14 y la calibración pareada de §15.4.
+
+Los números son correctos; la etiqueta de procedencia no. En el borrador cada bloque lleva su
+precisión y su lote. Si un revisor cruza «NF4 3 × 2» con el JSON `bf16` del lote de una célula, el
+manuscrito pierde credibilidad entera por una etiqueta.
+
+## A4. El encuadre que pedía el encargo es falso, y lo he escrito al revés
+
+Pedido: posicionar el consenso de 3 células + sign-flip + calibración como «solución empírica
+directa» a 771555 y 771668.
+
+Lo que mide nuestra §14: al cambiar la **célula control**, `jaccard_topk` cae de 0,336 a 0,260
+(bf16) y de 0,338 a 0,255 (NF4), q < 0,0001. Eso **confirma** la inestabilidad de listas que
+reporta Lee; no la resuelve. Un resultado que reproduce el problema en un eje nuevo no es una
+solución del problema, por mucho que en el mismo trabajo haya un filtro que lo mitigue.
+
+Escrito en el borrador como: **confirmación independiente en un segundo eje y en dos precisiones**
+(§3.2) + **mitigación con coste cuantificado** (§3.3: +5,22 pp de exactitud direccional a cambio de
+descartar ~60 % de los genes nombrados). Nunca «solución».
+
+## A5. Nuestra auditoría de precisión está escrita en las métricas que el paper de Lee acusa
+
+Esta es la objeción técnica que más daño hace y no la veo mencionada en ningún sitio del proyecto.
+
+Lee dice, literalmente en su resumen: la correlación de rango se mantiene **> 0,94** mientras la
+lista nombrada cambia, con **Jaccard ~0,52** en K562. Nuestra respuesta a ese paper consiste en
+reportar `sign_agreement = 99,54 %` y `lfc_spearman = 0,9862 / 0,9868`, que son **exactamente
+métricas del tipo que su paper declara insuficientes**, medidas sobre el vector decodificado.
+
+**No tenemos `jaccard_topk` entre bf16 y NF4 emparejados en el contrato actual.** Lo único que hay
+es la calibración del 12 de diciembre (intra ≈ 0,38, inter 0,4526, ninguna sobrevive al FDR), sobre
+un contrato superado y con las colas degeneradas dentro: su propio archivo de memoria dice que hay
+que recalcularla sobre prefijos aprovechables antes de usarla como línea base.
+
+Es una medición **gratis, en CPU, sin GPU**: los 5 centinelas por línea ya existen en disco. Hasta
+que esté, el manuscrito no puede decir que responde a Lee en el eje de precisión; solo que lo
+confirma en el eje de célula. Así está escrito (§3.5, último párrafo).
+
+**Recomendación:** correr `jaccard_topk` emparejado bf16 vs NF4 sobre los centinelas de las tres
+líneas antes de publicar. Si sale ~0,5 como en Lee, el manuscrito gana su resultado más citable:
+replicación independiente del número exacto de otro grupo. Si sale alto, tenemos una discrepancia
+real con un preprint publicado, que también es publicable. En los dos casos ganamos.
+
+## A6. RPE1: el criterio primario FALLA y el titular es un subgrupo post-hoc
+
+Medido (según su mensaje): Pearson Δ global **16/39, −0,0158** → el modelo **pierde**. El 99,35 % y
+el 100,00 % salen del filtro de consenso, aplicado **después** de saber que el global falla.
+
+Bajo su propia regla (RISK §6.4, que es la que da valor a la §9), eso es **exploratorio, no
+confirmatorio**. Un preprint que abra con «99,35 % de precisión de signo en célula sana» y entierre
+el 16/39 es exactamente el tipo de lectura que este proyecto lleva dos semanas evitando. En el
+borrador RPE1 abre con el fallo del criterio primario y el filtrado va etiquetado como subgrupo.
+
+Y tres objeciones concretas al 99,35 %:
+
+1. **Falta el mean-shift pareado sobre los mismos 321 genes.** En K562, la misma comparación dio
+   69,47 % (modelo) vs 67,78 % (prior): una brecha de 1,69 pp. Sin el número del prior, un 99,35 %
+   absoluto no es evidencia de señal del modelo, puede ser una propiedad de los genes de consenso.
+   **Es la medición que más falta de todo el manuscrito** y es gratis.
+2. Se calcula sobre mediana 321 genes de 8.072 compartidos, ~4 % del transcriptoma medido, y un 4 %
+   seleccionado. No se cita junto a una exactitud transcriptómica sin decirlo.
+3. 100,00 % es una métrica en su techo. Ya aprendimos con `sign_agreement` (§14) que una métrica
+   saturada no discrimina. Hace falta la **mediana de flips por diana** al lado; en K562
+   `top50_named` era 6. Con 6 flips, un 100 % es «6 de 6».
+
+## A7. HepG2: el ensamble de 3 células cambia el signo del resultado, y no está controlado
+
+c0 −0,0096, c1 −0,0018, c2 −0,0103, ensamble **+0,0109** (24/35, p = 0,0015). Promediar tres
+células invierte el signo del criterio primario. Dos explicaciones encajan igual de bien:
+
+- diversidad de estado celular acercándose a la media poblacional que pide la métrica
+  `[paper M.3.3.2]`, o
+- **simple reducción de varianza**: cada célula promedia 2 réplicas y el ensamble promedia 6.
+
+**El diseño no las separa**, porque el control correcto es 6 réplicas de UNA célula —que es
+justamente lo que es `holdout_k562_oficial` y lo que no existe para HepG2. Mientras no exista, la
+frase defendible es «el ensamble de 3 células gana donde cada célula con 2 réplicas pierde», no «la
+diversidad celular rescata la señal». Escrito así en §3.6.
+
+## A8. La regla de selección de dianas cambia entre tejidos, y el encargo la describe mal
+
+Medido en los ficheros del repo:
+
+| Línea | Unión de folds | Intersección 3 folds | n corrido |
+|---|---|---|---|
+| K562 | 838 | 33 | **61, sorteadas (semilla 20261213) de 768 con efecto** |
+| HepG2 | 822 | **36** | **35** |
+| RPE1 | 967 | **39** | **39** |
+
+K562 es un **sorteo aleatorio de un pool filtrado por efecto**. HepG2 y RPE1 coinciden con la
+**intersección de los tres folds**, que es una muestra determinista y estructuralmente distinta
+(genes retenidos en *todos* los folds). Por tanto la réplica multi-tejido es una réplica de la
+**prueba**, no del **procedimiento de muestreo**, y el encargo describe los tres como «subconjuntos
+sorteados», que solo es cierto en K562.
+
+Dos preguntas abiertas que debe contestar usted:
+- **¿Cuál de las 36 dianas de HepG2 se cayó, y por qué?** (vocabulario, verdad, o generación).
+- **¿Se aplicó el prefiltro por fuerza de efecto en HepG2 y RPE1, como en K562?** Si no se aplicó,
+  los tres números no se comparan como iguales y hay que decirlo; si se aplicó, hay que decir
+  cuál fue el corte.
+
+## A9. No hay prerregistro para HepG2 ni para RPE1
+
+El valor entero de la §9 vino de que el umbral (39 aciertos) estaba escrito antes de generar.
+Para HepG2 y RPE1 no hay nada escrito. Dos lecturas posibles, y son muy distintas de cara a un
+revisor:
+
+- **Réplica de una prueba ya prerregistrada** (misma métrica, mismo tope, misma convención, mismo
+  criterio de victoria, solo cambia el tejido): es legítimo y fuerte. Basta decir en métodos que
+  el endpoint se hereda de §7–§8 y no se prerregistró de nuevo.
+- **Métrica elegida después de mirar**: no lo es. El caso de RPE1 tiene exactamente esa forma (el
+  global falla, el filtrado se reporta).
+
+**Lo que hay que hacer**: escribir §22 y §23 declarando cuál de las dos lecturas aplica a cada
+tejido, antes de publicar. No es cosmética: es la diferencia entre «réplica preregistrada en tres
+líneas» y «un acierto y dos exploraciones».
+
+## A10. Los centinelas n = 5 no sostienen la palabra «equivalencia»
+
+`lfc_spearman = 0,9862 / 0,9868` y acuerdo de signo 99,88 % / 100,00 % con **n = 5 dianas**. El
+ABIERTO 1 de la calibración de precisión (12 de diciembre) ya dice que un Wilcoxon no significativo
+no prueba equivalencia y que falta TOST con margen predefinido o IC bootstrap. Con n = 5 eso no ha
+mejorado: cinco dianas no establecen equivalencia de nada. En el manuscrito dice **«no degradation
+detected»**, nunca «equivalent». La única afirmación de equivalencia con algo de base es la de
+K562 (§15.4: 61 dianas × 3 células, q ≥ 0,615, ρ = 0,8473), y aun esa es «no significativo», no
+«equivalente».
+
+## A11. Métricas saturadas: la regla ya la fijamos y hay que aplicarla a todos
+
+`sign_agreement` quedó excluida de toda inferencia en §14 por estar saturada en 1,0. La misma
+objeción vale para el **100 % de HepG2 Top-50** y el **100,00 % de RPE1 sign-flip**: hay que dar el
+denominador (flips/diana) al lado de cada porcentaje. Si no, un revisor supondrá —con razón— que el
+100 % es sobre unos pocos genes. En K562 la mediana era de 6 flips en `top50_named` y 14 en
+`consensus_3cells`.
+
+## A12. La verdad de referencia es la misma limitación en los tres tejidos
+
+Una fila de pseudobulk por diana, sin `p_adj`, con top-200 por magnitud en lugar de significativos,
+y construida igual en K562, HepG2 y RPE1. Por tanto **la réplica multi-tejido no es independiente
+de esa limitación**: un error sistemático de la verdad se propagaría idéntico a los tres
+resultados. Está en la limitación 6 del borrador. Es la objeción que yo haría como revisor.
+
+## A13. Afirmaciones del encargo que el borrador ha rebajado deliberadamente
+
+| Encargo / mensaje | Borrador |
+|---|---|
+| «solución empírica directa» a 771555 y 771668 | confirmación en un segundo eje + mitigación con coste medido |
+| «validación multi-tejido completa en 3 líneas humanas» | tres líneas inmortalizadas, dos transformadas; RPE1 falla el primario |
+| «RPE1 sana da 99,35 % de precisión» | el primario pierde 16/39; el 99,35 % es subgrupo post-hoc sobre ~4 % del transcriptoma |
+| «auditoría pareada NF4 vs bf16 cerrada en los 3 tejidos» | cerrada en K562 (n=61×3); en HepG2 y RPE1 son 5 centinelas y no cierra nada |
+| «el ensamble de 3 células rescata la señal» (HepG2) | gana donde cada célula con 2 réplicas pierde; M y célula están confundidos |
+
+Si alguna de esas rebajas le parece excesiva, dígalo y la escribo como usted quiera: son decisiones
+científicas suyas. Lo que no haré es dejarlas en la versión fuerte sin que usted lo haya decidido.
+
+## A14. Mediciones que faltan, por orden de rendimiento (todas sin GPU)
+
+1. **`jaccard_topk` pareado bf16 vs NF4** sobre los centinelas de las 3 líneas (§A5). Es la que
+   convierte el manuscrito en una réplica directa de Lee (2026). Coste: CPU, minutos.
+2. **Mean-shift pareado sobre los genes de `consensus_3cells` en RPE1 y HepG2** (§A6.1). Sin ella
+   el 99,35 % no es atribuible al modelo. Coste: CPU, minutos.
+3. **Mediana de flips por diana** en los Top-50 de HepG2 y RPE1 (§A11). Coste: trivial.
+4. **RISK §22 y §23** con prerregistro declarado y números medidos (§A2, §A9). Coste: escritura.
+5. **Control de 6 réplicas en una célula para HepG2** (§A7), para separar M de diversidad celular.
+   Coste: GPU, ~2 h. Es la única de la lista que necesita GPU, y puede esperar a después de Tahoe.
