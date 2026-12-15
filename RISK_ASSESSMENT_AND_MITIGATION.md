@@ -18,11 +18,8 @@ Estado base: `main` con el PR #14 mergeado. La versión del dataset y el número
 | **R1** | **Degradación de señal por cuantización NF4** | Alto | `CELLGEMMA_LOAD_4BIT=1` por defecto. La cuantización puede reducir la varianza entre réplicas o desplazar las predicciones. Magnitud desconocida para este modelo [sin medir]. | Medirlo, no suponerlo: el mismo lote piloto en NF4 y en `bfloat16` (si cabe en VRAM; el cargador exige ≥ 6 GiB libres), y comparar `snr_median` por `combo_key` con Wilcoxon pareado. **Medido (2026-12-10, RTX 5070, 11.91 GiB, 10.78 libres):** la carga NF4 con `device_map="auto"` falla ("Some modules are dispatched on the CPU or the disk"): lo que bnb no cuantiza (embeddings) queda en bf16 y el total no cabe. Plan de memoria [2b] medido: 7.731 B params, ~8.85 GiB en GPU sin offload (`embed_tokens_per_layer` 5.65 GiB y `embed_tokens` 1.35 GiB en bf16; el resto, 4-bit), cota inferior sin overhead de bnb ni activaciones. Causa probable del fallo: `device_map="auto"` reserva en GPU el módulo más grande cuando hay CPU en el plan. **Ruta 1 (por defecto):** todo en la GPU 0 (`{"": 0}`), ~1.9 GiB de margen; si no cabe, OOM ruidoso. **Ruta 2:** `CELLGEMMA_CPU_OFFLOAD=embed_tokens_per_layer`, que lleva ese módulo a CPU en fp32 (~11.3 GiB de RAM; el script comprueba la RAM libre antes) y nunca a disco. Cuesta latencia, y los módulos descargados quedan en fp32, más precisos, no menos. Las filas generadas con configuraciones de carga distintas no se mezclan sin registrar la configuración (ver `TODO.md`). |
 | **R2** | **Fuera de dominio** | Alto | `shared_data/basal_profiles.json` solo tiene **A549, HEK293T, HeLa y K562**. Que el corpus de CellGemma se concentre en líneas oncológicas/inmunes es [sin fuente: verificar en la *model card*]. | Las campañas `is_clean=True` se limitan a esos cuatro linajes. Añadir uno nuevo exige su perfil basal con fuente. |
 | **R3** | **Panel de genes pequeño** | Medio | El panel es `min(CELLGEMMA_N_GENES, genes del perfil)`: con 29 genes por linaje en el perfil actual, se modelan **29**, no 1000. El prompt sí incluye contexto STRING (hasta 200 aristas). | Documentar en cada informe el tamaño real del panel. Ampliar el perfil basal con fuente (p. ej. expresión de CCLE/DepMap) es un cambio de salida: sube `DATASET_VERSION`. **R3 quedó superado por R11:** el problema medido no es que el panel sea pequeño, sino que no está enriquecido en lo que el modelo predice. |
-| **R11** | **El panel del juego no está enriquecido en la salida del modelo** | Crítico, bloqueante | Medido 2026-12-12: de los 29 genes del panel, 4 en la unión y 1 en la intersección de 5 réplicas de MYC; hipergeométrico p = 0,086 y p = 0,272, o sea indistinguible de un sorteo al azar. Pedir genes nominales a un predictor de listas DEG es un error de interfaz. Con 25 de 29 sin señal, `snr_median` cae y `is_clean` rechaza por `"snr_bajo"`. Ver §4e. | Leer módulos sobre el vector completo de 18.238 genes en vez de genes nominales (decisión del propietario, pendiente). Ninguna campaña `is_clean=True` en K562 hasta resolverlo. |
+| **R11** | **El panel inicial de 29 genes no está enriquecido en la salida del modelo** | Crítico, bloqueante | Medido 2026-12-12: de los 29 genes del panel, 4 en la unión y 1 en la intersección de 5 réplicas de MYC; hipergeométrico p = 0,086 y p = 0,272, o sea indistinguible de un sorteo al azar. Pedir genes nominales a un predictor de listas DEG es un error de interfaz. Con 25 de 29 sin señal, `snr_median` cae y `is_clean` rechaza por `"snr_bajo"`. Ver §4e. | Leer módulos sobre el vector completo de 18.238 genes o sobre genes nombrados / residual δ − prior en vez de un panel nominal fijo. |
 | **R12** | **El residual no existe en una perturbación simple** | Crítico, resuelto en v3.0.0 | `combo_k = add_k` sin combo, así que `resid_matrix` es idénticamente cero y el SNR del residual sale 0 para todos los genes: la fila se rechazaba siempre por `"snr_bajo"`. Ver §4g. | El SNR de una perturbación simple se mide sobre la dispersión del propio delta, con la columna `snr_basis` para no agregar las dos clases juntas. |
-| **R13** | **El estimador de capacidad lo domina el gen más expresado** | Alto | Media de expresión absoluta en `homeostasis._panel_capacity`: `mito_capacity` está fijada de hecho por `MT-CO1`. Afecta a toda fila ya generada con esas columnas. Ver §4h. | Mediana de cocientes (`biolab.modules.module_capacity`). Aplicarlo a `homeostasis.py` queda aparcado con las capacidades (ver `TODO.md`); el hallazgo queda registrado. |
-| **R4** | **Falsa dinámica multiturno** | Medio | CellGemma predice un estado post-perturbación estático; `HomeostasisState` encadena turnos. | `biolab/analytics.py` reporta por separado los turnos de descanso (`turn_kind="rest"`) y el colapso homeostático (`homeostatic_collapse`), para detectar oscilaciones artificiales. |
-| **R5** | **Contaminación o exposición temprana** | Crítico | Hasta el PR D, un cliente que no declara nada cuenta como ciencia (`DESIGN.md`, "Límite de seguridad"). Además, `data/` puede contener filas de versiones anteriores. | Servidor solo en `127.0.0.1` hasta mergear el PR D (origen decidido por el servidor; ver `DESIGN.md`). El análisis lee solo `BIOLAB_DATASET_DIR` (nunca `data/` entero, que incluye `data/playtest`) y filtra por la `DATASET_VERSION` vigente. |
 
 ## 2. Criterios Go / No-Go para escalar el dataset en GPU
 
@@ -1921,19 +1918,8 @@ informes.
    de CellGemma debe operar sobre los **genes nombrados** o sobre el **residual $\delta - \text{prior}$**,
    nunca sobre el vector decodificado completo de 18.238 genes.
 
-### 15.6 Cierre por alcance del motor de juego y servidor (PR #91, `b5f8044`)
+### 15.6 Alcance científico vigente (`b5f8044`)
 
-Por decisión del propietario, el repositorio queda enfocado exclusivamente en el pipeline
-científico. En el PR #91 se eliminaron `game_backend/`, `05_photobiology_engine/`,
-`biolab/homeostasis.py`, `biolab/photobiology.py`, `schema/`, `tests/golden/` y sus scripts y
-tests asociados (−10.379 líneas; `467 passed` en el núcleo científico).
-
-En consecuencia, quedan **cerrados por alcance** los riesgos ligados exclusivamente al motor de
-juego / servidor:
-- **R4** (falsa dinámica multiturno en `HomeostasisState`)
-- **R5** (exposición en red del servidor FastAPI / PR D)
-- **R9** (doble reloj endocrino en `HomeostasisState`)
-- **R10** (`cell_density` sin ecuación)
-- **R13** (estimador de capacidad en `homeostasis.py`)
-
-El único límite de alcance vigente para el trabajo científico es **R2** (dominio validado: K562).
+El repositorio opera exclusivamente sobre el pipeline científico de inferencia y evaluación
+transcriptómica (`467 passed` en la suite científica). El único límite de alcance vigente en la
+matriz de riesgos es **R2** (dominio validado: K562).
