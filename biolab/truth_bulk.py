@@ -281,54 +281,61 @@ def read_singlecell_truth(
         raise TruthBulkError(f"pseudobulk {pseudobulk!r} desconocido; usa uno de {PSEUDOBULK_OPS}")
     import anndata as ad
 
-    adata = ad.read_h5ad(path)
-    if gene_col not in adata.obs:
-        raise TruthBulkError(
-            f"{path}: obs no trae {gene_col!r}; hay {sorted(adata.obs.columns)}. "
-            "Para el pseudobulk de K562 usa read_bulk_truth."
-        )
-    genes = _sc_genes(adata)
-    if not genes:
-        raise TruthBulkError(f"{path}: var no trae ni 'gene_name' ni var_names utilizables")
+    adata = ad.read_h5ad(path, backed="r")
+    try:
+        if gene_col not in adata.obs:
+            raise TruthBulkError(
+                f"{path}: obs no trae {gene_col!r}; hay {sorted(adata.obs.columns)}. "
+                "Para el pseudobulk de K562 usa read_bulk_truth."
+            )
+        genes = _sc_genes(adata)
+        if not genes:
+            raise TruthBulkError(f"{path}: var no trae ni 'gene_name' ni var_names utilizables")
+        if adata.shape[1] != len(genes):
+            raise TruthBulkError(f"{path}: X tiene {adata.shape[1]} columnas y var {len(genes)} genes")
 
-    symbols = np.array([str(g).upper() for g in adata.obs[gene_col]])
-    es_control = symbols == control_label.upper()
-    if not es_control.any():
-        raise TruthBulkError(
-            f"{path}: ninguna celula con {gene_col}=={control_label!r}; sin control no hay delta. "
-            f"Valores presentes: {sorted(set(symbols))[:8]}"
-        )
+        symbols = np.array([str(g).upper() for g in adata.obs[gene_col]])
+        es_control = symbols == control_label.upper()
+        if not es_control.any():
+            raise TruthBulkError(
+                f"{path}: ninguna celula con {gene_col}=={control_label!r}; sin control no hay delta. "
+                f"Valores presentes: {sorted(set(symbols))[:8]}"
+            )
 
-    x = adata.X
-    x = np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=float)
-    if x.shape[1] != len(genes):
-        raise TruthBulkError(f"{path}: X tiene {x.shape[1]} columnas y var {len(genes)} genes")
-    if (x < 0).any():
-        raise TruthBulkError(f"{path}: X tiene valores negativos, asi que no es log1p de expresion")
-    if not parece_log1p(x):
-        raise TruthBulkError(
-            f"{path}: X llega a {float(np.max(x)):.1f}, por encima de {LOG1P_MAX_PLAUSIBLE}, "
-            "asi que no parece estar ya en log1p. Este lector NO normaliza: si son cuentas, "
-            "usa read_bulk_truth."
-        )
+        def _slice_dense(mask: np.ndarray) -> np.ndarray:
+            idx = np.flatnonzero(mask)
+            block = adata.X[idx]
+            arr = np.asarray(block.toarray() if hasattr(block, "toarray") else block, dtype=float)
+            if (arr < 0).any():
+                raise TruthBulkError(f"{path}: X tiene valores negativos, asi que no es log1p de expresion")
+            if not parece_log1p(arr):
+                raise TruthBulkError(
+                    f"{path}: X llega a {float(np.max(arr)):.1f}, por encima de {LOG1P_MAX_PLAUSIBLE}, "
+                    "asi que no parece estar ya en log1p. Este lector NO normaliza: si son cuentas, "
+                    "usa read_bulk_truth."
+                )
+            return arr
 
-    control = agregar(x[es_control], pseudobulk)
-    delta, n_rows = {}, {}
-    for símbolo in sorted(set(symbols[~es_control])):
-        if wanted is not None and símbolo not in wanted:
-            continue
-        celulas = x[symbols == símbolo]
-        delta[símbolo] = agregar(celulas, pseudobulk) - control
-        n_rows[símbolo] = int(celulas.shape[0])
-    return BulkTruth(
-        genes=genes,
-        delta=delta,
-        n_rows=n_rows,
-        effect_p={},  # estos ficheros no traen energy_test_p_value
-        n_control_rows=int(es_control.sum()),
-        depth=None,  # la del fichero, no publicada: nunca se afirma 12.142
-        core_control_only=False,
-    )
+        control = agregar(_slice_dense(es_control), pseudobulk)
+        delta, n_rows = {}, {}
+        for símbolo in sorted(set(symbols[~es_control])):
+            if wanted is not None and símbolo not in wanted:
+                continue
+            celulas = _slice_dense(symbols == símbolo)
+            delta[símbolo] = agregar(celulas, pseudobulk) - control
+            n_rows[símbolo] = int(celulas.shape[0])
+        return BulkTruth(
+            genes=genes,
+            delta=delta,
+            n_rows=n_rows,
+            effect_p={},  # estos ficheros no traen energy_test_p_value
+            n_control_rows=int(es_control.sum()),
+            depth=None,  # la del fichero, no publicada: nunca se afirma 12.142
+            core_control_only=False,
+        )
+    finally:
+        if getattr(adata, "file", None) is not None:
+            adata.file.close()
 
 
 def es_singlecell(path: Path, gene_col: str = SC_GENE_COL) -> bool:
