@@ -1962,3 +1962,39 @@ estadísticamente significativa la respuesta del módulo **mitocondrial (`MT-*`)
 En cambio, para **Hallmark ROS (`antiox`)** no hay señal medible sobre el residual en este lote
 (`q = 0.537`), por lo que no se debe usar `antiox` como variable predictiva en K562 sin nueva
 evidencia.
+
+---
+
+## 17. Prerregistro §7.5 — Variable 2: precisión direccional en genes nombrados (2026-12-15)
+
+Definición fijada **antes** de ejecutar el cálculo sobre las 61 dianas de `holdout_k562_oficial`
+(RISK §6.4):
+
+- **Subconjuntos de genes nombrados por diana** (desde los prefijos truncados a `TOPE = 400`,
+  `CONVENCION = "cero_por_lista"`, intersección con `K562_gwps_raw_bulk_01.h5ad`):
+  1. **`all_named`:** todos los genes nombrados en al menos una réplica.
+  2. **`top50_named`:** los 50 genes más consistentemente nombrados (ordenados por número de
+     réplicas que los nombran y, en empate, por magnitud `|delta_model - delta_ms|`).
+- **Dos pruebas primarias (sobre `n = 61`, FDR Benjamini-Hochberg sobre los 2 subconjuntos):**
+  1. **Exactitud direccional total (`sign(delta_model) == sign(delta_true)` vs `mean-shift`):**
+     evaluada sobre los **mismos** genes nombrados con Wilcoxon pareado
+     (`biolab.recovery.wilcoxon_signed_rank`), `q (BH) <= 0.05`.
+  2. **Exactitud direccional del residual específico (`sign(delta_model - delta_ms) ==
+     sign(delta_true - delta_ms)`):** evaluada contra el azar (`0.50`) con Wilcoxon pareado
+     (`acc - 0.50`), `q (BH) <= 0.05`.
+
+### 17.1 Resultados medidos (`holdout_k562_oficial`, `bf16`, `n = 61`)
+
+Informe archivado en `MyDrive/cellgemma/informes_efecto25/named_genes_accuracy_bf16.json`:
+
+| Subconjunto (`n = 61`) | Genes/diana (med) | Exactitud signo (`model` vs `mean-shift`) | Victorias (`p` / `q BH`) | Residual `>50 %` (med, victorias, `p` / `q BH`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **`all_named`** | `570` | `64.73 %` vs `64.36 %` | `36/61` (`0.2211` / `0.2211`, NS) | **`52.64 %`**, **`39/61`** (`0.0010` / **`0.0019`**) |
+| **`top50_named`** | `50` | **`72.00 %`** vs `68.00 %` | **`36/61`** (`0.0002` / **`0.0003`**) | `44.00 %`, `23/61` (`0.7431` / `0.7431`, NS) |
+
+**Lectura:**
+- En los **50 genes más consistentemente nombrados (`top50_named`)**, CellGemma sube la exactitud
+  direccional total de `68.0 %` (`mean-shift`) a **`72.0 %`** (`+4.0 pp`, `q = 0.0003`).
+- En el conjunto completo de genes nombrados (**`all_named`**, med 570 genes), la exactitud
+  direccional del **residual específico** ($\delta - \text{prior}$) supera el azar (`52.64 %`,
+  `39/61` dianas, `q = 0.0019`), aunque la mejora es modesta en magnitud.
