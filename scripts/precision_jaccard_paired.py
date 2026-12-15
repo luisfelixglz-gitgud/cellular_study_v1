@@ -86,15 +86,25 @@ def _med_iqr(vals: Sequence[float]) -> dict[str, float | int | None]:
     return {"n": int(arr.size), "median": float(med), "q25": float(q25), "q75": float(q75)}
 
 
+PAIR_MODES = ("cell", "seed_cell")
+
+
 def parejas_por_grupo(
     bf16: dict[str, list[dict]],
     nf4: dict[str, list[dict]],
+    *,
+    pair_by: str = "cell",
 ) -> dict[str, list[float]]:
     """Jaccard de cada pareja, repartido en los tres grupos.
 
-    Las parejas `inter` se emparejan por (semilla, celula): una replica sin
-    contraparte en la otra precision se descarta y se cuenta como no emparejada.
+    - `pair_by="cell"` (defecto): empareja `inter` por `(target, celda)` — todos
+      los pares `(bf16, nf4)` sobre la misma celula control y la misma diana,
+      en igualdad de condiciones con `intra_bf16` e `intra_nf4` incluso cuando
+      `batch=2` vs `batch=1` cambia las semillas asignadas por celula.
+    - `pair_by="seed_cell"`: empareja `inter` estrictamente por `(seed, celda)`.
     """
+    if pair_by not in PAIR_MODES:
+        raise ValueError(f"pair_by debe ser uno de {PAIR_MODES}, recibido {pair_by!r}")
     fuera: dict[str, list[float]] = {g: [] for g in GRUPOS}
     sin_pareja = 0
     for target in sorted(set(bf16) & set(nf4)):
@@ -107,15 +117,29 @@ def parejas_por_grupo(
                     val = jaccard(filas[i]["genes"], filas[j]["genes"])
                     if val is not None:
                         fuera[grupo].append(val)
-        indice = {(f["seed"], f["celda"]): f for f in b}
-        for fa in a:
-            fb = indice.get((fa["seed"], fa["celda"]))
-            if fb is None:
-                sin_pareja += 1
-                continue
-            val = jaccard(fa["genes"], fb["genes"])
-            if val is not None:
-                fuera["inter"].append(val)
+        if pair_by == "seed_cell":
+            indice = {(f["seed"], f["celda"]): f for f in b}
+            for fa in a:
+                fb = indice.get((fa["seed"], fa["celda"]))
+                if fb is None:
+                    sin_pareja += 1
+                    continue
+                val = jaccard(fa["genes"], fb["genes"])
+                if val is not None:
+                    fuera["inter"].append(val)
+        else:
+            por_celda_b: dict[int, list[dict]] = {}
+            for fb in b:
+                por_celda_b.setdefault(fb["celda"], []).append(fb)
+            for fa in a:
+                contrapartes = por_celda_b.get(fa["celda"])
+                if not contrapartes:
+                    sin_pareja += 1
+                    continue
+                for fb in contrapartes:
+                    val = jaccard(fa["genes"], fb["genes"])
+                    if val is not None:
+                        fuera["inter"].append(val)
     fuera["_sin_pareja"] = [float(sin_pareja)]  # type: ignore[index]
     return fuera
 
@@ -142,6 +166,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--controls-json", type=Path, default=None)
     p.add_argument("--model-id", default="google/cellgemma-e4b")
     p.add_argument("--tope", type=int, default=TOPE)
+    p.add_argument(
+        "--pair-by",
+        choices=PAIR_MODES,
+        default="cell",
+        help="Emparejamiento de `inter`: `cell` por (target, cell_idx) [defecto] o `seed_cell` por (seed, cell_idx).",
+    )
     p.add_argument("--out", type=Path, required=True)
     return p
 
@@ -149,6 +179,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     from biolab import cellgemma as cg
+    from scripts import truncation_sweep as ts
 
     def _load(p: Path) -> dict:
         return json.loads(p.read_text(encoding="utf-8-sig"))
@@ -169,7 +200,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     genes = tuple(g.upper() for g in controls[args.dataset]["genes"])
     gene_to_idx = {g: i for i, g in enumerate(genes)}
-    idx_to_gene = {i: g for g, i in gene_to_idx.items()}
 
     def nombrados(crudas: dict[str, list[dict]]) -> dict[str, list[dict]]:
         fuera: dict[str, list[dict]] = {}
@@ -177,8 +207,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             acc = []
             for f in filas:
                 up, down = cg.parse_output_sentence(f["prefijo"], gene_to_idx)
-                orden = [idx_to_gene[i] for i in list(up) + list(down) if i in idx_to_gene]
-                acc.append({"seed": f["seed"], "celda": f["celda"], "genes": orden[: args.tope]})
+                up_d, down_d, _ = cg.dedupe_keep_first(up, down)
+                up_t, down_t = ts.truncar(up_d, down_d, args.tope)
+                orden = list(up_t) + list(down_t)
+                acc.append({"seed": f["seed"], "celda": f["celda"], "genes": orden})
             fuera[target] = acc
         return fuera
 
@@ -189,13 +221,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("FALLO: los dos lotes no comparten ninguna diana.")
         return 2
 
-    grupos = parejas_por_grupo(bf16, nf4)
+    grupos = parejas_por_grupo(bf16, nf4, pair_by=args.pair_by)
     sin_pareja = int(grupos.pop("_sin_pareja", [0.0])[0])  # type: ignore[arg-type]
     resumen = {g: _med_iqr(grupos[g]) for g in GRUPOS}
     detalle = contrastar(grupos)
 
     print("DESCRIPTIVO, no prerregistrado. Informe de CALIBRACION: los lotes siguen separados (RISK §5.1).")
-    print(f"dataset={args.dataset} dianas comunes={len(comunes)} tope={args.tope} replicas sin pareja={sin_pareja}")
+    print(
+        f"dataset={args.dataset} pair_by={args.pair_by} dianas comunes={len(comunes)} "
+        f"tope={args.tope} replicas sin pareja={sin_pareja}"
+    )
     for g in GRUPOS:
         med = resumen[g]["median"]
         print(f"  {g:12s} n={resumen[g]['n']:5d} mediana={med if med is None else f'{med:.4f}'}")
@@ -220,6 +255,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "bf16_dir": str(args.bf16_dir),
                 "nf4_dir": str(args.nf4_dir),
                 "dataset": args.dataset,
+                "pair_by": args.pair_by,
                 "tope": args.tope,
                 "convencion": CONVENCION,
                 "n_dianas_comunes": len(comunes),

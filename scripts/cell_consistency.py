@@ -89,13 +89,15 @@ def replicas_por_diana(run_dir: Path, defecto: int = 0) -> dict[str, list[dict]]
     fuera: dict[str, list[dict]] = {}
     for path in sorted(run_dir.glob("*.json")):
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError):
             continue
-        target = str(data.get("target", path.stem)).upper()
+        raw_target = data.get("target") or data.get("drug") or data.get("id") or path.stem
+        target = str(raw_target).strip().upper()
         filas = []
         for r in data.get("replicates", []):
-            if not (r.get("stats") or {}).get("usable"):
+            is_usable = bool((r.get("stats") or {}).get("usable") or r.get("usable"))
+            if not is_usable:
                 continue
             prefijo = dg.prefix_text(str(r.get("text", "")))
             if not prefijo:
@@ -106,6 +108,7 @@ def replicas_por_diana(run_dir: Path, defecto: int = 0) -> dict[str, list[dict]]
                     "celda": defecto if celda is None else int(celda),
                     "seed": int(r.get("seed", -1)),
                     "prefijo": prefijo,
+                    "n_genes_usable": len(dg.gene_sequence(prefijo)),
                 }
             )
         if filas:
