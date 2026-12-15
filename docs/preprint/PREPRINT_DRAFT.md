@@ -182,10 +182,17 @@ one row per perturbation whose values are mean counts per cell, so a condition's
 *log of a mean*. The HepG2 and RPE1 files are single-cell AnnData already normalised and in `log1p`,
 whose native aggregation is a *mean of logs*; the two operators differ by Jensen's inequality (on
 cells of 0, 4 and 2 in `log1p`, the mean gives 2.00 and the log of the mean 3.04). The single-cell
-files can be harmonised to the K562 construction exactly, since `expm1` inverts `log1p` and recovers
-the per-cell normalised expression without needing raw counts (`biolab/truth_bulk.py`,
-`pseudobulk="log_of_mean"`); the reverse is impossible, because the K562 file is already averaged
-and its cells cannot be recovered. `[NEEDS OWNER DECISION]` The numbers reported here were measured
+files can be brought close to the K562 construction without raw counts, since `expm1` inverts
+`log1p` exactly (`biolab/truth_bulk.py`, `pseudobulk="log_of_mean"`); the reverse is impossible,
+because the K562 file is already averaged and its cells cannot be recovered. We write
+**approximately harmonised** and not *harmonised*, deliberately: the equivalence needs two
+assumptions, that `X` is `log1p` of depth-normalised counts with no further rescaling or
+variable-gene selection, and that the depth matches K562's 12,142. These files publish no depth, so
+`log_of_mean` reproduces the K562 construction **up to an unknown scale factor**, which `log1p`
+being non-linear does not cancel in the delta. `biolab.truth_bulk.profundidad_implicita` tests both
+assumptions on the file itself — if `X` is `log1p` of counts normalised to depth *d*, then
+`expm1(X).sum(axis=1)` equals *d* in every cell — and this must be run and reported before the word
+"harmonised" is used anywhere in this manuscript. `[NEEDS OWNER DECISION]` The numbers reported here were measured
 with the files' native `mean_of_log`; whether the manuscript reports those, the harmonised ones, or
 both, is the owner's call, and the harmonised run costs CPU minutes. Separately, the depth to which
 the single-cell files were normalised is not published in them, so it is never asserted to be
