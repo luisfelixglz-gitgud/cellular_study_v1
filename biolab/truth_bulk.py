@@ -167,16 +167,27 @@ def read_bulk_truth(
 #    - `"mean_of_log"`: media sobre celulas de los valores ya en log1p. Es lo
 #      nativo del fichero y lo que coincide con `x_ctrl` = media de log1p
 #      [paper Ec. M.3].
-#    - `"log_of_mean"`: `log1p(media(expm1(X)))`. `expm1` es el inverso EXACTO
-#      de `log1p`, asi que esto recupera la expresion normalizada por celula sin
-#      necesitar las cuentas crudas y reproduce la construccion de K562, donde
-#      cada fila de pseudobulk es `log1p` de la media de cuentas de sus celulas.
+#    - `"log_of_mean"`: `log1p(media(expm1(X)))`. `expm1` es el inverso EXACTO de
+#      `log1p`, asi que no hacen falta las cuentas crudas.
 #
 #    Hasta aqui se creia que armonizar con K562 exigia las cuentas crudas, que
 #    estos ficheros no traen. NO es asi: `expm1` basta. Lo que sigue sin poder
 #    armonizarse es el sentido contrario, porque `K562_gwps_raw_bulk_01.h5ad` ya
 #    viene promediado (una fila por perturbacion y promotor, X = media de UMI
 #    por celula) y de ahi no se recuperan las celulas.
+#
+#    CUIDADO con llamar a esto "armonizado" a secas, porque son dos supuestos:
+#
+#    a) Que `X` sea `log1p` de cuentas normalizadas por profundidad y nada mas
+#       despues. Si el fichero lleva reescalado, z-score o seleccion de genes
+#       variables encima, `expm1` no devuelve expresion normalizada y el
+#       resultado no significa nada. `profundidad_implicita` lo diagnostica.
+#    b) Que la profundidad de normalizacion sea la misma que la de K562
+#       (12.142). Estos ficheros NO la publican, asi que `"log_of_mean"` es la
+#       construccion de K562 **salvo un factor de escala desconocido**, no
+#       exactamente la misma. Como `log1p` no es lineal, un factor distinto no
+#       se cancela en el delta. En Metodos se dice "aproximadamente armonizado"
+#       mientras la profundidad no este comprobada.
 #
 #    El defecto es `"mean_of_log"` porque es lo que miden los numeros que ya
 #    estan reportados; `"log_of_mean"` es el que deja los tres tejidos en la
@@ -205,6 +216,38 @@ def parece_log1p(x: np.ndarray) -> bool:
 
 
 PSEUDOBULK_OPS = ("mean_of_log", "log_of_mean")
+
+
+def profundidad_implicita(path: Path) -> dict[str, float]:
+    """Diagnostico de los dos supuestos de `"log_of_mean"`, sobre el fichero real.
+
+    Si `X` es `log1p` de cuentas normalizadas a una profundidad `d`, entonces
+    `expm1(X).sum(axis=1)` vale `d` en cada celula. Devuelve la mediana, el
+    minimo, el maximo y el coeficiente de variacion de esas sumas:
+
+    - Sumas casi constantes y cerca de 12.142: misma construccion que K562.
+    - Casi constantes y lejos de 12.142: profundidad distinta, asi que
+      `"log_of_mean"` es la construccion de K562 salvo escala.
+    - Dispersas: el fichero NO es `log1p` de cuentas normalizadas a secas, y
+      entonces `"log_of_mean"` no se puede interpretar.
+
+    No decide nada: imprime el numero para que lo decida quien lo lea.
+    """
+    import anndata as ad
+
+    adata = ad.read_h5ad(path)
+    x = adata.X
+    x = np.asarray(x.toarray() if hasattr(x, "toarray") else x, dtype=float)
+    sumas = np.expm1(x).sum(axis=1)
+    med = float(np.median(sumas))
+    return {
+        "n_celulas": int(sumas.size),
+        "mediana": med,
+        "min": float(sumas.min()),
+        "max": float(sumas.max()),
+        "cv": float(sumas.std() / med) if med else float("nan"),
+        "report_depth": float(REPORT_DEPTH),
+    }
 
 
 def agregar(x: np.ndarray, op: str) -> np.ndarray:

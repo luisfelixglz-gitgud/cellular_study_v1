@@ -16,6 +16,7 @@ from biolab.truth_bulk import (
     TruthBulkError,
     es_singlecell,
     parece_log1p,
+    profundidad_implicita,
     read_singlecell_truth,
     read_truth,
 )
@@ -191,3 +192,29 @@ class TestOperadorDePseudobulk:
         a = read_truth(p, pseudobulk="log_of_mean").delta["AAA"]
         b = read_singlecell_truth(p, pseudobulk="log_of_mean").delta["AAA"]
         assert np.allclose(a, b)
+
+
+class TestProfundidadImplicita:
+    """`expm1(X).sum(axis=1)` diagnostica si el fichero es log1p de cuentas normalizadas."""
+
+    def _escribe(self, tmp_path, x, nombre):
+        obs = pd.DataFrame({"gene": ["non-targeting"] * x.shape[0]}, index=[f"c{i}" for i in range(x.shape[0])])
+        var = pd.DataFrame(index=[f"GEN{i}" for i in range(x.shape[1])])
+        p = tmp_path / nombre
+        ad.AnnData(X=np.asarray(x, dtype=float), obs=obs, var=var).write_h5ad(p)
+        return p
+
+    def test_detecta_la_profundidad_de_un_fichero_bien_normalizado(self, tmp_path) -> None:
+        cuentas = np.array([[6071.0, 6071.0], [3000.0, 9142.0]])
+        p = self._escribe(tmp_path, np.log1p(cuentas), "norm.h5ad")
+        res = profundidad_implicita(p)
+        assert np.isclose(res["mediana"], 12142.0, rtol=1e-6)
+        assert res["cv"] < 1e-6, "sumas constantes = normalizacion a profundidad fija"
+
+    def test_delata_un_fichero_que_no_es_log1p_de_cuentas_normalizadas(self, tmp_path) -> None:
+        p = self._escribe(tmp_path, np.array([[1.0, 2.0], [5.0, 0.0]]), "raro.h5ad")
+        assert profundidad_implicita(p)["cv"] > 0.1, "sumas dispersas = no es una normalizacion a profundidad fija"
+
+    def test_lleva_la_profundidad_del_informe_para_comparar(self, tmp_path) -> None:
+        p = self._escribe(tmp_path, np.log1p(np.array([[6071.0, 6071.0]])), "d.h5ad")
+        assert profundidad_implicita(p)["report_depth"] == REPORT_DEPTH
