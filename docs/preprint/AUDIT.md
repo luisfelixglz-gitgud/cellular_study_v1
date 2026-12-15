@@ -288,13 +288,33 @@ hoy muestra que ese mismo fichero **sí** trae `tahoe`, así que la inferencia e
 retirada. La conclusión no cambia, porque se sostiene sobre el decoder cableado.
 
 Es decir: **tal como está en `main`, ese script no puede haber producido los números de consenso de
-HepG2 ni de RPE1.** O se corrió una copia local modificada, o salieron de otro script. Pregunta
-directa, y no es retórica: **¿con qué código y qué decoder se calcularon el 99,35 % de RPE1, el
-81,25 % de HepG2 y sus 321 y 275 genes de mediana?** Si fue con el decoder de k562 sobre lotes de
-HepG2/RPE1, los números no significan lo que dice el manuscrito y hay que rehacerlos; si fue con
-una copia local, hay que traerla al repo para que el resultado sea auditable.
+HepG2 ni de RPE1.** O se corrió una copia local modificada, o salieron de otro script.
 
-Este PR añade `--dataset` y `--controls-json` al script para que la medición sea posible desde
+### A16.1 Resuelto por el propietario (2026-12-15 18:04Z): la ciencia está bien, la auditabilidad no
+
+Confirmado por él, y esto **cierra el riesgo científico**:
+
+- **Generación:** `holdout_hepg2_cellidx_nf4` (35) y `holdout_hepg2_centinela5_bf16` (5) con
+  `--dataset hepg2 --controls-json shared_data/hepg2_controls_sample.json`; los dos de RPE1 (39 y 5)
+  con `--dataset rpe1` y su fichero de controles.
+- **Evaluación:** no se usaron los scripts cableados a `k562`. Se cargó explícitamente
+  `cg.load_decoder("hepg2"/"rpe1")`, `decoders/{hepg2,rpe1}/mean_delta_global.json`,
+  `shared_data/{hepg2,rpe1}_controls_sample.json` y sus `.h5ad`.
+
+Lo que **no** cierra, y es lo único que queda de este punto: **el código que produjo esos números no
+está en el repositorio.** La evaluación la hizo Antigravity con carga explícita, fuera de los
+scripts versionados, así que hoy un revisor no puede reproducir el 99,35 % ni el 81,25 % desde
+`main`. No es una duda sobre el número: es que el número no es auditable todavía.
+
+**Comprobación gratis que lo cierra del todo, y que además valida el PR 107:** correr
+`scripts/multicell_consensus_filter.py --dataset hepg2|rpe1 --controls-json ...` sobre esos mismos
+lotes. Si reproduce las cifras de Antigravity, el resultado queda auditable desde el repositorio y
+el `[UNVERIFIED IN REPO]` del manuscrito se cae; si no las reproduce, hay una diferencia de método
+entre su carga explícita y la del repo que hay que encontrar antes de publicar. En los dos casos se
+sabe algo que ahora no se sabe, y de paso sale la línea base del `mean-shift` de §A6.1, que es el
+número que de verdad falta.
+
+Este PR añade `--dataset` y `--controls-json` al script para que esa comprobación sea posible desde
 `main`, sin cambiar nada del cálculo.
 
 ## A17. Mediciones que faltan, por orden de rendimiento (todas sin GPU)

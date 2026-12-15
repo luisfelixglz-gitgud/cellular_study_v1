@@ -4,7 +4,11 @@
 section of `RISK_ASSESSMENT_AND_MITIGATION.md` (hereafter RISK). Claims marked
 `[NEEDS OWNER DECISION]` are scientific calls that belong to the owner, not to the drafter.
 Claims marked `[UNVERIFIED IN REPO]` were supplied by the owner and have no audit trail in this
-repository yet. Nothing here may be posted until both classes of marker are cleared.**
+repository yet. As of 2026-12-15 18:04Z the owner has confirmed their provenance — generation and
+evaluation used the per-line decoder, controls and truth file (AUDIT.md §A16.1) — so the scientific
+doubt is closed and nothing needs regenerating. What remains is auditability: the evaluation code
+lives outside version control, so a reviewer cloning `main` cannot reproduce these numbers. The
+marker stays until that evaluation enters the repository as a tested script and reproduces them. Nothing here may be posted until both classes of marker are cleared.**
 
 Repository: `cellular_study_v1`, `main` at `cff9f62`. `DATASET_VERSION = 3.2.0`
 (`biolab/dataset.py`).
@@ -334,7 +338,7 @@ manuscript cites Lee (2026) as addressed rather than confirmed.
 
 ### 3.6 HepG2 (hepatoblastoma, ATCC HB-8065)
 
-`[UNVERIFIED IN REPO — see AUDIT.md §A2]` NF4, 3 cells × 2 replicates, cap 400, n = 35, against
+`[UNVERIFIED IN REPO — provenance confirmed, code not in repo; AUDIT.md §A2, §A16.1]` NF4, 3 cells × 2 replicates, cap 400, n = 35, against
 `nadig24_hepg2_preprocessed.h5ad` (8,802 shared genes).
 
 - Pearson Δ: model 0.4238 vs mean-shift 0.4157, median margin **+0.0109**, **24/35 wins,
@@ -358,7 +362,7 @@ signal". `[NEEDS OWNER DECISION]`
 
 ### 3.7 hTERT-RPE1 (non-transformed): the primary endpoint is not met
 
-`[UNVERIFIED IN REPO — see AUDIT.md §A2]` NF4, 3 cells × 2 replicates, cap 400, n = 39, against
+`[UNVERIFIED IN REPO — provenance confirmed, code not in repo; AUDIT.md §A2, §A16.1]` NF4, 3 cells × 2 replicates, cap 400, n = 39, against
 `replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes).
 
 - Pearson Δ, global, unfiltered: **the model loses — 16/39 wins, median margin −0.0158.**
@@ -391,7 +395,7 @@ level.
 
 ### 3.8 Essentiality control: the margin is not explained by cell death
 
-`[UNVERIFIED IN REPO — see AUDIT.md §A2]` DepMap Public 24Q4 `CRISPRGeneEffect.csv`, HepG2
+`[UNVERIFIED IN REPO — provenance confirmed, code not in repo; AUDIT.md §A2, §A16.1]` DepMap Public 24Q4 `CRISPRGeneEffect.csv`, HepG2
 `ACH-000739` and RPE1 `ACH-002464`, full coverage (35/35 and 39/39, no missing genes, nothing
 imputed).
 
