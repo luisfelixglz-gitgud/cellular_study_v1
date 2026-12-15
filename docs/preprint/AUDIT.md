@@ -220,13 +220,67 @@ resultados. Está en la limitación 6 del borrador. Es la objeción que yo harí
 Si alguna de esas rebajas le parece excesiva, dígalo y la escribo como usted quiera: son decisiones
 científicas suyas. Lo que no haré es dejarlas en la versión fuerte sin que usted lo haya decidido.
 
-## A14. Mediciones que faltan, por orden de rendimiento (todas sin GPU)
+## A15. DepMap HepG2/RPE1: el cambio de signo contra K562 NO existe — son cantidades distintas
+
+Comprobado en el código antes de escribir nada, como pedía el encargo:
+
+- K562 `rho_partial = +0,4179` (§19.1) sale de `scripts/mito_confounder_check.py`, que correlaciona
+  **`pred_resid_score` contra `true_resid_score`** residualizando los rangos contra `gene_effect`.
+  Es *acuerdo modelo-verdad controlando por esencialidad*; positivo = bueno.
+- Los de hoy, −0,185 y −0,150, salen del esquema de `scripts/depmap_essentiality.py`, que
+  correlaciona **`gene_effect` contra el margen**. Es *dependencia rendimiento-esencialidad*;
+  cero = bueno.
+
+**No son comparables y no hay inconsistencia entre tejidos.** El número homólogo de K562 es el del
+PR 78: `Spearman(gene_effect, margen) = −0,167` (p = 0,20, n = 60). Puesto al lado:
+
+| Línea | ρ(gene_effect, margen) | p | n |
+|---|---|---|---|
+| K562 (`ACH-000551`, PR 78) | −0,167 | 0,20 | 60 |
+| HepG2 (`ACH-000739`) | −0,185 | 0,286 | 35 |
+| RPE1 (`ACH-002464`) | −0,150 | 0,363 | 39 |
+
+Los tres coinciden en signo y magnitud, y los tres son no significativos. Eso es una **ausencia
+consistente de dependencia detectada**, que es un resultado más limpio que el que temía el
+encargo, pero no es «el margen no está confundido»: es «con n de 35 a 60 no lo detectamos».
+Escrito así en §3.8, con el precedente del PR 78 citado en el propio texto para que nadie lo lea
+como prueba de ausencia. Nota: el resultado del PR 78 **sigue sin estar escrito en RISK**, así que
+el manuscrito lo cita de un PR y no de una sección; conviene llevarlo a RISK con §22/§23.
+
+## A16. La estratificación esencial / no esencial puede ser la estratificación por fuerza, medida dos veces
+
+Es el punto que más me preocupa de los números nuevos, y no lo he visto planteado.
+
+La §21 ya midió que la exactitud direccional sigue a la fuerza de la perturbación: `top50_named`
+pasa de 62,0 % en `lower_half` a **92,0 %** en `upper_half` (p = 0,0006). Los genes esenciales
+producen, por construcción, respuestas transcriptómicas más fuertes. Por tanto el salto
+99,1 % / 60,3 % (HepG2) y 100 % / 80,7 % (RPE1) **puede ser el mismo eje**: no un control
+independiente de confusión, sino `delta_l2` con otro nombre.
+
+Diagnóstico barato, sin GPU: dar la mediana de `delta_l2` por estrato, o la parcial de la exactitud
+contra `gene_effect` controlando `delta_l2`. Si los estratos difieren en fuerza, la lectura
+«DepMap blinda frente a un revisor biólogo» se invierte: un revisor biólogo preguntará
+exactamente esto.
+
+El 60,3 % sobre **13 dianas** de HepG2, además, está cerca del azar para una tasa de acierto de
+signo, y **por debajo** de la línea base del mean-shift medida en conjuntos comparables de K562
+(62–68 %). En el borrador va en Resultados con la n a la vista y en Limitaciones como «no
+afirmamos señal superviviente ahí», no como «sobrevive señal real». Y falta, otra vez, lo mismo que
+en §A6.1: **el mean-shift pareado sobre los mismos estratos**. Sin él no se puede atribuir ni el
+99,1 % ni el 60,3 % al modelo.
+
+## A17. Mediciones que faltan, por orden de rendimiento (todas sin GPU)
 
 1. **`jaccard_topk` pareado bf16 vs NF4** sobre los centinelas de las 3 líneas (§A5). Es la que
    convierte el manuscrito en una réplica directa de Lee (2026). Coste: CPU, minutos.
-2. **Mean-shift pareado sobre los genes de `consensus_3cells` en RPE1 y HepG2** (§A6.1). Sin ella
-   el 99,35 % no es atribuible al modelo. Coste: CPU, minutos.
-3. **Mediana de flips por diana** en los Top-50 de HepG2 y RPE1 (§A11). Coste: trivial.
-4. **RISK §22 y §23** con prerregistro declarado y números medidos (§A2, §A9). Coste: escritura.
-5. **Control de 6 réplicas en una célula para HepG2** (§A7), para separar M de diversidad celular.
+2. **Mean-shift pareado sobre los genes de `consensus_3cells` en RPE1 y HepG2**, y sobre los
+   estratos esencial / no esencial (§A6.1, §A16). Sin ella ni el 99,35 % ni el 99,1 % son
+   atribuibles al modelo. Coste: CPU, minutos.
+3. **Mediana de `delta_l2` por estrato DepMap**, o exactitud parcializada contra `gene_effect`
+   controlando `delta_l2` (§A16). Decide si la estratificación por esencialidad es un control
+   independiente o la de fuerza con otro nombre. Coste: CPU, minutos.
+4. **Mediana de flips por diana** en los Top-50 de HepG2 y RPE1 (§A11). Coste: trivial.
+5. **RISK §22 y §23** con prerregistro declarado y números medidos, incluido el DepMap n=60 del
+   PR 78, que sigue sin estar escrito (§A2, §A9, §A15). Coste: escritura.
+6. **Control de 6 réplicas en una célula para HepG2** (§A7), para separar M de diversidad celular.
    Coste: GPU, ~2 h. Es la única de la lista que necesita GPU, y puede esperar a después de Tahoe.

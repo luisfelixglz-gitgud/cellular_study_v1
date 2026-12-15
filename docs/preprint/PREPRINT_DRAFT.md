@@ -389,7 +389,52 @@ validity. The signal we characterise in K562 and HepG2 is, on current evidence, 
 two transformed lines, and does not generalise to the non-transformed line at the whole-profile
 level.
 
-### 3.8 [TAHOE_RESULTS]
+### 3.8 Essentiality control: the margin is not explained by cell death
+
+`[UNVERIFIED IN REPO — see AUDIT.md §A2]` DepMap Public 24Q4 `CRISPRGeneEffect.csv`, HepG2
+`ACH-000739` and RPE1 `ACH-002464`, full coverage (35/35 and 39/39, no missing genes, nothing
+imputed).
+
+| Line (DepMap ID) | ρ(gene_effect, margin) | ρ(gene_effect, margin excl. `MT-*`/ribo) | ρ(gene_effect, consensus sign accuracy) |
+|---|---|---|---|
+| HepG2 (`ACH-000739`) | −0.185 (p = 0.286, NS) | −0.095 (p = 0.586, NS) | **−0.575 (p = 0.0003)** |
+| RPE1 (`ACH-002464`) | −0.150 (p = 0.363, NS) | −0.120 (p = 0.467, NS) | **−0.447 (p = 0.0044)** |
+
+**No evidence of confounding by essentiality, at the power n = 35 and n = 39 allow.** We do not
+claim absence of confounding: a non-significant p at this n is uninformative about effects of the
+size these correlations suggest, and this project has an explicit precedent for saying so — the
+K562 control (n = 60) gave ρ = −0.167, p = 0.20, and was closed as "no power; the sign carries no
+information". The three lines agree in sign and magnitude (−0.167, −0.185, −0.150), which is a
+consistent *absence of detected* dependence, not a demonstrated absence.
+
+**These numbers are not comparable to the K562 ρ_partial = +0.4179 of §3.4, and the apparent sign
+reversal is not one.** The K562 figure is `Spearman(predicted residual module score, true residual
+module score)` with DepMap gene effect partialled out — a model-versus-truth agreement, where
+positive is good. The figures above are `Spearman(gene effect, margin)` — an essentiality-versus-
+performance dependence, where zero is good. They measure different quantities and the comparable
+K562 number is the −0.167 quoted above. Verified against `scripts/mito_confounder_check.py` and
+`scripts/depmap_essentiality.py` rather than inferred from the labels.
+
+**Stratification of the 3-cell consensus by essentiality**, reported whole because the negative
+correlations above show the consensus filter *is* sensitive to essentiality even where the margin
+is not:
+
+| Line | Essential (gene effect ≤ −0.5) | Non-essential (> −0.5) |
+|---|---|---|
+| HepG2 | 99.1 % sign accuracy (n = 22) | 60.3 % (n = 13) |
+| RPE1 | 100.0 % (n = 27) | 80.7 % (n = 12) |
+
+The directional accuracy of the consensus filter is far higher in essential genes than in
+non-essential ones, in both lines. We report the non-essential strata with their n visible and
+draw a deliberately weak conclusion from them: in RPE1, 80.7 % over 12 targets is above chance but
+rests on 12 targets; in HepG2, **60.3 % over 13 targets is close enough to chance, and below the
+K562 mean-shift baseline of 62–68 % on comparable gene sets, that we do not claim surviving signal
+there.** `[NEEDS OWNER DECISION — see AUDIT.md §A16]` Two measurements would settle it: the paired
+mean-shift accuracy on the same strata, and whether the essential/non-essential split is distinct
+from the perturbation-strength split of §3.4, since essential genes produce stronger
+transcriptional responses and §3.4 already shows accuracy tracking `delta_l2`.
+
+### 3.9 [TAHOE_RESULTS]
 
 > **Placeholder — do not fill from expectation.** Batch in progress at the time of writing: 95
 > drugs at 5 µM in A549 (`tahoe.CVCL_0023`) from Arc `PIE_splits`
@@ -536,7 +581,19 @@ precisely, not a ritual hedge.
     the regime the benchmark used for this cell; and the split-half ceiling is borrowed from the
     publication rather than measured by us.
 
-16. **Single operator, two machines, no third-party replication.** All batches were generated and
+16. **The essentiality controls are underpowered and the consensus filter is sensitive to
+    essentiality.** With n = 35 and n = 39 targets, ρ(gene effect, margin) of −0.095 and −0.120
+    cannot exclude a real dependence; the correct statement is "no evidence of confounding at this
+    power", and the K562 precedent (ρ = −0.167, p = 0.20, n = 60, closed as uninformative) applies
+    unchanged. The consensus filter, unlike the margin, *does* correlate with essentiality
+    (ρ = −0.575 and −0.447), so its directional accuracy is not uniform across the gene space: in
+    non-essential genes it falls to 80.7 % (n = 12 targets) in RPE1 and to **60.3 % (n = 13)** in
+    HepG2, the latter close to chance and below the mean-shift baseline measured on comparable
+    K562 gene sets. Whether this stratification is distinct from the perturbation-strength
+    stratification of §3.4 is untested; essential genes produce stronger responses, so the two may
+    be the same axis measured twice.
+
+17. **Single operator, two machines, no third-party replication.** All batches were generated and
     analysed by one group on one cloud L4 and one local RTX 5070. The bf16/NF4 agreement in §3.2
     is the closest thing to an independent replication in this work, and it is a replication of a
     measurement, not of an analysis.
