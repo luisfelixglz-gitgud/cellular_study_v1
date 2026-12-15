@@ -320,6 +320,12 @@ def main(argv: list[str] | None = None) -> int:
         default="k562",
         help="dataset del decoder/control (p.ej. k562, hepg2, rpe1; def. k562)",
     )
+    ap.add_argument(
+        "--controls-json",
+        type=Path,
+        default=None,
+        help="JSON local de celulas control (mismo esquema que controls_sample.json; opcional)",
+    )
     ap.add_argument("--precision", choices=["nf4", "bf16"], default="nf4")
     ap.add_argument("--replicates", type=int, default=None, help="M aprovechables por diana (def. MIN_SAMPLES_CLEAN)")
     ap.add_argument(
@@ -468,7 +474,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         kg = cg.load_hub_json("kg_sentences.json", st.model_id)
-        controls = cg.load_hub_json("controls_sample.json", st.model_id)
+        controls = (
+            json.loads(args.controls_json.read_text(encoding="utf-8"))
+            if args.controls_json is not None
+            else cg.load_hub_json("controls_sample.json", st.model_id)
+        )
         _decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
         controles = {c: cg.load_control_cell(args.dataset, c, controls, mean_deltas) for c in celdas}
     except Exception as exc:
