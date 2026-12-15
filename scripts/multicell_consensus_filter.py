@@ -27,6 +27,7 @@ if str(REPO_ROOT) not in sys.path:  # pragma: no cover - arranque como script
 
 from biolab import recovery as rec  # noqa: E402
 from biolab import run_dir as rd  # noqa: E402
+from biolab.truth_bulk import PSEUDOBULK_OPS  # noqa: E402
 from scripts import truncation_sweep as ts  # noqa: E402
 from scripts.cell_consistency import equilibrar, replicas_por_diana  # noqa: E402
 from scripts.confirm_truncation import CONVENCION, TOPE  # noqa: E402
@@ -105,6 +106,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help="fichero local de celulas control (p. ej. shared_data/hepg2_controls_sample.json); "
         "por defecto se baja controls_sample.json del hub",
     )
+    p.add_argument(
+        "--pseudobulk",
+        choices=PSEUDOBULK_OPS,
+        default="mean_of_log",
+        help="operador de agregacion de la verdad single-cell (HepG2, RPE1). "
+        "mean_of_log: lo nativo del fichero. log_of_mean: la construccion de K562, "
+        "aproximada salvo la profundidad, que esos ficheros no publican. Se ignora "
+        "con el pseudobulk de K562, que no tiene celulas que agregar.",
+    )
     p.add_argument("--out", type=Path, required=True)
     return p
 
@@ -113,14 +123,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     from biolab import cellgemma as cg
     from biolab.config import load_settings
-    from biolab.truth_bulk import read_bulk_truth
+    from biolab.truth_bulk import read_truth
 
     def _load(p: Path) -> dict:
         return json.loads(p.read_text(encoding="utf-8"))
 
     prec = rd.assert_homogeneous(sorted(args.run_dir.glob("*.json")), _load)["precision"]
     crudas = replicas_por_diana(args.run_dir)
-    bulk = read_bulk_truth(args.truth_bulk, wanted=set(crudas))
+    bulk = read_truth(args.truth_bulk, wanted=set(crudas), pseudobulk=args.pseudobulk)
 
     st = load_settings()
     controls_json = (
@@ -189,6 +199,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "preregistration": "RISK §18",
         "dataset": args.dataset,
         "run_dir": str(args.run_dir),
+        "pseudobulk": args.pseudobulk,
+        "truth_depth": bulk.depth,
         "precision": prec,
         "celdas": celdas,
         "por_celula": args.por_celula,
