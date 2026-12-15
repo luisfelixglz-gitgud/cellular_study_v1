@@ -429,7 +429,7 @@ non-essential ones, in both lines. We report the non-essential strata with their
 draw a deliberately weak conclusion from them: in RPE1, 80.7 % over 12 targets is above chance but
 rests on 12 targets; in HepG2, **60.3 % over 13 targets is close enough to chance, and below the
 K562 mean-shift baseline of 62–68 % on comparable gene sets, that we do not claim surviving signal
-there.** `[NEEDS OWNER DECISION — see AUDIT.md §A16]` Two measurements would settle it: the paired
+there.** `[NEEDS OWNER DECISION — see AUDIT.md §A15]` Two measurements would settle it: the paired
 mean-shift accuracy on the same strata, and whether the essential/non-essential split is distinct
 from the perturbation-strength split of §3.4, since essential genes produce stronger
 transcriptional responses and §3.4 already shows accuracy tracking `delta_l2`.

@@ -220,7 +220,7 @@ resultados. Está en la limitación 6 del borrador. Es la objeción que yo harí
 Si alguna de esas rebajas le parece excesiva, dígalo y la escribo como usted quiera: son decisiones
 científicas suyas. Lo que no haré es dejarlas en la versión fuerte sin que usted lo haya decidido.
 
-## A15. DepMap HepG2/RPE1: el cambio de signo contra K562 NO existe — son cantidades distintas
+## A14. DepMap HepG2/RPE1: el cambio de signo contra K562 NO existe — son cantidades distintas
 
 Comprobado en el código antes de escribir nada, como pedía el encargo:
 
@@ -247,7 +247,7 @@ Escrito así en §3.8, con el precedente del PR 78 citado en el propio texto par
 como prueba de ausencia. Nota: el resultado del PR 78 **sigue sin estar escrito en RISK**, así que
 el manuscrito lo cita de un PR y no de una sección; conviene llevarlo a RISK con §22/§23.
 
-## A16. La estratificación esencial / no esencial puede ser la estratificación por fuerza, medida dos veces
+## A15. La estratificación esencial / no esencial puede ser la estratificación por fuerza, medida dos veces
 
 Es el punto que más me preocupa de los números nuevos, y no lo he visto planteado.
 
@@ -269,18 +269,41 @@ afirmamos señal superviviente ahí», no como «sobrevive señal real». Y falt
 en §A6.1: **el mean-shift pareado sobre los mismos estratos**. Sin él no se puede atribuir ni el
 99,1 % ni el 60,3 % al modelo.
 
+## A16. `multicell_consensus_filter.py` tenía `k562` cableado: ¿de dónde salen el 99,35 % y el 81,25 %?
+
+Hallazgo al ir a medir la línea base que falta en §A6.1. Hasta este PR,
+`scripts/multicell_consensus_filter.py` llamaba a `cg.load_decoder("k562", ...)` y
+`cg.load_control_cell("k562", ...)` con la cadena literal, y bajaba `controls_sample.json` del hub,
+que **no trae** `hepg2` ni `rpe1` (sus células control son ficheros locales,
+`shared_data/hepg2_controls_sample.json` y `shared_data/rpe1_controls_sample.json`, añadidos en los
+PRs #102 y #104). `load_control_cell` levanta `ContractUnsupported` si el dataset no está.
+
+Es decir: **tal como está en `main`, ese script no puede haber producido los números de consenso de
+HepG2 ni de RPE1.** O se corrió una copia local modificada, o salieron de otro script. Pregunta
+directa, y no es retórica: **¿con qué código y qué decoder se calcularon el 99,35 % de RPE1, el
+81,25 % de HepG2 y sus 321 y 275 genes de mediana?** Si fue con el decoder de k562 sobre lotes de
+HepG2/RPE1, los números no significan lo que dice el manuscrito y hay que rehacerlos; si fue con
+una copia local, hay que traerla al repo para que el resultado sea auditable.
+
+Este PR añade `--dataset` y `--controls-json` al script para que la medición sea posible desde
+`main`, sin cambiar nada del cálculo.
+
 ## A17. Mediciones que faltan, por orden de rendimiento (todas sin GPU)
 
-1. **`jaccard_topk` pareado bf16 vs NF4** sobre los centinelas de las 3 líneas (§A5). Es la que
+Las tres primeras ya tienen script en el repo y solo necesitan una corrida en su máquina, porque
+los lotes viven en su disco y en su Drive y este hilo no los alcanza. Comandos exactos en
+`docs/preprint/MEDICIONES_PENDIENTES.md`.
+
+1. **`jaccard_topk` pareado bf16 vs NF4** (§A5) → `scripts/precision_jaccard_paired.py`. Es la que
    convierte el manuscrito en una réplica directa de Lee (2026). Coste: CPU, minutos.
-2. **Mean-shift pareado sobre los genes de `consensus_3cells` en RPE1 y HepG2**, y sobre los
-   estratos esencial / no esencial (§A6.1, §A16). Sin ella ni el 99,35 % ni el 99,1 % son
-   atribuibles al modelo. Coste: CPU, minutos.
-3. **Mediana de `delta_l2` por estrato DepMap**, o exactitud parcializada contra `gene_effect`
-   controlando `delta_l2` (§A16). Decide si la estratificación por esencialidad es un control
-   independiente o la de fuerza con otro nombre. Coste: CPU, minutos.
+2. **Mean-shift pareado sobre los genes de `consensus_3cells` en RPE1 y HepG2** (§A6.1) →
+   `scripts/multicell_consensus_filter.py --dataset hepg2|rpe1 --controls-json ...`, que ya emite
+   `consensus_3cells_ms_acc`. Sin ella el 99,35 % no es atribuible al modelo. Coste: CPU, minutos.
+3. **Línea base y `delta_l2` por estrato DepMap** (§A15) → `scripts/depmap_strata_baseline.py`.
+   Decide si la estratificación por esencialidad es un control independiente o la de fuerza con
+   otro nombre. Coste: CPU, minutos.
 4. **Mediana de flips por diana** en los Top-50 de HepG2 y RPE1 (§A11). Coste: trivial.
 5. **RISK §22 y §23** con prerregistro declarado y números medidos, incluido el DepMap n=60 del
-   PR 78, que sigue sin estar escrito (§A2, §A9, §A15). Coste: escritura.
+   PR 78, que sigue sin estar escrito (§A2, §A9, §A14). Coste: escritura.
 6. **Control de 6 réplicas en una célula para HepG2** (§A7), para separar M de diversidad celular.
    Coste: GPU, ~2 h. Es la única de la lista que necesita GPU, y puede esperar a después de Tahoe.
