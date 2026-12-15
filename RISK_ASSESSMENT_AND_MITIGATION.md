@@ -1734,3 +1734,25 @@ que fueron 2 células de 3 y que el reparto es desigual. Si se completa la célu
 queda 4 + 2 + 2 y el análisis debe quedarse con las **dos primeras réplicas aprovechables de cada
 célula por orden de semilla** —regla fijada aquí, antes de mirar ningún margen— para no promediar
 un número desigual de réplicas por célula.
+
+### 13.6 El script de la prueba de §11: `scripts/cell_consistency.py`
+
+`scripts/replicate_consistency.py` contesta otra pregunta (misma diana contra dianas
+distintas) y no sirve para §11. El script nuevo compara, **dentro de cada diana**, las parejas
+intra célula contra las inter célula, agrega las parejas sobre las 61 dianas y aplica una sola
+prueba por métrica, Mann-Whitney bilateral, con FDR de Benjamini-Hochberg sobre la familia de
+las cuatro (`sign_agreement`, `jaccard_topk`, `rank_spearman`, `lfc_spearman`).
+
+- `biolab.recovery.mann_whitney_u`: aproximación normal con corrección por empates, sin scipy
+  (que vive en el grupo opcional `analytics` y no está en el entorno de Colab). Devuelve `p=None`
+  si un grupo está vacío o la varianza nula es cero, nunca un número inventado.
+- La primaria usa `equilibrar(filas, 2)`: las dos primeras réplicas aprovechables de cada célula
+  **por orden de semilla**, no por orden de fichero, que depende de en qué pasada se generó cada
+  una. Con 2 × 3 células cada célula aporta un par intra (3 intra, 12 inter por diana).
+- La sensibilidad usa las 4 + 2 + 2 completas (8 intra, 20 inter por diana). Si las dos lecturas
+  discrepan, manda la primaria y la discrepancia se reporta.
+- El `lfc` de cada réplica se decodifica con el control de **su** célula, igual que en §13.
+- `--no-decoder` salta `lfc_spearman` y deja las otras tres, que no necesitan el decoder.
+
+Lo que este diseño NO puede concluir: que la célula no influya. Un Mann-Whitney no significativo
+no es una prueba de equivalencia, y eso se imprime en la propia salida del script.

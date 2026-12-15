@@ -291,6 +291,45 @@ def wilcoxon_signed_rank(d: Sequence[float]) -> dict:
     return {"n": n, "n_ceros": ceros, "statistic": float(w), "p": float(p), "metodo": metodo}
 
 
+def mann_whitney_u(x: Sequence[float], y: Sequence[float]) -> dict:
+    """Mann-Whitney U bilateral, sin scipy, con correccion por empates.
+
+    Es la prueba del prerregistro de RISK 11: compara dos grupos de PAREJAS
+    (intra celula contra inter celula), que no estan emparejadas entre si, asi
+    que Wilcoxon de rangos con signo no aplica.
+
+    Siempre por la aproximacion normal: con cientos de parejas el exacto no
+    aporta y las metricas de acuerdo vienen llenas de empates. Se declara en
+    `metodo` para que nadie lo confunda con un p exacto.
+
+    Devuelve `None` en `p` si algun grupo esta vacio o si la varianza nula sale
+    cero (todos los valores iguales): un p inventado ahi seria peor que no dar
+    ninguno.
+    """
+    a = np.asarray([v for v in x if v is not None], dtype=float)
+    b = np.asarray([v for v in y if v is not None], dtype=float)
+    a, b = a[np.isfinite(a)], b[np.isfinite(b)]
+    n1, n2 = len(a), len(b)
+    salida = {"n_x": n1, "n_y": n2, "u": None, "p": None, "metodo": "normal_empates"}
+    if n1 == 0 or n2 == 0:
+        return salida
+    juntos = np.concatenate([a, b])
+    r = _ranks(juntos)
+    u1 = float(r[:n1].sum()) - n1 * (n1 + 1) / 2
+    salida["u"] = u1
+    mu = n1 * n2 / 2
+    n = n1 + n2
+    _uniq, counts = np.unique(juntos, return_counts=True)
+    empates = float(np.sum(counts**3 - counts))
+    var = n1 * n2 / 12 * ((n + 1) - empates / (n * (n - 1))) if n > 1 else 0.0
+    if var <= 0:
+        return salida
+    z = (u1 - mu) / math.sqrt(var)
+    salida["z"] = float(z)
+    salida["p"] = float(math.erfc(abs(z) / math.sqrt(2)))
+    return salida
+
+
 def hypergeom_sf(k: int, poblacion: int, exitos: int, extraidos: int) -> float:
     """P(X >= k) del hipergeometrico, exacto con math.comb.
 
