@@ -2031,3 +2031,44 @@ Informe archivado en `MyDrive/cellgemma/informes_efecto25/multicell_consensus_fi
 heurístico validado** sobre la salida de CellGemma: reduce el ruido de genes nombrados en una sola
 célula (`+5.22 pp` de exactitud direccional, `44/60`, `p < 0.0001`) y mantiene una ventaja
 significativa sobre `mean-shift` dentro del subconjunto filtrado (`p = 0.0044`).
+
+---
+
+## 19. Prerregistro Paso 1 — Control de confusores en `mito` (`MT-*`) (2026-12-15)
+
+Definición fijada **antes** de ejecutar el cálculo sobre `module_response_eval_bf16.json` (`n = 61`)
+y DepMap Public 24Q4 (`CRISPRGeneEffect.csv`, K562 `ACH-000551`):
+
+- **Control 1 (exclusión de dianas mitocondriales y ribosomales directas):**
+  - Prefijos/símbolos mitocondriales directos: `MRPL*`, `MRPS*`, `COX*`, `CYCS`, `OPA1`, `ROMO1`,
+    `SLC25A*`, `ATP5*`, `NDUF*`, `UQCR*`, `TIMM*`, `TOMM*`.
+  - Prefijos ribosomales citosólicos: `RPS*`, `RPL*`.
+  - Se calcula `Spearman(pred_resid_score, true_resid_score)` (p-valor bilateral por 10.000
+    permutaciones, semilla 0) en: (a) todas las dianas no mitocondriales, y (b) todas las dianas
+    ni mitocondriales ni ribosomales.
+- **Control 2 (Spearman parcial controlada por esencialidad/viabilidad DepMap):**
+  - Se residualizan linealmente los rangos de `pred_resid_score` y `true_resid_score` frente a los
+    rangos de `gene_effect` (K562 `ACH-000551`, resolviendo los 4 alias HGNC auditados), y se
+    calcula la correlación de rangos parcial con p-valor bilateral por 10.000 permutaciones
+    (semilla 0), tanto en el lote completo con DepMap como en el subconjunto no mitocondrial.
+- **Criterio Go/No-Go:** **Go** si `rho > 0` y `p_perm <= 0.05` tanto tras excluir dianas
+  mitocondriales/ribosomales como en la Spearman parcial controlada por DepMap. Si cae a
+  `p_perm > 0.05`, `mito` queda acotada como marcador de daño mitocondrial/estrés directo.
+
+### 19.1 Resultados medidos (`mito_confounder_check_bf16.json`) — Veredicto: **GO**
+
+Excluidas mitocondriales directas (10): `COX5A`, `CYCS`, `MRPL38`, `MRPL39`, `MRPL49`, `MRPS21`,
+`MRPS25`, `OPA1`, `ROMO1`, `SLC25A3`. Excluidas ribosomales (3): `RPL30`, `RPS19`, `RPS26`.
+
+| Control | `n` | `rho` / `rho_partial` | `p_perm` (10k, seed 0) |
+| :--- | :---: | :---: | :---: |
+| Todas las dianas | `61` | `+0.4774` | `0.0002` |
+| Sin dianas mitocondriales (`non_mito`) | `51` | **`+0.4936`** | **`0.0005`** |
+| Sin mitocondriales ni ribosomales (`non_mito_non_ribo`) | `48` | **`+0.3960`** | **`0.0060`** |
+| Parcial DepMap `ACH-000551` (todas) | `60` | **`+0.4714`** | **`0.0004`** |
+| Parcial DepMap `ACH-000551` (`non_mito`) | `50` | **`+0.4815`** | **`0.0008`** |
+| Parcial DepMap `ACH-000551` (`non_mito_non_ribo`) | `48` | **`+0.4179`** | **`0.0039`** |
+
+**Conclusión (GO):** la señal del residual específico de CellGemma en `MT-*` **no** es un
+artefacto de dianas mitocondriales/ribosomales directas ni de esencialidad/viabilidad en DepMap
+(`rho_partial = +0.4179`, `p_perm = 0.0039` en las 48 dianas restantes).
