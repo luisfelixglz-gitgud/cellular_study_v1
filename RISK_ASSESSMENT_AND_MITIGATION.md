@@ -2106,3 +2106,38 @@ con `TOPE = 400` y `CONVENCION = "cero_por_lista"`:
 `mean-shift`**, acierta significativamente por encima del azar: **`73.21 %`** en `top50_named`
 (`q = 0.0033`, rescatando `23.1 %` de los genes donde `mean-shift` falla) y **`57.14 %`** en
 `consensus_3cells` (`q = 0.0106`). Sin filtrar (`all_named`), la señal se diluye (`54.2 %`, NS).
+
+---
+
+## 21. Prerregistro Paso 3 — Estratificación por fuerza de perturbación (`delta_l2`) (2026-12-15)
+
+Definición fijada **antes** de ejecutar el cálculo sobre las 61 dianas de `holdout_k562_oficial`:
+
+- **Estratificación por mediana de `delta_l2`** (`effect_targets_oficial.json`):
+  - **`lower_half` (`delta_l2 <= mediana`, perturbaciones moderadas/débiles del lote).**
+  - **`upper_half` (`delta_l2 > mediana`, perturbaciones fuertes del lote).**
+- **Cuatro métricas evaluadas en cada estrato** (reutilizando los JSON ya generados, sin `scipy`):
+  1. Margen de Pearson $\Delta$ (`confirmacion_tope400.json`): mediana, victorias `>0`, Wilcoxon `p`.
+  2. Módulo `mito` (`module_response_eval_bf16.json`): `Spearman(pred_resid, true_resid)` (10.000 permutaciones, semilla 0).
+  3. `top50_named` exactitud direccional vs `mean-shift` (`named_genes_accuracy_bf16.json`): Wilcoxon pareado.
+  4. `top50_named` `flip_precision` vs `0.50` (`sign_flip_eval_bf16.json`): Wilcoxon pareado.
+- **Criterio Go/No-Go:** **Go (generaliza a moderadas)** si en `lower_half` al menos 2 de las 4
+  métricas mantienen dirección positiva y `p <= 0.05`. Si no, el dominio operativo queda acotado a
+  perturbaciones de efecto fuerte (`delta_l2 > mediana`).
+
+### 21.1 Resultados medidos (`strength_stratification_bf16.json`) — Veredicto: **GO** (2/4 en `lower_half`, 4/4 en `upper_half`)
+
+Corte por mediana `delta_l2 = 4.631`:
+
+| Métrica | `lower_half` (`n = 31`, `1.98–4.63`) | `upper_half` (`n = 30`, `4.65–12.00`) |
+| :--- | :---: | :---: |
+| **Margen Pearson $\Delta$** | **`+0.0036`**, `20/31`, **`p = 0.0058`** | **`+0.0230`**, `21/30`, **`p = 0.0008`** |
+| **Módulo `mito` residual** | **`rho = +0.3633`**, **`p = 0.0447`** | **`rho = +0.5536`**, **`p = 0.0015`** |
+| **`top50_named` exactitud signo** | `62.0 %` vs `62.0 %` (`13/31`, `p = 0.1027`, NS) | **`92.0 %`** vs `72.0 %` (`23/30`, **`p = 0.0006`**) |
+| **`top50_named` `flip_precision`** | `54.4 %` (`13/26`, `p = 0.4005`, NS) | **`78.5 %`** (`23/30`, **`p = 0.0003`**) |
+
+**Conclusión:** el régimen operativo queda acotado con precisión: en perturbaciones moderadas
+(`delta_l2 <= 4.63`) sobreviven la señal global (`p = 0.0058`) y la respuesta mitocondrial
+(`p = 0.0447`), mientras que la alta precisión direccional en `top50_named` (`92 %` vs `72 %`) y
+las inversiones de signo fiables (`78.5 %`) pertenecen al régimen de perturbaciones fuertes
+(`delta_l2 > 4.63`).
