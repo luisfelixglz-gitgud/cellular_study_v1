@@ -273,10 +273,19 @@ en §A6.1: **el mean-shift pareado sobre los mismos estratos**. Sin él no se pu
 
 Hallazgo al ir a medir la línea base que falta en §A6.1. Hasta este PR,
 `scripts/multicell_consensus_filter.py` llamaba a `cg.load_decoder("k562", ...)` y
-`cg.load_control_cell("k562", ...)` con la cadena literal, y bajaba `controls_sample.json` del hub,
-que **no trae** `hepg2` ni `rpe1` (sus células control son ficheros locales,
-`shared_data/hepg2_controls_sample.json` y `shared_data/rpe1_controls_sample.json`, añadidos en los
-PRs #102 y #104). `load_control_cell` levanta `ContractUnsupported` si el dataset no está.
+`cg.load_control_cell("k562", ...)` **con la cadena literal**, sin ninguna bandera para cambiarla.
+
+Esa es la parte del hallazgo que no depende de nada más: apuntado a un lote de HepG2 o de RPE1, el
+script cargaría igualmente el **decoder de k562** y las **células control de k562**, y decodificaría
+los deltas de otra línea con el decoder equivocado. El resultado no sería un número peor: sería otro
+número.
+
+Corrección de un argumento mío más débil: escribí antes que `controls_sample.json` del hub «no trae»
+`hepg2` ni `rpe1`. Eso lo **inferí** de que los PRs #102 y #104 añadieran células control locales
+(`shared_data/hepg2_controls_sample.json`, `shared_data/rpe1_controls_sample.json`), y no lo he
+verificado: el fichero del hub pesa 65 MB y desde este hilo no lo descargo. El log del lote Tahoe de
+hoy muestra que ese mismo fichero **sí** trae `tahoe`, así que la inferencia era floja y queda
+retirada. La conclusión no cambia, porque se sostiene sobre el decoder cableado.
 
 Es decir: **tal como está en `main`, ese script no puede haber producido los números de consenso de
 HepG2 ni de RPE1.** O se corrió una copia local modificada, o salieron de otro script. Pregunta

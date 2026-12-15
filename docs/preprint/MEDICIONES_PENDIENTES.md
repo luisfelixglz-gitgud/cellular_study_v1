@@ -54,7 +54,8 @@ Y lo mismo con `--dataset rpe1`, `--controls-json shared_data\rpe1_controls_samp
 `replogle22_rpe1_preprocessed.h5ad`.
 
 > **Antes de correrlo, conteste a §A16 del AUDIT:** hasta este PR el script tenía `k562` cableado en
-> `load_decoder` y `load_control_cell`, y `controls_sample.json` del hub no trae `hepg2` ni `rpe1`.
+> `load_decoder` y `load_control_cell`, sin bandera para cambiarlo, así que apuntado a un lote de
+> HepG2 o RPE1 cargaba el decoder y las células de **k562**.
 > Tal como estaba en `main` **no puede** haber producido los números de consenso de esas dos líneas.
 > Si salieron de una copia local, tráigala al repo; si salieron con el decoder de k562 sobre lotes
 > de HepG2/RPE1, hay que rehacerlos.
