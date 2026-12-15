@@ -28,8 +28,13 @@ from pathlib import Path
 import numpy as np
 from scipy import stats
 
-from biolab.recovery import REPORT_DEPTH
-from biolab.truth_bulk import NON_TARGETING, TruthBulkError, parse_symbol
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from biolab import recovery as rec  # noqa: E402
+from biolab.recovery import REPORT_DEPTH  # noqa: E402
+from biolab.truth_bulk import NON_TARGETING, TruthBulkError, parse_symbol  # noqa: E402
 
 DEFAULT_K = 20
 REPORT_BENCHMARK = {
@@ -264,9 +269,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     st = load_settings()
-    control = cg.load_control_profile(st.model_id, dataset="k562")
-    decoder = cg.load_decoder(st.model_id, dataset="k562")
-    ms_delta = dict(zip(control.genes, (float(x) for x in decoder.mean_delta_global), strict=True))
+    controls = cg.load_hub_json("controls_sample.json", st.model_id)
+    decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
+    control = cg.load_control_cell("k562", 0, controls, mean_deltas)
+    md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
+    ms_vec = rec.mean_shift_delta(md, control.ctrl_expr)
+    ms_delta = dict(zip(control.genes, (float(x) for x in ms_vec), strict=True))
 
     by_target: dict[str, dict] = {}
     for path in run_files:
