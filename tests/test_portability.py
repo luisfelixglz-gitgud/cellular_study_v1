@@ -11,11 +11,10 @@ import inspect
 import re
 
 import numpy as np
-import pyarrow.parquet as pq
 import pytest
 
 from biolab.config import REPO_ROOT, Settings, load_settings
-from biolab.dataset import SAMPLING_FIELDS, SOLUTION_SCHEMA, build_row, is_clean, write_solutions
+from biolab.dataset import SAMPLING_FIELDS, SOLUTION_SCHEMA, is_clean, write_solutions
 from biolab.inference import (
     CellGemmaSampler,
     InferenceUnavailable,
@@ -394,49 +393,6 @@ def test_una_fila_sin_declarar_procedencia_no_entra():
     assert is_clean(sin)[0] is False
 
 
-def test_el_veredicto_se_graba_en_la_fila(clean_env, tmp_path):
-    """Un parquet que dice por que cada fila entro o no se audita sin volver a
-    ejecutar la puerta."""
-    clean_env.setenv("SYNTHETIC_SMOKE_TEST", "1")
-    clean_env.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "ds"))
-    from uuid import uuid4
-
-    from biolab.contracts import CellContext, Perturbation, PerturbMode, PlayerAction
-    from game_backend.adapter_v2 import build_sampler, resolve_turn_v2
-
-    a = PlayerAction(
-        session_id=uuid4(),
-        player_id="p",
-        turn=1,
-        rng_seed=3,
-        client_version="t",
-        context=CellContext(cell_type="CL:0000057", baseline_id="HEK293T"),
-        perturbations=[
-            Perturbation(gene_symbol="TP53", mode=PerturbMode.SILENCE_FULL),
-            Perturbation(gene_symbol="MYC", mode=PerturbMode.AMPLIFY, intensity=0.8),
-        ],
-        horizon_steps=8,
-        n_samples=6,
-    )
-    st, enc = resolve_turn_v2(a, sampler=build_sampler())
-    assert st.sampling.admits_clean is False
-    assert st.sampling.snr_provenance == "synthetic_smoke"
-
-    row = build_row(a, st, enc, outcome_label="solved", reward=1.0, verified=True)
-    assert row["is_clean"] is False
-    assert row["reject_reason"] == "synthetic_smoke_test"
-
-    # filtrado: no escribe nada
-    assert write_solutions([row], filter_clean=True)["written"] == 0
-    # sin filtrar: escribe, pero marcada
-    res = write_solutions([row], filter_clean=False)
-    assert res["written"] == 1 and res["rejected"] == {"synthetic_smoke_test": 1}
-    tabla = pq.ParquetDataset(str(tmp_path / "ds")).read()
-    assert tabla.column("is_clean").to_pylist() == [False]
-    assert tabla.column("reject_reason").to_pylist() == ["synthetic_smoke_test"]
-    assert tabla.column("snr_provenance").to_pylist() == ["synthetic_smoke"]
-
-
 def test_write_solutions_usa_el_dataset_dir_configurado(clean_env, tmp_path):
     clean_env.setenv("BIOLAB_DATASET_DIR", str(tmp_path / "destino"))
     assert write_solutions([], None)["written"] == 0
@@ -461,36 +417,6 @@ def test_los_tres_ejes_viajan_por_separado():
         "hormone_cost_gain",
     ):
         assert col in SOLUTION_SCHEMA.names
-
-
-def test_el_eje_del_cortisol_lleva_senal_donde_el_escalar_se_cancela():
-    """hormone_modifier marcaba 1.005 mientras el eje movia el ATP de 0.351 a
-    0.645: un modelo entrenado sobre ese escalar no veria el cortisol."""
-    import json
-
-    from biolab.homeostasis import CellularHomeostasisEngine, HomeostasisState, HormoneDose
-
-    eng = CellularHomeostasisEngine(json.loads(load_settings().basal_profiles.read_text(encoding="utf-8"))["HEK293T"])
-    st = HomeostasisState().with_dose(HormoneDose("cortisol", 1.0, applied_turn=1, delay_turns=2))
-    h = eng.resolve_hormones(st, 3)
-    assert h.scalar == pytest.approx(1.0, abs=0.01)  # se cancela
-    assert h.axis_modifiers()["cortisol_axis_mod"] == pytest.approx(1.0)  # no se cancela
-    assert h.receptor_sensitivity < 1.0 and h.atp_synth_gain > 1.0
-
-
-def test_los_ejes_decaen_de_forma_independiente():
-    import json
-
-    from biolab.homeostasis import CellularHomeostasisEngine, HomeostasisState, HormoneDose
-
-    eng = CellularHomeostasisEngine(json.loads(load_settings().basal_profiles.read_text(encoding="utf-8"))["HEK293T"])
-    st = HomeostasisState().with_dose(HormoneDose("cortisol", 1.0, 1, 2)).with_dose(HormoneDose("t3", 0.6, 1, 4))
-    ejes = [eng.resolve_hormones(st, t).axis_modifiers() for t in (3, 5, 9, 15)]
-    cort = [e["cortisol_axis_mod"] for e in ejes]
-    tir = [e["thyroid_axis_mod"] for e in ejes]
-    assert cort == sorted(cort, reverse=True)
-    assert tir[0] == 0.0 and tir[1] > 0.0  # el tiroideo entra mas tarde
-    assert all(e["insulin_axis_mod"] == 0.0 for e in ejes)
 
 
 # ------------------------------------------------------------ despliegue

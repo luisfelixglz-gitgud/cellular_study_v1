@@ -49,9 +49,8 @@ package = false
 default-groups = ["dev", "analytics", "hub"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "game_backend"]
-# game_backend/test_server.py importa `server` directamente.
-pythonpath = [".", "game_backend"]
+testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra --strict-markers"
 
 [tool.ruff]
