@@ -1756,3 +1756,58 @@ las cuatro (`sign_agreement`, `jaccard_topk`, `rank_spearman`, `lfc_spearman`).
 
 Lo que este diseño NO puede concluir: que la célula no influya. Un Mann-Whitney no significativo
 no es una prueba de equivalencia, y eso se imprime en la propia salida del script.
+
+## 14. RESULTADO de la prueba de células, medido el 2026-12-15 (CPU, cero GPU)
+
+La prueba prerregistrada en §11 y rematada en §13.5 se corrió sobre los dos lotes, que son
+**independientes entre sí** (bf16 en L4 y NF4 en la 5070, directorios e informes separados como
+exige §5.1). Las dos dan lo mismo.
+
+### 14.1 Lo medido
+
+61 dianas, reparto `4 + 2 + 2` en las 61. Primaria equilibrada a 2 réplicas por célula: 183 pares
+intra célula y 732 inter. Sensibilidad con todas: 488 intra y 1.220 inter.
+
+| métrica | bf16 intra | bf16 inter | dif | NF4 intra | NF4 inter | dif |
+|---|---|---|---|---|---|---|
+| `sign_agreement` | 1,0000 | 0,9975 | +0,0025 | 1,0000 | 1,0000 | +0,0000 |
+| `jaccard_topk` | 0,3356 | 0,2595 | **+0,0761** | 0,3378 | 0,2548 | **+0,0831** |
+| `rank_spearman` | 0,8592 | 0,8129 | **+0,0463** | 0,8643 | 0,8005 | **+0,0639** |
+| `lfc_spearman` | 0,9500 | 0,9416 | **+0,0083** | 0,9539 | 0,9485 | **+0,0054** |
+
+En negrita, las tres que pasan el FDR con q < 0,0001 en las dos precisiones y en las dos lecturas
+(primaria y sensibilidad). `sign_agreement` no separa en ninguna (bf16 q = 0,16 primaria y 0,11
+sensibilidad; NF4 q = 0,46 y 0,06): está saturada en 1,0 y no tiene recorrido para distinguir nada.
+
+### 14.2 Qué significa
+
+**La célula control sí cambia lo que genera el modelo.** Dos réplicas de la misma célula se
+parecen más entre sí que dos de células distintas, y la diferencia no es marginal en la métrica
+que mide qué genes se nombran: el Jaccard sube de 0,26 a 0,34, un 30 % relativo.
+
+Eso **confirma la limitación 6 de §5** con números: las réplicas de célula fija de todos los lotes
+anteriores (§4y, §9) miden solo ruido de muestreo a T=0,7 y **subestiman** la variabilidad real.
+La advertencia que lleva el docstring de `replicate_consistency.py` desde el piloto ("cota
+optimista del ruido") queda medida, no supuesta.
+
+El efecto es grande en los genes que se nombran (`jaccard_topk`, `rank_spearman`) y pequeño en el
+vector decodificado (`lfc_spearman`, +0,008 y +0,005 sobre 0,95). La explicación es la misma que
+viene desde §4y: el modelo nombra del orden de 750 genes de 18.238 y al resto les pone el prior,
+así que dos vectores completos se parecen aunque las listas difieran. Es coherente con todo lo
+anterior, no es un hallazgo nuevo.
+
+### 14.3 Qué NO prueba, y qué abre
+
+- No dice que el modelo acierte más o menos con una célula que con otra: mide acuerdo entre
+  réplicas, no acierto contra la verdad. Para eso hace falta el margen por célula.
+- No separa qué parte del efecto viene de la frase `Source:` del prompt y qué parte del `x_ctrl` y
+  el `x_base` con los que se decodifica. Las dos cambian a la vez con la célula, y este diseño no
+  las distingue. Separarlas exigiría generar con el prompt de una célula y decodificar con el
+  control de otra, que es una configuración fuera de contrato.
+- Abre una pregunta medible y barata, sin GPU: **¿cambia el margen contra el mean-shift según la
+  célula?** Con el lote actual se puede calcular el margen de §9 usando solo las réplicas de cada
+  célula y comparar las tres. Si el margen se mueve con la célula, el número de §9 depende de una
+  elección arbitraria (`cell_idx 0`) y hay que reportarlo como tal.
+- Que las dos precisiones coincidan en dirección y en tamaño sobre lotes independientes es la
+  réplica más limpia que tiene este proyecto hasta ahora, y de paso refuerza el veredicto de la
+  calibración NF4 vs bf16.
