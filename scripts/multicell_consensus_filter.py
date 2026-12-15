@@ -119,6 +119,39 @@ def _build_parser() -> argparse.ArgumentParser:
     return p
 
 
+TAHOE_CONFIRM_UPPER = 0.035
+TAHOE_K562_REF = 0.0522
+
+
+def classify_tahoe_prereg(diff_median: float | None) -> str | None:
+    """Clasifica la mediana pareada segun los umbrales congelados de RISK §22.4."""
+    if diff_median is None:
+        return None
+    if diff_median <= 0.0:
+        return "RESULTADO_DISTINTO"
+    if diff_median <= TAHOE_CONFIRM_UPPER:
+        return "CONFIRMA"
+    if diff_median <= TAHOE_K562_REF:
+        return "INDETERMINADO"
+    return "FALSA"
+
+
+def _prefix_summary(lengths: Sequence[int], tope: int) -> dict[str, float | int | None]:
+    base = _med_iqr([float(x) for x in lengths])
+    if not lengths:
+        return {**base, "min": None, "max": None, "n_at_or_above_tope": 0}
+    return {
+        **base,
+        "min": int(min(lengths)),
+        "max": int(max(lengths)),
+        "n_at_or_above_tope": sum(1 for x in lengths if x >= tope),
+    }
+
+
+def _fmt(val: float | None, spec: str) -> str:
+    return "None" if val is None else format(val, spec)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     from biolab import cellgemma as cg
@@ -126,7 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from biolab.truth_bulk import read_truth
 
     def _load(p: Path) -> dict:
-        return json.loads(p.read_text(encoding="utf-8"))
+        return json.loads(p.read_text(encoding="utf-8-sig"))
 
     prec = rd.assert_homogeneous(sorted(args.run_dir.glob("*.json")), _load)["precision"]
     crudas = replicas_por_diana(args.run_dir)
@@ -141,16 +174,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
 
     celdas = sorted({f["celda"] for filas in crudas.values() for f in filas})
+    if not celdas:
+        print(f"FALLO: ninguna replica aprovechable en {args.run_dir}")
+        return 2
     controles = {c: cg.load_control_cell(args.dataset, c, controls_json, mean_deltas) for c in celdas}
     c0 = controles[celdas[0]]
     gene_to_idx = {g: i for i, g in enumerate(c0.genes)}
-    md = np.array([float(mean_deltas[g]) for g in c0.genes], dtype=float)
+    md_upper = {k.upper(): float(v) for k, v in mean_deltas.items()}
+    md = np.array([md_upper[g] for g in c0.genes], dtype=float)
     shifts = {c: rec.mean_shift_delta(md, controles[c].ctrl_expr) for c in celdas}
     ms_mean = np.mean(np.vstack([shifts[c] for c in celdas]), axis=0)
 
     per_target: dict[str, dict[str, Any]] = {}
+    missing_in_truth: list[str] = []
+    prefix_lengths: list[int] = []
     for target, filas in sorted(crudas.items()):
         if target not in bulk.delta:
+            missing_in_truth.append(target)
             continue
         verdad = bulk.as_mapping(target)
         eq_filas = equilibrar(filas, args.por_celula)
@@ -158,6 +198,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         deltas = []
         for f in eq_filas:
             c = f["celda"]
+            if f.get("n_genes_usable") is not None:
+                prefix_lengths.append(int(f["n_genes_usable"]))
             up, down = cg.parse_output_sentence(f["prefijo"], gene_to_idx)
             up_t, down_t = ts.truncar(up, down, TOPE)
             for g in set(up_t) | set(down_t):
@@ -195,8 +237,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         }
 
     summary = summarize_consensus(per_target)
+    pref_stats = _prefix_summary(prefix_lengths, TOPE)
+    is_tahoe = args.dataset.lower() == "tahoe"
+    if is_tahoe:
+        summary["tahoe_verdict_risk22"] = classify_tahoe_prereg(summary["diff_c3_minus_c1"]["median"])
+
     report = {
-        "preregistration": "RISK §18",
+        "preregistration": "RISK §22" if is_tahoe else "RISK §18",
         "dataset": args.dataset,
         "run_dir": str(args.run_dir),
         "pseudobulk": args.pseudobulk,
@@ -206,26 +253,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         "por_celula": args.por_celula,
         "tope": TOPE,
         "convencion": CONVENCION,
+        "n_targets_in_run_dir": len(crudas),
+        "missing_in_truth": missing_in_truth,
+        "prefix_lengths": pref_stats,
         "summary": summary,
         "by_target": per_target,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
+    if missing_in_truth:
+        print(f"AVISO: {len(missing_in_truth)} dianas de --run-dir ausentes en la verdad: {missing_in_truth[:10]}")
+
+    print(
+        f"[prefix_lengths] n={pref_stats['n']} med={_fmt(pref_stats['median'], '.0f')} "
+        f"(IQR {_fmt(pref_stats['q25'], '.0f')}-{_fmt(pref_stats['q75'], '.0f')}, "
+        f"min={pref_stats['min']}, max={pref_stats['max']}, >={TOPE}: {pref_stats['n_at_or_above_tope']})"
+    )
     print(
         f"[consensus_3cells vs single_cell_only] n={summary['n_targets_c3_vs_c1']} "
-        f"(genes med: 3c={summary['n_genes_consensus_3cells']['median']:.0f}, "
-        f"1c={summary['n_genes_single_cell_only']['median']:.0f}) | "
-        f"acc 3c={summary['consensus_3cells_model_acc']['median']:.4f} vs "
-        f"1c={summary['single_cell_only_model_acc']['median']:.4f} "
-        f"(dif={summary['diff_c3_minus_c1']['median']:+.4f}, "
+        f"(genes med: 3c={_fmt(summary['n_genes_consensus_3cells']['median'], '.0f')}, "
+        f"1c={_fmt(summary['n_genes_single_cell_only']['median'], '.0f')}) | "
+        f"acc 3c={_fmt(summary['consensus_3cells_model_acc']['median'], '.4f')} vs "
+        f"1c={_fmt(summary['single_cell_only_model_acc']['median'], '.4f')} "
+        f"(dif={_fmt(summary['diff_c3_minus_c1']['median'], '+.4f')}, "
         f"wins={summary['c3_beats_c1_wins']}/{summary['n_targets_c3_vs_c1']}, "
-        f"p={summary['wilcoxon_c3_vs_c1_p']:.4f}) | "
-        f"3c vs ms: {summary['consensus_3cells_model_acc']['median']:.4f} vs "
-        f"{summary['consensus_3cells_ms_acc']['median']:.4f} "
+        f"p={_fmt(summary['wilcoxon_c3_vs_c1_p'], '.4f')}) | "
+        f"3c vs ms: {_fmt(summary['consensus_3cells_model_acc']['median'], '.4f')} vs "
+        f"{_fmt(summary['consensus_3cells_ms_acc']['median'], '.4f')} "
         f"(wins={summary['c3_model_beats_ms_wins']}/{summary['n_targets_c3_vs_c1']}, "
-        f"p={summary['wilcoxon_c3_vs_ms_p']:.4f})"
+        f"p={_fmt(summary['wilcoxon_c3_vs_ms_p'], '.4f')})"
     )
+    if is_tahoe:
+        print(f"[RISK §22.4 verdict] {summary['tahoe_verdict_risk22']}")
     return 0
 
 

@@ -68,8 +68,12 @@ class BulkTruth:
     core_control_only: bool
 
     def as_mapping(self, target: str) -> dict[str, dict]:
-        """`{gen: {"delta": x}}`, la forma que consume el calculo de metricas."""
-        return {g: {"delta": float(v)} for g, v in zip(self.genes, self.delta[target], strict=True)}
+        """`{gen: {"delta": x}}`, la forma que consume el calculo de metricas.
+
+        Omite valores no finitos (`NaN`/`inf`) para no inventar `0.0` en genes
+        ausentes de tablas DE dispersas como Tahoe.
+        """
+        return {g: {"delta": float(v)} for g, v in zip(self.genes, self.delta[target], strict=True) if np.isfinite(v)}
 
 
 def parse_symbol(name: str) -> str:
@@ -360,13 +364,171 @@ def es_singlecell(path: Path, gene_col: str = SC_GENE_COL) -> bool:
             adata.file.close()
 
 
+TAHOE_REQUIRED_COLS = (
+    "gene_name",
+    "log2FoldChange",
+    "Cell_ID_Cellosaur",
+    "drug",
+    "concentration",
+    "concentration_unit",
+)
+TAHOE_DEFAULT_CELL_ID = "CVCL_0023"
+TAHOE_DEFAULT_CONC_UM = 5.0
+TAHOE_DEFAULT_CONC_UNIT = "uM"
+TAHOE_DEFAULT_CONC_TOL = 1e-3
+
+
+def read_tahoe_de_truth(
+    path: Path,
+    wanted: set[str] | None = None,
+    *,
+    cell_id: str = TAHOE_DEFAULT_CELL_ID,
+    concentration_um: float = TAHOE_DEFAULT_CONC_UM,
+    concentration_unit: str = TAHOE_DEFAULT_CONC_UNIT,
+    conc_tol: float = TAHOE_DEFAULT_CONC_TOL,
+) -> BulkTruth:
+    """Lee la verdad pseudobulk DE de Tahoe-100M desde `.parquet` o directorio de shards.
+
+    El `log2FoldChange` ya viene calculado contra DMSO en la tabla de Tahoe-100M.
+    Filtra por `Cell_ID_Cellosaur`, `concentration_unit` y `|concentration - concentration_um| <= conc_tol`.
+    Descarta filas con `log2FoldChange` nulo o no finito (nunca imputa `0.0`).
+    Si un `(drug, gene)` aparece en varias placas (`plate`), promedia los
+    `log2FoldChange` finitos entre placas; los genes ausentes en un farmaco
+    quedan como `NaN` en el vector y se omiten en `BulkTruth.as_mapping`.
+    """
+    from collections import defaultdict
+
+    import pyarrow.parquet as pq
+
+    if not path.exists():
+        raise TruthBulkError(f"{path}: no existe")
+
+    parquet_files = sorted(path.glob("*.parquet")) if path.is_dir() else [path]
+    if not parquet_files:
+        raise TruthBulkError(f"{path}: directorio sin ficheros .parquet")
+
+    wanted_upper = {str(w).strip().upper() for w in wanted} if wanted is not None else None
+
+    sum_by_drug_gene: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    plates_by_drug: dict[str, set[str]] = defaultdict(set)
+    ctrl_counts: list[float] = []
+    genes_seen: set[str] = set()
+
+    for pq_path in parquet_files:
+        schema_names = set(pq.read_schema(pq_path).names)
+        missing = [c for c in TAHOE_REQUIRED_COLS if c not in schema_names]
+        if missing:
+            raise TruthBulkError(
+                f"{pq_path}: faltan columnas requeridas de Tahoe DE: {missing}; presentes: {sorted(schema_names)}"
+            )
+        cols = list(TAHOE_REQUIRED_COLS)
+        has_plate = "plate" in schema_names
+        has_ctrl = "n_cells_ctrl" in schema_names
+        if has_plate:
+            cols.append("plate")
+        if has_ctrl:
+            cols.append("n_cells_ctrl")
+
+        table = pq.read_table(
+            pq_path,
+            columns=cols,
+            filters=[
+                ("Cell_ID_Cellosaur", "==", cell_id),
+                ("concentration_unit", "==", concentration_unit),
+            ],
+        )
+        if table.num_rows == 0:
+            continue
+
+        gene_col = table["gene_name"].to_pylist()
+        lfc_col = table["log2FoldChange"].to_pylist()
+        drug_col = table["drug"].to_pylist()
+        conc_col = table["concentration"].to_pylist()
+        unit_col = table["concentration_unit"].to_pylist()
+        cell_col = table["Cell_ID_Cellosaur"].to_pylist()
+        plate_col = table["plate"].to_pylist() if has_plate else [None] * table.num_rows
+        ctrl_col = table["n_cells_ctrl"].to_pylist() if has_ctrl else [None] * table.num_rows
+
+        for g_raw, lfc_raw, d_raw, c_raw, u_raw, cid_raw, pl_raw, nc_raw in zip(
+            gene_col, lfc_col, drug_col, conc_col, unit_col, cell_col, plate_col, ctrl_col, strict=True
+        ):
+            if cid_raw != cell_id:
+                continue
+            if u_raw is None or str(u_raw).strip() != concentration_unit:
+                continue
+            try:
+                c_val = float(c_raw)
+                lfc_val = float(lfc_raw)
+            except (TypeError, ValueError):
+                continue
+            if not np.isfinite(c_val) or abs(c_val - float(concentration_um)) > float(conc_tol):
+                continue
+            if not np.isfinite(lfc_val):
+                continue
+            if g_raw is None or d_raw is None:
+                continue
+
+            drug_key = str(d_raw).strip().upper()
+            if wanted_upper is not None and drug_key not in wanted_upper:
+                continue
+            gene_key = str(g_raw).strip().upper()
+            if not drug_key or not gene_key:
+                continue
+
+            sum_by_drug_gene[drug_key][gene_key].append(lfc_val)
+            genes_seen.add(gene_key)
+            if pl_raw is not None:
+                plates_by_drug[drug_key].add(str(pl_raw))
+            if nc_raw is not None and np.isfinite(float(nc_raw)):
+                ctrl_counts.append(float(nc_raw))
+
+    if not sum_by_drug_gene:
+        raise TruthBulkError(
+            f"{path}: ninguna fila valida para Cell_ID_Cellosaur={cell_id!r}, "
+            f"concentration={concentration_um} {concentration_unit}"
+        )
+
+    genes = tuple(sorted(genes_seen))
+    gene_to_idx = {g: i for i, g in enumerate(genes)}
+    delta: dict[str, np.ndarray] = {}
+    n_rows: dict[str, int] = {}
+    for drug_key, gene_vals in sorted(sum_by_drug_gene.items()):
+        vec = np.full(len(genes), np.nan, dtype=float)
+        for g, vals in gene_vals.items():
+            vec[gene_to_idx[g]] = float(np.mean(vals))
+        delta[drug_key] = vec
+        n_rows[drug_key] = len(plates_by_drug[drug_key]) if plates_by_drug[drug_key] else 1
+
+    n_control_rows = int(round(float(np.median(ctrl_counts)))) if ctrl_counts else 0
+    return BulkTruth(
+        genes=genes,
+        delta=delta,
+        n_rows=n_rows,
+        effect_p={},
+        n_control_rows=n_control_rows,
+        depth=None,
+        core_control_only=False,
+    )
+
+
 def read_truth(path: Path, wanted: set[str] | None = None, **kwargs) -> BulkTruth:
     """Despacha al lector que corresponde al formato del fichero.
 
-    Elige por estructura: si `obs` trae la columna de diana, es single-cell ya
-    en log1p; si no, es el pseudobulk de K562. Si el elegido falla, el fallo se
-    propaga tal cual, porque dice exactamente que le falta al fichero.
+    Elige por estructura: `.parquet` o directorio de shards usa el lector DE de
+    Tahoe; si `obs` trae la columna de diana, es single-cell ya en log1p; si no,
+    es el pseudobulk de K562. Si el elegido falla, el fallo se propaga tal cual,
+    porque dice exactamente que le falta al fichero.
     """
+    if path.is_dir() or path.suffix.lower() == ".parquet":
+        return read_tahoe_de_truth(
+            path,
+            wanted,
+            **{
+                k: v
+                for k, v in kwargs.items()
+                if k in {"cell_id", "concentration_um", "concentration_unit", "conc_tol"}
+            },
+        )
     gene_col = kwargs.get("gene_col", SC_GENE_COL)
     if es_singlecell(path, gene_col):
         return read_singlecell_truth(

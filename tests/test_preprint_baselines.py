@@ -86,17 +86,25 @@ class TestParejasPorGrupo:
     def _lote(self, genes_por_semilla: dict[int, list[str]], celda: int = 0) -> dict[str, list[dict]]:
         return {"AAA": [{"seed": s, "celda": celda, "genes": g} for s, g in genes_por_semilla.items()]}
 
-    def test_empareja_inter_por_semilla_y_celula(self) -> None:
+    def test_empareja_inter_por_celula_por_defecto_aunque_cambien_semillas(self) -> None:
+        # bf16 con batch=2 y NF4 con batch=1 asignan semillas distintas en la misma celula
+        bf16 = self._lote({0: ["A", "B"], 1: ["A"]})
+        nf4 = self._lote({4: ["A", "B"], 5: ["C"]})
+        g = parejas_por_grupo(bf16, nf4)
+        assert len(g["inter"]) == 4
+        assert int(g["_sin_pareja"][0]) == 0
+
+    def test_empareja_inter_por_semilla_y_celula_si_se_pide(self) -> None:
         bf16 = self._lote({0: ["A", "B"], 1: ["C"]})
         nf4 = self._lote({0: ["A", "B"], 1: ["D"]})
-        g = parejas_por_grupo(bf16, nf4)
+        g = parejas_por_grupo(bf16, nf4, pair_by="seed_cell")
         assert g["inter"] == [1.0, 0.0]
         assert int(g["_sin_pareja"][0]) == 0
 
     def test_una_replica_sin_contraparte_se_cuenta_y_no_se_compara(self) -> None:
         bf16 = self._lote({0: ["A"], 7: ["B"]})
         nf4 = self._lote({0: ["A"]})
-        g = parejas_por_grupo(bf16, nf4)
+        g = parejas_por_grupo(bf16, nf4, pair_by="seed_cell")
         assert g["inter"] == [1.0]
         assert int(g["_sin_pareja"][0]) == 1
 
@@ -105,6 +113,7 @@ class TestParejasPorGrupo:
         nf4 = {"AAA": [{"seed": 0, "celda": 1, "genes": ["A"]}]}
         g = parejas_por_grupo(bf16, nf4)
         assert g["inter"] == []
+        assert int(g["_sin_pareja"][0]) == 1
 
     def test_las_parejas_intra_solo_son_de_la_misma_celula(self) -> None:
         bf16 = {
@@ -122,3 +131,64 @@ class TestParejasPorGrupo:
         nf4 = {"BBB": [{"seed": 0, "celda": 0, "genes": ["A"]}]}
         g = parejas_por_grupo(bf16, nf4)
         assert g["inter"] == [] and g["intra_bf16"] == []
+
+    def test_main_parsea_genes_y_empareja_con_semillas_desplazadas(self, tmp_path) -> None:
+        from scripts.precision_jaccard_paired import main as jaccard_main
+
+        bf16_dir = tmp_path / "bf16"
+        nf4_dir = tmp_path / "nf4"
+        bf16_dir.mkdir()
+        nf4_dir.mkdir()
+
+        controls = {"hepg2": {"genes": ["TP53", "MYC", "ACTB", "GAPDH"]}}
+        ctrl_path = tmp_path / "controls.json"
+        ctrl_path.write_text(json.dumps(controls), encoding="utf-8")
+
+        (bf16_dir / "TP53.json").write_text(
+            json.dumps(
+                {
+                    "target": "TP53",
+                    "precision": "bf16",
+                    "replicates": [
+                        {"seed": 0, "cell_idx": 0, "text": "+TP53 -MYC", "stats": {"usable": True}},
+                        {"seed": 1, "cell_idx": 0, "text": "+TP53 -ACTB", "stats": {"usable": True}},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (nf4_dir / "TP53.json").write_text(
+            json.dumps(
+                {
+                    "target": "TP53",
+                    "precision": "nf4",
+                    "replicates": [
+                        {"seed": 10, "cell_idx": 0, "text": "+TP53 -MYC", "stats": {"usable": True}},
+                        {"seed": 11, "cell_idx": 0, "text": "+TP53 -GAPDH", "stats": {"usable": True}},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        out_path = tmp_path / "out.json"
+        rc = jaccard_main(
+            [
+                "--bf16-dir",
+                str(bf16_dir),
+                "--nf4-dir",
+                str(nf4_dir),
+                "--dataset",
+                "hepg2",
+                "--controls-json",
+                str(ctrl_path),
+                "--out",
+                str(out_path),
+            ]
+        )
+        assert rc == 0
+        rep = json.loads(out_path.read_text(encoding="utf-8"))
+        assert rep["pair_by"] == "cell"
+        assert rep["resumen"]["intra_bf16"]["n"] == 1
+        assert rep["resumen"]["intra_nf4"]["n"] == 1
+        assert rep["resumen"]["inter"]["n"] == 4
+        assert rep["resumen"]["inter"]["median"] is not None
