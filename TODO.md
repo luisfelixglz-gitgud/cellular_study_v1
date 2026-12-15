@@ -517,3 +517,18 @@ hacer, por coste:
       El de citocinas necesita un conjunto con procedencia, no tres genes de libro.
 - [ ] **`_panel_capacity`**: media de absolutos -> mediana de cocientes gen a gen (ya anotado arriba).
       Sin esto `mito_capacity` la fija MT-CO1 en solitario. Sube `DATASET_VERSION`.
+
+---
+
+## Estado tras cierre de validación y limpieza científica (2026-12-15, `main` en `b5f8044`)
+
+- [x] **Fase de validación K562 (§7.1–§7.4) cerrada y documentada en `RISK_ASSESSMENT_AND_MITIGATION.md` §15**
+      (`margin_by_cell.py` en `bf16` y `nf4`, `deg_r2.py` $k=20$, `source_phrase_effect.py`,
+      `nf4_vs_bf16_paired.py`; PRs #87–#90).
+- [x] **Limpieza a enfoque 100 % científico (PR #91):** eliminados `game_backend/`,
+      `05_photobiology_engine/`, `biolab/homeostasis.py`, `biolab/photobiology.py`, `schema/` y sus
+      tests. Todos los ítems anteriores de servidor, SQLite, homeostasis y fotobiología quedan
+      **cerrados por alcance**.
+- [ ] **Siguiente paso activo (§7.5):** diseñar y medir las variables científicas del propietario
+      sobre los **genes nombrados** o el **residual $\delta - \text{prior}$** (nunca sobre el vector
+      completo de 18.238 genes).

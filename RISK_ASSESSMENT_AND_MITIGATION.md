@@ -1920,3 +1920,20 @@ informes.
 3. **Implicación directa para §7.5:** cualquier variable científica o heurística construida encima
    de CellGemma debe operar sobre los **genes nombrados** o sobre el **residual $\delta - \text{prior}$**,
    nunca sobre el vector decodificado completo de 18.238 genes.
+
+### 15.6 Cierre por alcance del motor de juego y servidor (PR #91, `b5f8044`)
+
+Por decisión del propietario, el repositorio queda enfocado exclusivamente en el pipeline
+científico. En el PR #91 se eliminaron `game_backend/`, `05_photobiology_engine/`,
+`biolab/homeostasis.py`, `biolab/photobiology.py`, `schema/`, `tests/golden/` y sus scripts y
+tests asociados (−10.379 líneas; `467 passed` en el núcleo científico).
+
+En consecuencia, quedan **cerrados por alcance** los riesgos ligados exclusivamente al motor de
+juego / servidor:
+- **R4** (falsa dinámica multiturno en `HomeostasisState`)
+- **R5** (exposición en red del servidor FastAPI / PR D)
+- **R9** (doble reloj endocrino en `HomeostasisState`)
+- **R10** (`cell_density` sin ecuación)
+- **R13** (estimador de capacidad en `homeostasis.py`)
+
+El único límite de alcance vigente para el trabajo científico es **R2** (dominio validado: K562).
