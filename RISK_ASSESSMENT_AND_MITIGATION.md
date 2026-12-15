@@ -1998,3 +1998,36 @@ Informe archivado en `MyDrive/cellgemma/informes_efecto25/named_genes_accuracy_b
 - En el conjunto completo de genes nombrados (**`all_named`**, med 570 genes), la exactitud
   direccional del **residual específico** ($\delta - \text{prior}$) supera el azar (`52.64 %`,
   `39/61` dianas, `q = 0.0019`), aunque la mejora es modesta en magnitud.
+
+---
+
+## 18. Prerregistro §7.5 — Variable 3: filtro de consenso multicélula (`cell_idx 0, 1, 2`) (2026-12-15)
+
+Definición fijada **antes** de ejecutar el cálculo sobre las 61 dianas de `holdout_k562_cellidx`
+(`bf16`, lectura primaria equilibrada de 2 réplicas por célula, `TOPE = 400`,
+`CONVENCION = "cero_por_lista"`):
+
+- **Partición por consenso entre células control** (genes nombrados en intersección con
+  `K562_gwps_raw_bulk_01.h5ad`):
+  1. **`consensus_3cells`:** genes nombrados en las **3 células control** (`{0, 1, 2}`).
+  2. **`single_cell_only`:** genes nombrados en **exactamente 1 célula control**.
+- **Dos pruebas primarias (sobre `n = 61`, sin `scipy`, Wilcoxon pareado por diana):**
+  1. **Efecto del filtro de consenso:** exactitud direccional total (`sign(delta_model) ==
+     sign(delta_true)`) en `consensus_3cells` frente a `single_cell_only` (`p <= 0.05`).
+  2. **Ganancia sobre `mean-shift` dentro de `consensus_3cells`:** exactitud direccional de
+     `delta_model` frente a `delta_ms` sobre los mismos genes de `consensus_3cells` (`p <= 0.05`).
+
+### 18.1 Resultados medidos (`holdout_k562_cellidx`, `bf16`, `n = 60`)
+
+Informe archivado en `MyDrive/cellgemma/informes_efecto25/multicell_consensus_filter_bf16.json`
+(1 diana sin genes en `consensus_3cells` reportada ausente, `n = 60` dianas pareadas):
+
+| Comparación (`n = 60`) | Genes/diana (med) | Exactitud signo (med) | Dif. pareada (med) | Victorias | Wilcoxon `p` | Veredicto |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`consensus_3cells` vs `single_cell_only`** | `125` vs `302` | **`69.47 %`** vs `62.26 %` | **`+5.22 pp`** | **`44/60`** | **`< 0.0001`** | **Pasa** |
+| **`consensus_3cells`: `model` vs `mean-shift`** | `125` | **`69.47 %`** vs `67.78 %` | — | **`36/60`** | **`0.0044`** | **Pasa** |
+
+**Lectura:** el consenso entre las 3 células control (`cell_idx 0, 1, 2`) funciona como un **filtro
+heurístico validado** sobre la salida de CellGemma: reduce el ruido de genes nombrados en una sola
+célula (`+5.22 pp` de exactitud direccional, `44/60`, `p < 0.0001`) y mantiene una ventaja
+significativa sobre `mean-shift` dentro del subconjunto filtrado (`p = 0.0044`).
