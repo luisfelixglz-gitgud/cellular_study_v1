@@ -174,10 +174,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
 
     celdas = sorted({f["celda"] for filas in crudas.values() for f in filas})
+    if not celdas:
+        print(f"FALLO: ninguna replica aprovechable en {args.run_dir}")
+        return 2
     controles = {c: cg.load_control_cell(args.dataset, c, controls_json, mean_deltas) for c in celdas}
     c0 = controles[celdas[0]]
     gene_to_idx = {g: i for i, g in enumerate(c0.genes)}
-    md = np.array([float(mean_deltas[g]) for g in c0.genes], dtype=float)
+    md_upper = {k.upper(): float(v) for k, v in mean_deltas.items()}
+    md = np.array([md_upper[g] for g in c0.genes], dtype=float)
     shifts = {c: rec.mean_shift_delta(md, controles[c].ctrl_expr) for c in celdas}
     ms_mean = np.mean(np.vstack([shifts[c] for c in celdas]), axis=0)
 

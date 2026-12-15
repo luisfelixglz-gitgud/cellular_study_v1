@@ -92,24 +92,26 @@ def filter_tahoe_table(
     if table.num_rows == 0:
         return table
 
-    mask = pc.equal(table["Cell_ID_Cellosaur"], cell_id)
+    # Filtrar linea celular y unidad primero para evitar castear filas no numericas (p. ej. DMSO).
+    pre_mask = pc.equal(table["Cell_ID_Cellosaur"], cell_id)
     unit_clean = pc.utf8_trim_whitespace(pc.cast(table["concentration_unit"], pa.string()))
-    mask = pc.and_(mask, pc.equal(unit_clean, concentration_unit))
-
-    conc_f = pc.cast(table["concentration"], pa.float64())
-    conc_diff = pc.abs(pc.subtract(conc_f, pa.scalar(float(concentration_um), type=pa.float64())))
-    mask = pc.and_(mask, pc.less_equal(conc_diff, pa.scalar(float(conc_tol), type=pa.float64())))
-
-    lfc_f = pc.cast(table["log2FoldChange"], pa.float64())
-    mask = pc.and_(mask, pc.is_finite(lfc_f))
-
+    pre_mask = pc.and_(pre_mask, pc.equal(unit_clean, concentration_unit))
     if wanted_drugs is not None:
         drug_upper = pc.utf8_upper(pc.utf8_trim_whitespace(pc.cast(table["drug"], pa.string())))
         wanted_arr = pa.array(sorted(wanted_drugs), type=pa.string())
-        mask = pc.and_(mask, pc.is_in(drug_upper, value_set=wanted_arr))
+        pre_mask = pc.and_(pre_mask, pc.is_in(drug_upper, value_set=wanted_arr))
+    table = table.filter(pc.fill_null(pre_mask, False))
+    if table.num_rows == 0:
+        return table
 
-    mask = pc.fill_null(mask, False)
-    return table.filter(mask)
+    conc_f = pc.cast(table["concentration"], pa.float64())
+    conc_diff = pc.abs(pc.subtract(conc_f, pa.scalar(float(concentration_um), type=pa.float64())))
+    num_mask = pc.less_equal(conc_diff, pa.scalar(float(conc_tol), type=pa.float64()))
+
+    lfc_f = pc.cast(table["log2FoldChange"], pa.float64())
+    num_mask = pc.and_(num_mask, pc.is_finite(lfc_f))
+
+    return table.filter(pc.fill_null(num_mask, False))
 
 
 def consolidate_parts(parts_dir: Path, out_path: Path) -> tuple[int, int]:
@@ -122,7 +124,7 @@ def consolidate_parts(parts_dir: Path, out_path: Path) -> tuple[int, int]:
     tables = [t for t in tables if t.num_rows > 0]
     if not tables:
         raise RuntimeError(f"No se encontraron filas coincidentes en {parts_dir}")
-    combined = pa.concat_tables(tables, promote_options="default")
+    combined = pa.concat_tables(tables, promote_options="permissive")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_suffix(".parquet.tmp")
     pq.write_table(combined, tmp, compression="zstd")
@@ -191,6 +193,40 @@ def _process_local_shards(
     return scanned, matched_rows
 
 
+def _read_hf_shard_with_retry(
+    hf_path: str,
+    fs: object,
+    *,
+    cell_id: str,
+    concentration_unit: str,
+    max_retries: int = 4,
+) -> pa.Table:
+    import time
+
+    last_exc: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            schema_names = set(pq.read_schema(hf_path, filesystem=fs).names)
+            cols = [c for c in KEEP_COLUMNS if c in schema_names]
+            return pq.read_table(
+                hf_path,
+                filesystem=fs,
+                columns=cols,
+                filters=[
+                    ("Cell_ID_Cellosaur", "==", cell_id),
+                    ("concentration_unit", "==", concentration_unit),
+                ],
+            )
+        except Exception as exc:
+            last_exc = exc
+            if attempt == max_retries:
+                raise
+            wait_s = 2.0**attempt
+            print(f"    reintento {attempt}/{max_retries} en {wait_s:.0f}s ({type(exc).__name__})", flush=True)
+            time.sleep(wait_s)
+    raise RuntimeError(f"Error inesperado leyendo {hf_path}") from last_exc
+
+
 def _process_hf_shards(
     repo_id: str,
     prefix: str,
@@ -226,14 +262,11 @@ def _process_hf_shards(
         if done_marker.exists():
             continue
         hf_path = f"datasets/{repo_id}/{shard}"
-        table = pq.read_table(
+        table = _read_hf_shard_with_retry(
             hf_path,
-            filesystem=fs,
-            columns=list(KEEP_COLUMNS),
-            filters=[
-                ("Cell_ID_Cellosaur", "==", cell_id),
-                ("concentration_unit", "==", concentration_unit),
-            ],
+            fs,
+            cell_id=cell_id,
+            concentration_unit=concentration_unit,
         )
         filtered = filter_tahoe_table(
             table,

@@ -456,11 +456,14 @@ def read_tahoe_de_truth(
                 continue
             if u_raw is None or str(u_raw).strip() != concentration_unit:
                 continue
-            if c_raw is None or not np.isfinite(float(c_raw)):
+            try:
+                c_val = float(c_raw)
+                lfc_val = float(lfc_raw)
+            except (TypeError, ValueError):
                 continue
-            if abs(float(c_raw) - float(concentration_um)) > float(conc_tol):
+            if not np.isfinite(c_val) or abs(c_val - float(concentration_um)) > float(conc_tol):
                 continue
-            if lfc_raw is None or not np.isfinite(float(lfc_raw)):
+            if not np.isfinite(lfc_val):
                 continue
             if g_raw is None or d_raw is None:
                 continue
@@ -472,7 +475,7 @@ def read_tahoe_de_truth(
             if not drug_key or not gene_key:
                 continue
 
-            sum_by_drug_gene[drug_key][gene_key].append(float(lfc_raw))
+            sum_by_drug_gene[drug_key][gene_key].append(lfc_val)
             genes_seen.add(gene_key)
             if pl_raw is not None:
                 plates_by_drug[drug_key].add(str(pl_raw))
