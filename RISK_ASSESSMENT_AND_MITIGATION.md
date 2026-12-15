@@ -2141,3 +2141,69 @@ Corte por mediana `delta_l2 = 4.631`:
 (`p = 0.0447`), mientras que la alta precisión direccional en `top50_named` (`92 %` vs `72 %`) y
 las inversiones de signo fiables (`78.5 %`) pertenecen al régimen de perturbaciones fuertes
 (`delta_l2 > 4.63`).
+
+---
+
+## 22. Prerregistro Tahoe — ganancia del filtro de consenso de 3 células (2026-12-15, ANTES de generar)
+
+Escrito con el lote de 95 fármacos de Tahoe (A549, `tahoe.CVCL_0023`, 5 µM) **todavía corriendo en
+la RTX 5070** y con los 5 centinelas `bf16` como única evidencia vista. Fija la predicción, el
+estadístico, el conjunto de genes, la prueba y los umbrales antes de mirar un solo resultado de los
+95, que es lo que exige la §6.4.
+
+### 22.1 De dónde sale la predicción (lo único que se ha mirado)
+
+Medido sobre `holdout_tahoe_centinela5_bf16` (5 fármacos, 30/30 réplicas aprovechables, `bf16`,
+3 células × 2 réplicas, `max_genes = 1000`):
+
+- Prefijo aprovechable: mediana **500** genes (IQR 400–612, min 100, max 750).
+- **El tope de 1.000 no muerde ninguna vez** (0 de 30), frente al 24 % de las réplicas en
+  `holdout_k562_oficial`. En Tahoe el modelo para solo, bastante por debajo del tope.
+- Medianas por célula casi iguales (525 / 510 / 450): la variación de longitud es muestreo, no
+  célula. La dispersión dentro de un fármaco sí es grande (Acetazolamide, 100 → 750, factor 7,5).
+- Consenso de las 3 células: retiene **315–416 genes** por fármaco (mediana ~348) de uniones por
+  célula de 450–812. Razón consenso / lista más corta 0,42–0,77. En K562 el consenso retenía **125**
+  de 302 (§18.1), es decir descartaba ~60 %; aquí descarta en torno a la mitad de eso.
+
+### 22.2 La predicción
+
+> **La ganancia direccional del filtro de consenso de 3 células en Tahoe será MENOR que los
+> +5,22 pp medidos en K562 (§18.1).**
+
+Mecanismo que se está poniendo a prueba: que el beneficio del filtro venga de **cuánto descarta**.
+Si descarta la mitad y la ganancia no baja, ese mecanismo es falso y el filtro estará haciendo otra
+cosa.
+
+### 22.3 Cómo se mide, fijado aquí
+
+- **Estadístico:** exactitud direccional (`sign(delta_model) == sign(delta_true)`) en
+  `consensus_3cells` **menos** la de `single_cell_only`, calculada por fármaco; se reporta la
+  **mediana de las diferencias pareadas** y se contrasta con **Wilcoxon pareado de rangos con
+  signo** (`biolab.recovery.wilcoxon_signed_rank`, sin `scipy`).
+- **Conjunto de genes:** los nombrados, en intersección con la verdad de A549, con `TOPE = 400` y
+  `CONVENCION = "cero_por_lista"`, lectura primaria **equilibrada a 2 réplicas por célula** por
+  orden de semilla (§13.5).
+- **Una sola prueba primaria.** El resto es descriptivo.
+
+### 22.4 Umbrales, con el borde inferior partido
+
+| Mediana pareada | Lectura |
+|---|---|
+| `> 0` y `<= +3.5 pp` | **CONFIRMA**: el filtro funciona y rinde menos que en K562, que es lo predicho. |
+| `> +3.5` y `<= +5.22 pp` | **INDETERMINADO**, se reporta como tal y no se lee en ninguna dirección. |
+| `> +5.22 pp` | **FALSA** la predicción: el mecanismo del descarte no explica el filtro. |
+| `<= 0` | **RESULTADO DISTINTO, no confirmación**: el filtro de consenso no funciona en Tahoe. Acota el dominio del filtro a perturbaciones génicas y no confirma nada sobre su mecanismo. |
+
+El `+3.5` sale de que el consenso descarta aquí en torno a la mitad de lo que descartaba en K562, y
+la mitad de `+5,22` son `+2,6`: deja margen y sigue siendo una predicción que se puede perder. El
+borde inferior está partido a propósito: un `<= +3.5` sin más habría dejado que un filtro que no
+aporta nada, o que resta, «confirmara» la predicción igual que un `+2,6`.
+
+### 22.5 Lo que NO se hará
+
+No se cambiará el umbral después de ver el número. No se sustituirá la métrica primaria por otra
+que salga significativa. No se leerá la exactitud direccional de Tahoe junto a la de K562 como si
+estuvieran en la misma escala: son datasets, decoders y verdades distintos, y lo que se compara es
+la **ganancia del filtro dentro de cada uno**. Antes de cualquier porcentaje sobre `top50_named` se
+publica la distribución de longitudes de prefijo del lote completo, porque con listas de 100 genes
+el «top 50» es media lista y no una cola seleccionada.
