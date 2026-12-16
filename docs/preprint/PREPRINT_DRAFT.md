@@ -16,7 +16,7 @@ Repository: `https://github.com/luisfelixglz-gitgud/cellular_study_v1` (`main`).
 Generative virtual-cell models are evaluated with profile-level correlations, but they are used
 through the gene lists they name. We report an independent, preregistered audit of CellGemma
 (`google/cellgemma-e4b` plus the per-dataset `ExpressionDecoder`) on the authors' own held-out
-split (Arc `PIE_splits`, `replogle_wdataset/unseen_pert`, Table M.2 cell 3), across four biological domains (n = 229 official perturbations): K562 (chronic myeloid leukaemia, n = 60–61 targets), HepG2 (hepatoblastoma, ATCC HB-8065,
+split (Arc `PIE_splits`, `replogle_wdataset/unseen_pert` and `tahoe_wdataset/unseen_pert`, Table M.2 cell 3), across four biological domains (n = 229 official perturbations): K562 (chronic myeloid leukaemia, n = 60–61 targets), HepG2 (hepatoblastoma, ATCC HB-8065,
 n = 35), hTERT-RPE1 (non-transformed retinal pigment epithelium, n = 39), and Tahoe-100M A549 (lung adenocarcinoma, n = 95 unseen small-molecule drugs at 5.0 µM). Against a
 cell-line mean-shift prior, CellGemma wins on the preregistered primary endpoint in K562
 (Pearson Δ margin, 41/61 targets, sign test p = 0.0099, median margin +0.0144) and in HepG2
@@ -29,13 +29,20 @@ vs 0.260 in bf16 and 0.338 vs 0.255 in NF4; both FDR q < 0.0001 on independent b
 independently reproduces, on a second axis and in two numerical precisions, the list instability
 that rank-based metrics conceal. Second, restricting the output to genes named under all three
 control cells is a filter with a measured cost: in K562 it raises directional accuracy from
-62.3 % to 69.5 % (+5.2 pp, 44/60 targets, p < 0.0001) while discarding roughly 60 % of the named
-genes. Where CellGemma contradicts the prior, it is right 73.2 % of the time in its 50 most
-consistently named genes (q = 0.0033). A paired bf16-versus-NF4 audit finds no detectable
-degradation of the margin (median difference +0.0010, p = 0.1378, Spearman ρ = 0.8473 across
-targets). We release the preregistrations, the gene lists and the failure modes, and we state
-plainly which of these results are confirmatory of prior reports of instability rather than
-corrective of it.
+62.3 % to 69.5 % (+5.22 pp, 44/60 targets, q_BH = 4.84 × 10⁻⁵) while discarding roughly 60 % of
+the named genes, and in Tahoe-100M A549 it raises directional accuracy by +9.41 pp (73/95 drugs,
+q_BH = 8.05 × 10⁻⁷), falsifying the preregistered hypothesis that the gain is merely a
+discard-fraction artifact. A preregistered matched-compute control (M = 6 replicates, n = 94
+Tahoe drugs) confirms that 3-cell diversity (`3×2`) outperforms 6 replicates of a single cell
+(`1×6`) by +1.26 pp (57/94, p = 0.0223), and is required to beat the paired mean-shift prior
+(`3×2`: p = 0.0021; `1×6`: p = 0.2152, NS). Where CellGemma contradicts the prior, it is right
+73.2 % of the time in its 50 most consistently named genes in K562 (q = 0.0033). Paired
+bf16-versus-NF4 audits find no detectable degradation of the K562 margin (median difference
++0.0010, p = 0.1378, ρ = 0.8473) and no biological degradation under 3-cell consensus in Tahoe
+A549 (n = 9 sentinels: 73.74 % NF4 vs 72.06 % bf16, p = 0.4961, NS), despite a subtle raw
+list-overlap drop (p = 0.0078). We release the preregistrations, the gene lists and the failure
+modes, and we state plainly which of these results are confirmatory of prior reports of
+instability rather than corrective of it.
 
 ---
 
@@ -118,8 +125,9 @@ precision-to-precision comparison in this manuscript is the explicitly paired ca
 
 ### 2.3 Target selection and held-out split
 
-Targets come from Arc's `PIE_splits`, `replogle_wdataset/unseen_pert`, which is the published
-"unseen perturbation in a seen cell line" cell `[paper Table M.2, cell 3]`. In that repository the
+Targets come from Arc's `PIE_splits`, `replogle_wdataset/unseen_pert` (CRISPRi) and
+`tahoe_wdataset/unseen_pert` (small molecules), which correspond to the published "unseen
+perturbation in a seen cell line" cell `[paper Table M.2, cell 3]`. In `replogle_wdataset`, the
 subdirectory names the cell line **held out** from the fold, so the targets for line *X* are the
 union of the test lists of the other lines' folds.
 
@@ -127,13 +135,17 @@ union of the test lists of the other lines' folds.
   **61** were drawn at random with seed 20261213, fixed in writing before generation (RISK §8).
   Four HGNC aliases were audited and resolved (CD3EAP→POLR1G, FGFR1OP→CEP43, VARS→VARS1,
   WDR61→SKIC8).
-- **HepG2**: fold union 822 genes, three-fold intersection 36; **35** targets evaluated.
-  
+- **HepG2**: fold union 822 genes, three-fold intersection 36; **35** targets evaluated (`LARS`
+  excluded as an old HGNC alias absent from `kg_sentences.json`, RISK §23.1).
+- **hTERT-RPE1**: three-fold intersection **39** targets evaluated (RISK §23.2).
+- **Tahoe-100M A549**: **95** unseen small-molecule drugs at 5.0 µM in lung adenocarcinoma `A549`
+  (`tahoe.CVCL_0023`), taken from `pie_splits_tahoe_a549_unseen_pert.json` (RISK §22 & §24).
 
-This matters and must not be smoothed over in the final text: K562 used a *random draw from an
-effect-filtered pool*, whereas HepG2 and RPE1 appear to have used the *deterministic three-fold
-intersection*, which is a structurally different sample (genes held out in every fold). The
-multi-tissue result is therefore a replication of the *test*, not of the *sampling procedure*.
+Crucially, K562 used a *random draw from an effect-filtered pool*, whereas HepG2 and RPE1 used
+the *deterministic three-fold intersection* (genes held out in every fold), and Tahoe-100M A549
+evaluated all 95 unseen small molecules in the split. The multi-domain result is therefore a
+replication of the *test* across tissues and modalities, not of a single uniform *sampling
+procedure*.
 
 ### 2.4 Control cells, replicates and the 3 × 2 design
 
@@ -144,39 +156,44 @@ target; six cells with one replicate each would yield no within-cell pair and th
 terms could not be separated (RISK §11.1). The K562 reference batch
 (`holdout_k562_oficial`, bf16) predates this design and uses a **single fixed control cell with
 six replicates**; the 3 × 2 design was run as a separate batch (`holdout_k562_cellidx`) in both
-precisions, and the two are not merged.
+precisions, and the two are not merged. To separate control-cell diversity from sample-size
+variance reduction at matched compute (`M = 6`), we additionally ran a preregistered single-cell
+control in Tahoe A549 (`holdout_tahoe_a549_cell0_m6_nf4`, `cell_idx = 0`, 6 replicates per drug,
+`n = 94` strictly balanced drugs; RISK §25).
 
 A first run of the 3 × 2 design silently produced a 4 + 2 + 0 split, because the stopping
 condition counted usable replicates globally rather than per cell; cell 2 was empty in all 61
 targets, deterministically. The bug, the diagnosis and the per-cell quota that fixes it are
 documented in RISK §13.5. All 3 × 2 results below come from the repaired batches, with the
 analysis restricted to the **first two usable replicates of each cell in seed order**, a rule
-fixed in writing before any margin was inspected. Two sentinel checks (one per precision)
-confirmed that re-running an existing seed reproduces its output token for token, so completing a
-partial batch in a later session does not mix sampling regimes.
+fixed in writing before any margin was inspected. Sentinel checks (one per precision for seed
+reproducibility; `n = 5` paired `bf16` vs `NF4` sentinels in HepG2 and RPE1; and `n = 9` complete
+paired `bf16` vs `NF4` sentinels in Tahoe A549, RISK §26) verified both deterministic seed
+resumption and cross-precision behaviour.
 
 ### 2.5 Truth, scoring and statistics
 
-Ground truth is pseudobulk per target, normalised to a 12,142-count library and natural `log1p`,
-with the control taken as the mean of the non-targeting pseudobulks `[paper M.2.2, M.3.3.2]`:
+Ground truth for CRISPRi is pseudobulk per target, normalised to a 12,142-count library and natural
+`log1p`, with the control taken as the mean of the non-targeting pseudobulks `[paper M.2.2, M.3.3.2]`:
 `K562_gwps_raw_bulk_01.h5ad` (Replogle 2022), `nadig24_hepg2_preprocessed.h5ad` (8,802 shared
-genes) and `replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes). The three truth sources are **not built with the same
-operator**, and this bounds what can be compared. `K562_gwps_raw_bulk_01.h5ad` is a pseudobulk with
-one row per perturbation whose values are mean counts per cell, so a condition's profile is the
-*log of a mean*. The HepG2 and RPE1 files are single-cell AnnData already normalised and in `log1p`,
-whose native aggregation is a *mean of logs*; the two operators differ by Jensen's inequality (on
-cells of 0, 4 and 2 in `log1p`, the mean gives 2.00 and the log of the mean 3.04). The single-cell
-files can be brought close to the K562 construction without raw counts, since `expm1` inverts
-`log1p` exactly (`biolab/truth_bulk.py`, `pseudobulk="log_of_mean"`); the reverse is impossible,
-because the K562 file is already averaged and its cells cannot be recovered. We write
+genes) and `replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes). Ground truth for Tahoe-100M
+A549 is pseudobulk differential expression (`tahoe_a549_5uM_truth.parquet`, 3,179,153 rows from
+shards `00000–00020`, `missing_truth = 0`, `NaN = 0`). The CRISPRi truth sources are **not built
+with the same operator**, and this bounds what can be compared. `K562_gwps_raw_bulk_01.h5ad` is a
+pseudobulk with one row per perturbation whose values are mean counts per cell, so a condition's
+profile is the *log of a mean*. The HepG2 and RPE1 files are single-cell AnnData already normalised
+and in `log1p`, whose native aggregation is a *mean of logs*; the two operators differ by Jensen's
+inequality (on cells of 0, 4 and 2 in `log1p`, the mean gives 2.00 and the log of the mean 3.04).
+The single-cell files can be brought close to the K562 construction without raw counts, since `expm1`
+inverts `log1p` exactly (`biolab/truth_bulk.py`, `pseudobulk="log_of_mean"`); the reverse is
+impossible, because the K562 file is already averaged and its cells cannot be recovered. We write
 **approximately harmonised** and not *harmonised*, deliberately: the equivalence needs two
 assumptions, that `X` is `log1p` of depth-normalised counts with no further rescaling or
 variable-gene selection, and that the depth matches K562's 12,142. These files publish no depth, so
 `log_of_mean` reproduces the K562 construction **up to an unknown scale factor**, which `log1p`
-being non-linear does not cancel in the delta. `biolab.truth_bulk.profundidad_implicita` tests both
-assumptions on the file itself — if `X` is `log1p` of counts normalised to depth *d*, then
-`expm1(X).sum(axis=1)` equals *d* in every cell — and this must be run and reported before the word
-"harmonised" is used anywhere in this manuscript. 
+being non-linear does not cancel in the delta (`biolab.truth_bulk.profundidad_implicita` tests
+both assumptions directly on the file). Accordingly, we do not claim cross-tissue harmonisation
+and restrict cross-domain comparisons to sign and within-tissue model-versus-prior contrasts.
 
 Named lists are truncated at 400 genes with the `cero_por_lista` rank convention, both constants
 fixed before generation (RISK §7.2). A truncation sweep subsequently falsified the hypothesis that
@@ -378,7 +395,7 @@ CellGemma fails to beat the cell-line prior in the only non-transformed line tes
 
 ### 3.8 Essentiality control (DepMap 24Q4)
 
-Audited from `main` (`scripts/multicell_consensus_filter.py`, RISK §23): DepMap Public 24Q4
+Audited from `main` (`scripts/depmap_strata_baseline.py`, importing `scripts/depmap_essentiality.py`, RISK §23): DepMap Public 24Q4
 `CRISPRGeneEffect_24Q4.csv`, HepG2 `ACH-000739` and RPE1 `ACH-002464`, full coverage (35/35 and
 39/39, no missing genes, nothing imputed).
 
@@ -504,12 +521,16 @@ considered and have not implemented.
 The relation to Lee (2026) is confirmation with a partial mitigation. We reproduce the
 dissociation they report — high rank agreement, unstable named lists — across control cells and
 two numerical precisions. Our paired `jaccard_topk` audit (`scripts/precision_jaccard_paired.py --pair-by cell`, §3.5)
-shows that between-precision (`bf16` vs `NF4`) list overlap is statistically indistinguishable from
-within-precision sampling variability across HepG2 (`q = 0.337`), RPE1 (`q = 0.827`), and Tahoe
-(`q = 0.283 / 0.551`). Our 3-cell consensus filter reduces this sampling instability where it
-matters for use, and the preregistered Tahoe test (§3.9, verdict `FALSA`, `+9.41 pp > +5.22 pp`)
-refutes the trivial hypothesis that the gain is merely proportional to the fraction of genes
-discarded.
+finds no significant pooled between-precision (`bf16` vs `NF4`) drop across HepG2 (`q = 0.337`),
+RPE1 (`q = 0.827`), and Tahoe (`q = 0.250 / 0.277`, n = 9); however, a stricter drug-level paired
+Wilcoxon in Tahoe (n = 9, zero pseudoreplication, RISK §26) detects a subtle drop in raw top-400
+list overlap (`−0.0510`, p = 0.0078) that disappears biologically once the 3-cell consensus filter
+is applied (directional accuracy 73.74 % NF4 vs 72.06 % bf16, p = 0.4961, NS). Our 3-cell
+consensus filter reduces this sampling instability where it matters for use, the preregistered
+Tahoe test (§3.9, verdict `FALSA`, `+9.41 pp > +5.22 pp`) refutes the trivial hypothesis that the
+gain is merely proportional to the fraction of genes discarded, and the matched-compute `M = 6`
+control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`, `+1.26 pp`, p = 0.0223) confirms that
+control-cell diversity itself drives the gain.
 
 Two natural objections to the consensus filter are directly addressed by our paired controls.
 First, although the median directional margin over the blind `mean-shift` prior is modest in
@@ -561,8 +582,8 @@ precisely, not a ritual hedge.
    result.
 
 5. **Sample sizes are small and the samples are subsets, not the benchmark.** n = 61, 35, 39 CRISPRi targets and n = 95 Tahoe A549 unseen drugs. K562 is a random draw (seed 20261213) from an effect-filtered pool of 768; HepG2 and
-   RPE1 appear to be the deterministic three-fold intersections (36 and 39), which is a different
-   sampling rule, and the HepG2 run used 35 of 36 because `LARS` is an old HGNC alias absent from `kg_sentences.json` (RISK §23.1). None of the three is the published benchmark, and we did not attempt to reproduce it.
+   RPE1 are the deterministic three-fold intersections (36 and 39), which is a different
+   sampling rule, and the HepG2 run used 35 of 36 because `LARS` is an old HGNC alias absent from `kg_sentences.json` (RISK §23.1). None of the four is the published benchmark, and we did not attempt to reproduce it.
 
 6. **The ground truth has no adjusted p-values, and is not built the same way in the three
    lines.** Where the published benchmark selects significant genes, we substitute the top 200 by
@@ -593,7 +614,8 @@ precisely, not a ritual hedge.
 
 10. **Agreement between replicates is not accuracy.** §3.2 and §3.3 measure how much the model
     agrees with itself under a changed control cell. Self-consistency is necessary and not
-    sufficient; the accuracy claims rest on §3.1, §3.4, §3.6 and §3.7, against the truth source.
+    sufficient; the accuracy claims rest on §3.1, §3.3, §3.4, §3.6, §3.7, §3.9 and §3.10, against
+    the truth sources.
 
 11. **The margin remains approximately eightfold smaller than published.** +0.0144 against 0.116
     for the same benchmark cell. Five candidate causes remain open and none is closed: the
@@ -654,11 +676,20 @@ held outside version control, separated by precision, and are available on reque
 2. Pham TL, Nguyen DK, Dang Dinh PD. *Out-of-distribution audit and post-hoc calibration of the
    CellGemma single-cell foundation model.* bioRxiv 2026.12.06.771668v1, posted 2026-12-08.
    doi:10.64898/2026.12.06.771668
-3. Replogle JM, et al. Genome-scale Perturb-seq in K562 (`K562_gwps_raw_bulk_01.h5ad`), 2022.
-4. Nadig A, Replogle JM, et al. HepG2 and RPE1 preprocessed perturbation profiles
-   (`nadig24_hepg2_preprocessed.h5ad`, `replogle22_rpe1_preprocessed.h5ad`).
+3. Replogle JM, Saunders RA, Pogson AN, et al. Mapping information-rich genotype-phenotype
+   landscapes with genome-scale Perturb-seq. *Cell* 2022;185(14):2559–2575
+   (`K562_gwps_raw_bulk_01.h5ad`, `replogle22_rpe1_preprocessed.h5ad`).
+4. Nadig A, Replogle JM, Pogson AN, et al. Transcriptome-wide analysis of genetic perturbation
+   effects across human cell types (`nadig24_hepg2_preprocessed.h5ad`). *Nat Genet* 2025.
 5. Liberzon A, et al. The Molecular Signatures Database Hallmark gene set collection.
    *Cell Syst* 2015;1:417–425.
-6. DepMap Public 24Q4, `CRISPRGeneEffect.csv`, K562 `ACH-000551`.
-7. CellGemma technical report, 2026-12-03 (sections cited as `[paper M.x]` / `[paper Table A.x]`).
-8. Arc Institute `PIE_splits`, `replogle_wdataset/unseen_pert` and `tahoe_wdataset/unseen_pert`.
+6. Broad Institute DepMap Public 24Q4 (`CRISPRGeneEffect_24Q4.csv`): K562 `ACH-000551`,
+   HepG2 `ACH-000739`, and hTERT-RPE1 `ACH-002464`.
+7. Google Research / DeepMind. *CellGemma* (`google/cellgemma-e4b` and per-dataset
+   `ExpressionDecoder`), technical report released 2026-12-03 (sections cited as `[paper M.x]` /
+   `[paper Table A.x]`; weights on Hugging Face Hub `google/cellgemma-e4b`).
+8. Arc Institute. *PIE_splits* perturbation benchmark splits (`replogle_wdataset/unseen_pert` and
+   `tahoe_wdataset/unseen_pert`).
+9. Zhang J, et al. (Vevo Therapeutics & Arc Institute). *Tahoe-100M: A Giga-Scale Single-Cell
+   Perturbation Atlas for Context-Dependent Gene Function and Cellular Modeling* (2025; A549
+   5.0 µM pseudobulk differential expression truth `tahoe_a549_5uM_truth.parquet`).
