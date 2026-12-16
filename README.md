@@ -1,5 +1,7 @@
 # Independent Multi-Tissue & Pharmacological Audit of CellGemma (`google/cellgemma-e4b`)
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25264111.svg)](https://doi.org/10.5281/zenodo.25264111)
+
 Reproducible, preregistered evaluation of `google/cellgemma-e4b` across **4 biological domains
 (`n = 229` official held-out perturbations)**: K562 leukemia (`n = 60`), HepG2 hepatoblastoma
 (`n = 35`), non-transformed hTERT-RPE1 retina (`n = 39`), and Tahoe-100M A549 small-molecule
