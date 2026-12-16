@@ -1,7 +1,7 @@
 [project]
 name = "biolab-insilico"
 version = "0.1.0"
-description = "Independent empirical evaluation of CellGemma (google/cellgemma-e4b) in K562."
+description = "Independent empirical evaluation of CellGemma (google/cellgemma-e4b) across four biological domains (K562, HepG2, hTERT-RPE1, and Tahoe-100M A549)."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 # Rangos compatibles aqui; las versiones exactas viven en uv.lock.
