@@ -2349,3 +2349,54 @@ varianza por tamaño muestral (`1 célula × 6 réplicas`)**.
 | `> +1.0 pp` | `< 0.05` | **DIVERSIDAD CELULAR CONFIRMADA:** cruzar 3 células aporta señal adicional sobre 6 réplicas de 1 sola célula. |
 | `[-1.0, +1.0] pp` o `p >= 0.05` | cualquiera | **EQUIVALENTE A `M = 6`:** la ganancia del filtro proviene de la reducción de varianza por consenso de 6 réplicas, no de la diversidad entre células de control. |
 | `< -1.0 pp` | `< 0.05` | **1 CÉLULA SUPERA A 3:** el consenso intra-célula a `M = 6` es superior; acota el papel de la diversidad celular. |
+
+### 25.3 Resultado oficial y veredicto cerrado (2026-12-16, `scripts/eval_m6_vs_diversity.py`, PR #119)
+
+Evaluado de forma determinista con `scripts/eval_m6_vs_diversity.py` sobre
+`holdout_tahoe_a549_cellidx_nf4` (`3×2`) y `holdout_tahoe_a549_cell0_m6_nf4` (`1×6`, `cell_idx = 0`),
+contra `tahoe_a549_5uM_truth.parquet` (`missing_in_truth = 0`). `DAIDZIN` tuvo `5/6` réplicas
+aprovechables en `1×6` y queda omitida automáticamente por balance estricto, dejando **`n = 94`
+fármacos pareados** (`569` réplicas aprovechables en `3×2`, `564` en `1×6`; mediana de longitud de
+prefijo `400.0` en ambos brazos).
+
+- **SHA-256 del lote `1×6` (`holdout_tahoe_a549_cell0_m6_nf4`, 95 JSONs):**
+  `5cc45e0fb9b3ec5d57927560fe64a9f1ac899433c48bcd040324dc8814b19a06`
+  (ZIP SHA-256: `7ac06e2d63e62ee5470dcb7b407366552ca887d8c70e33a5395a465ee09a5118`).
+- **Prueba primaria única (§25.1):**
+  - `3 células × 2 réplicas` (mediana `239.5` genes): exactitud mediana `74.79 %`.
+  - `1 célula × 6 réplicas` (mediana `292.5` genes): exactitud mediana `74.92 %`.
+  - **Diferencia pareada (`3×2 − 1×6`):** mediana **`+1.26 pp`** (IC95 bootstrap 5.000 remuestras:
+    **`[+0.39, +2.41]`**), **`57 / 94` victorias** (`37` derrotas, `0` empates), Wilcoxon pareado
+    **`p = 0.0223`**.
+- **Veredicto prerregistrado (§25.2):** **`DIVERSIDAD_CELULAR_CONFIRMADA`** (`+1.26 pp > +1.0 pp` y
+  `p = 0.0223 < 0.05`).
+- **Contraste descriptivo contra `mean-shift` (mismo `n = 94`, mismo `M = 6`):**
+  - **`3 células × 2 réplicas` vs `mean-shift`:** **`+1.68 pp`**, **`59 / 94` victorias**, **`p = 0.0021`** (supera al prior).
+  - **`1 célula × 6 réplicas` vs `mean-shift`:** `+0.52 pp`, `50 / 94` victorias, **`p = 0.2152` (NS)** (no supera al prior).
+  - *Conclusión:* a igual tamaño muestral (`M = 6`), repetir 6 veces la misma célula **no** basta para superar al `mean-shift`; la diversidad entre 3 estados celulares sí.
+
+---
+
+## 26. Ampliación de centinelas `bf16` en Tahoe A549 (`n = 9`, v1.1, 2026-12-16)
+
+Auditoría pareada ampliada de `n = 5` a **`n = 9` fármacos completos** (`6/6` réplicas `{0:2, 1:2, 2:2}`,
+`replicas sin pareja = 0`): `(R)-Verapamil`, `APTO-253`, `AZD-7648`, `Abiraterone acetate`,
+`Acetazolamide`, `Arbutin`, `Ataluren`, `BI-3406` y `Belumosudil`.
+
+- **SHA-256 del directorio (`9` JSONs `bf16`):**
+  `9e23d821487906064cb67f504ce2f4af5743bca2f2cf9930928b9270d4a6e012`
+  (ZIP SHA-256: `00d58bfb6cba32908439879fe46129e0a0c6b5f73114fb1b5b57627fac14e60a`).
+- **Acuerdo entre precisiones (`bf16` vs `NF4`):**
+  - `lfc_spearman`: mediana **`0.9740`** (`0.9265–0.9790`).
+  - Acuerdo de signo en vector completo: **`99.16 %`**; en consenso compartido (`c3_bf16 ∩ c3_nf4`): **`94.44 %`** (`87.1–98.4 %`).
+- **`jaccard_topk` pareado (`--pair-by cell`, `TOPE = 400`):**
+  - `scripts/precision_jaccard_paired.py` (Mann-Whitney sobre pares): `intra_bf16 = 0.4715` (`n = 27`),
+    `intra_nf4 = 0.3806` (`n = 27`), `inter = 0.4072` (`n = 108`), `q = 0.250 / 0.277` (NS).
+  - **Wilcoxon pareado a nivel de fármaco (cero pseudorreplicación, `n = 9`):**
+    `inter − intra_bf16 = -0.0510` (**`p = 0.0078`**); `inter − intra_nf4 = -0.0465` (`p = 0.2031`, NS).
+- **Exactitud biológica contra verdad de laboratorio (`Tahoe-100M`) tras consenso de 3 células:**
+  - `bf16`: mediana **`72.06 %`** · `NF4`: mediana **`73.74 %`** · diferencia pareada (`NF4 − bf16`) =
+    **`+1.68 pp`** (`6/9` fármacos, Wilcoxon **`p = 0.4961`**, NS).
+- **Lectura honesta:** `NF4` introduce una leve deriva a nivel de lista individual (`-0.051` Jaccard
+  pareado por fármaco respecto a `bf16`, en línea con Lee 2026), pero **el filtro de consenso de 3
+  células absorbe esa deriva sin degradar la exactitud biológica final contra laboratorio húmedo**.
