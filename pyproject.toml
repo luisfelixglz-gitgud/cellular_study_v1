@@ -1,8 +1,8 @@
 [project]
 name = "biolab-insilico"
 version = "0.1.0"
-description = "Simulacion biologica in silico: motor de homeostasis, fotobiologia y backend FastAPI."
-readme = "DESIGN.md"
+description = "Independent empirical evaluation of CellGemma (google/cellgemma-e4b) in K562."
+readme = "README.md"
 requires-python = ">=3.12,<3.14"
 # Rangos compatibles aqui; las versiones exactas viven en uv.lock.
 dependencies = [
