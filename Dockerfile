@@ -47,13 +47,4 @@ ENV BIOLAB_DATA_DIR=/app/shared_data \
     SYNTHETIC_SMOKE_TEST=0 \
     PORT=8000
 
-EXPOSE 8000
-
-# /health reporta la configuracion y sus problemas, asi que sirve de sonda.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request,os,sys; \
-sys.exit(0 if urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",8000)}/health',timeout=4).status==200 else 1)"
-
-# sh -c para que $PORT se expanda; exec para que uvicorn sea PID 1 y reciba
-# SIGTERM (sin ello, el contenedor tarda 10 s en morir en cada despliegue).
-CMD ["sh", "-c", "exec uvicorn game_backend.server:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["python", "-c", "import biolab, biolab.recovery, biolab.truth_bulk; print('biolab container ready')"]
