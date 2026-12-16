@@ -493,17 +493,33 @@ fails to generalise to held-out genes is a direct warning against the class of p
 considered and have not implemented.
 
 The relation to Lee (2026) is confirmation with a partial mitigation. We reproduce the
-dissociation they report — high rank agreement, unstable named lists — on an axis they did not
-test, and in two numerical precisions. Our consensus filter reduces the instability where it
-matters for use, and we quantify what it costs: about 60 % of named genes discarded for about 5 pp
-of directional accuracy in K562. We do not claim to have solved the problem, and we note that our
-own precision audit is reported in exactly the metrics their paper indicts (§3.5); the matching
-Jaccard measurement is outstanding.
+dissociation they report — high rank agreement, unstable named lists — across control cells and
+two numerical precisions. Our paired `jaccard_topk` audit (`scripts/precision_jaccard_paired.py --pair-by cell`, §3.5)
+shows that between-precision (`bf16` vs `NF4`) list overlap is statistically indistinguishable from
+within-precision sampling variability across HepG2 (`q = 0.337`), RPE1 (`q = 0.827`), and Tahoe
+(`q = 0.283 / 0.551`). Our 3-cell consensus filter reduces this sampling instability where it
+matters for use, and the preregistered Tahoe test (§3.9, verdict `FALSA`, `+9.41 pp > +5.22 pp`)
+refutes the trivial hypothesis that the gain is merely proportional to the fraction of genes
+discarded.
+
+Two natural objections to the consensus filter are directly addressed by our paired controls.
+First, although the median directional margin over the blind `mean-shift` prior is modest in
+percentage points (`+1.11 pp` in K562, `+0.24 pp` in RPE1, `+1.69 pp` in Tahoe; tied at `+0.00 pp`
+in HepG2), `mean-shift` is structurally incapable of predicting a **sign flip** (0 % accuracy by
+definition whenever a perturbation opposes the cell-line average). On genes where CellGemma
+contradicts the prior, `sign-flip precision` reaches 73.2–78.5 % in K562 (§3.2, §3.4), providing
+non-trivial directional information that no population prior can supply.
+
+Second, the gain is **not** an artifact of selecting "easy" genes that any baseline would get
+right: we evaluate `mean-shift` on the **exact same `consensus_3cells` gene set** for every target
+and drug. Even restricted to those identical genes, the consensus-filtered model beats the paired
+prior in three of four domains (K562 `q_BH = 0.0087`, RPE1 `q_BH = 0.0140`, Tahoe `q_BH = 0.0055`),
+while HepG2 (`q_BH = 0.3286`) is reported transparently as a null result.
 
 What a reader should take away for practice: use the named genes, not the decoded vector; require
 agreement across control cells before acting on a gene; expect the useful precision in
 strong perturbations; and do not assume that in-split performance transfers to a non-transformed
-line.
+line without filtering.
 
 ---
 
