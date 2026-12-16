@@ -2320,3 +2320,32 @@ Sobre `n = 569` réplicas aprovechables del lote completo de 95 fármacos:
 | `Tahoe_bf16_cent5` (5) | `eab72d36f275c4562416b7cef49144be43bba3627cab1b1114855376a2bc07f2` |
 | `Tahoe_A549_5uM_truth.parquet` | `da5dda39db3b66fe6123c64da243f98e1e3816949904131b0761b4400fe0f35d` |
 | `CRISPRGeneEffect_24Q4.csv` | `3d8f3ec6dbf2db7ff834b79b508622ec0b226f3518003fe96ecf5a4fcf167e3b` |
+
+---
+
+## 25. Prerregistro v1.1 — Control `M = 6` en 1 célula (`cell_idx = 0`) vs diversidad de 3 células en Tahoe A549 (2026-12-16, EN CURSO)
+
+Escrito con el lote `holdout_tahoe_a549_cell0_m6_nf4` (`95` fármacos unseen en A549 a `5.0 µM`,
+`NF4`, **`cell_idx = 0`, `M = 6` réplicas**, `--batch 1`) **todavía corriendo en la RTX 5070**
+(fármaco 4/95 al momento de escribir esto, 0 métricas evaluadas). Fija la hipótesis, el estadístico
+y los umbrales para separar **diversidad celular (`3 células × 2 réplicas`)** de **reducción de
+varianza por tamaño muestral (`1 célula × 6 réplicas`)**.
+
+### 25.1 Pregunta científica y diseño pareado
+
+- **Lote A (ya auditado, §24):** `holdout_tahoe_a549_cellidx_nf4` (`3 células × 2 réplicas`, `M = 6` total).
+- **Lote B (control en curso):** `holdout_tahoe_a549_cell0_m6_nf4` (`1 célula × 6 réplicas`, `M = 6` total, `cell_idx = 0`).
+- **Conjunto de genes en cada brazo:** genes nombrados en los 3 bloques de 2 réplicas del mismo
+  tamaño (`(s0,s1) ∩ (s2,s3) ∩ (s4,s5)` en `cell_idx = 0` vs `c0 ∩ c1 ∩ c2` en 3 células), con
+  `TOPE = 400`, `CONVENCION = "cero_por_lista"`, misma verdad `tahoe_a549_5uM_truth.parquet`.
+- **Prueba primaria única:** exactitud direccional de **Lote A (`3×2`) menos Lote B (`1×6`)** por
+  fármaco (`n = 95`), mediana de diferencias pareadas y **Wilcoxon pareado de rangos con signo**
+  (`biolab.recovery.wilcoxon_signed_rank`).
+
+### 25.2 Umbrales de veredicto (fijados antes de ver resultados)
+
+| Mediana pareada (`3×2` − `1×6`) | `p` (Wilcoxon) | Lectura |
+|---|---|---|
+| `> +1.0 pp` | `< 0.05` | **DIVERSIDAD CELULAR CONFIRMADA:** cruzar 3 células aporta señal adicional sobre 6 réplicas de 1 sola célula. |
+| `[-1.0, +1.0] pp` o `p >= 0.05` | cualquiera | **EQUIVALENTE A `M = 6`:** la ganancia del filtro proviene de la reducción de varianza por consenso de 6 réplicas, no de la diversidad entre células de control. |
+| `< -1.0 pp` | `< 0.05` | **1 CÉLULA SUPERA A 3:** el consenso intra-célula a `M = 6` es superior; acota el papel de la diversidad celular. |
