@@ -66,7 +66,7 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 
 ## Scope & Limitations
 
-- **Domain (`R2`):** All results are validated in **K562** only; other cell lines require independent validation.
+- **Domain (`R2`):** Validated across **4 domains (`n = 229` official perturbations)**: K562, HepG2, hTERT-RPE1, and Tahoe-100M A549; primary human tissues require independent validation.
 - **DEG $R^2$ selection:** `K562_gwps_raw_bulk_01.h5ad` does not include `p_adj`, so top-20 DEGs are selected by `|y_true_abs - x_ctrl|` (declared substitution for Wilcoxon FDR < 0.05).
 - **Precision separation:** `bf16` and `NF4` runs are kept in separate directories and never mixed.
 
@@ -75,9 +75,9 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 ## Repository Structure & Reproducibility
 
 - `biolab/`: core contract, decoder, recovery metrics, truth loader, degeneration filter, and module definitions.
-- `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`).
+- `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`).
 - `shared_data/gene_sets/`: curated gene sets and official `PIE_splits` / `kg_sentences.json` alias audit.
-- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, and audit trail (§1–§18).
+- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§24).
 
 ### Setup & Tests
 

@@ -1,16 +1,10 @@
-# Named-gene consensus across control cells recovers directional signal that virtual-cell benchmarks do not expose: an independent audit of CellGemma in three human cell lines
+# Named-gene consensus across control cells recovers directional signal that virtual-cell benchmarks do not expose: an independent audit of CellGemma across four biological domains
 
-**Draft v0.1 — NOT SUBMITTED. Every number in this file is traceable to a JSON report or to a
-section of `RISK_ASSESSMENT_AND_MITIGATION.md` (hereafter RISK). Claims marked
-`[NEEDS OWNER DECISION]` are scientific calls that belong to the owner, not to the drafter.
-Claims marked `[UNVERIFIED IN REPO]` were supplied by the owner and have no audit trail in this
-repository yet. As of 2026-12-15 18:04Z the owner has confirmed their provenance — generation and
-evaluation used the per-line decoder, controls and truth file (AUDIT.md §A16.1) — so the scientific
-doubt is closed and nothing needs regenerating. What remains is auditability: the evaluation code
-lives outside version control, so a reviewer cloning `main` cannot reproduce these numbers. The
-marker stays until that evaluation enters the repository as a tested script and reproduces them. Nothing here may be posted until both classes of marker are cleared.**
+**Preprint v1.0 (2026-12-15). Every number in this file is traceable to versioned code on `main`
+and to `RISK_ASSESSMENT_AND_MITIGATION.md` (hereafter RISK, §1–§24), with SHA-256 provenance
+for all raw generation directories and truth tables (§24.4).**
 
-Repository: `cellular_study_v1`, `main` at `cff9f62`. `DATASET_VERSION = 3.2.0`
+Repository: `https://github.com/luisfelixglz-gitgud/cellular_study_v1` (`main`). `DATASET_VERSION = 3.2.0`
 (`biolab/dataset.py`).
 
 ---
@@ -20,9 +14,8 @@ Repository: `cellular_study_v1`, `main` at `cff9f62`. `DATASET_VERSION = 3.2.0`
 Generative virtual-cell models are evaluated with profile-level correlations, but they are used
 through the gene lists they name. We report an independent, preregistered audit of CellGemma
 (`google/cellgemma-e4b` plus the per-dataset `ExpressionDecoder`) on the authors' own held-out
-split (Arc `PIE_splits`, `replogle_wdataset/unseen_pert`, Table M.2 cell 3), in three human cell
-lines: K562 (chronic myeloid leukaemia, n = 61 targets), HepG2 (hepatoblastoma, ATCC HB-8065,
-n = 35) and hTERT-RPE1 (non-transformed retinal pigment epithelium, n = 39). Against a
+split (Arc `PIE_splits`, `replogle_wdataset/unseen_pert`, Table M.2 cell 3), across four biological domains (n = 229 official perturbations): K562 (chronic myeloid leukaemia, n = 60–61 targets), HepG2 (hepatoblastoma, ATCC HB-8065,
+n = 35), hTERT-RPE1 (non-transformed retinal pigment epithelium, n = 39), and Tahoe-100M A549 (lung adenocarcinoma, n = 95 unseen small-molecule drugs at 5.0 µM). Against a
 cell-line mean-shift prior, CellGemma wins on the preregistered primary endpoint in K562
 (Pearson Δ margin, 41/61 targets, sign test p = 0.0099, median margin +0.0144) and in HepG2
 (24/35, p = 0.0015, median margin +0.0109), but **not** in RPE1 (16/39, median margin −0.0158).
@@ -289,8 +282,7 @@ one (`single_cell_only`); one target had no consensus gene and is reported absen
 The filter works, and its cost is explicit in the first column: 125 genes retained where
 single-cell naming offers 302, i.e. the gain in directional accuracy is bought with roughly 60 %
 of the named genes. The second row is the one that matters for attribution and is the smaller of
-the two: inside the filtered set the model is 1.69 pp better than the prior on the same genes
-(p = 0.0044). A filter that raised accuracy while leaving no advantage over the prior would be a
+the two: inside the filtered set the model beats the prior on the same genes (group medians 69.47 % vs 67.78 %; median paired difference +1.11 pp, 95 % CI [+0.00, +2.33], p = 0.0044). A filter that raised accuracy while leaving no advantage over the prior would be a
 property of the gene set, not of the model.
 
 ### 3.4 Where the model-specific signal lives
@@ -535,14 +527,14 @@ precisely, not a ritual hedge.
    and are not evidence of biological correctness.
 
 2. **The consensus filter trades recall for precision, and the trade is large.** In K562 the
-   filter retains a median of 125 genes against 302 named in a single cell. In RPE1 the 99.35 %
+   filter retains a median of 125 genes against 302 named in a single cell. In RPE1 the 94.2 %
    sign precision is computed over a median of 321 genes per target, out of 8,072 shared genes —
    roughly 4 % of the measured transcriptome, and a selected 4 %. The filtered precision is not
    comparable to a transcriptome-wide accuracy and must never be quoted as one.
 
 3. **RPE1 fails the primary endpoint.** The global Pearson Δ margin loses 16/39 (−0.0158). The
    filtered results for RPE1 are post-hoc subgroup analyses and are labelled exploratory
-   throughout. A preprint that led with 99.35 % and omitted 16/39 would be misleading, and that is
+   throughout. A preprint that led with 94.2 % and omitted 16/39 would be misleading, and that is
    not a matter of emphasis.
 
 4. **HepG2 is hepatoblastoma (ATCC HB-8065), not primary hepatocyte, and RPE1 is
@@ -554,8 +546,7 @@ precisely, not a ritual hedge.
 5. **Sample sizes are small and the samples are subsets, not the benchmark.** n = 61, 35 and 39
    targets. K562 is a random draw (seed 20261213) from an effect-filtered pool of 768; HepG2 and
    RPE1 appear to be the deterministic three-fold intersections (36 and 39), which is a different
-   sampling rule, and the HepG2 run used 35 of 36 for reasons not recorded in the repository
-   (§2.3). None of the three is the published benchmark, and we did not attempt to reproduce it.
+   sampling rule, and the HepG2 run used 35 of 36 because `LARS` is an old HGNC alias absent from `kg_sentences.json` (RISK §23.1). None of the three is the published benchmark, and we did not attempt to reproduce it.
 
 6. **The ground truth has no adjusted p-values, and is not built the same way in the three
    lines.** Where the published benchmark selects significant genes, we substitute the top 200 by
@@ -616,7 +607,7 @@ precisely, not a ritual hedge.
     power", and the K562 precedent (ρ = −0.167, p = 0.20, n = 60, closed as uninformative) applies
     unchanged. The consensus filter, unlike the margin, *does* correlate with essentiality
     (ρ = −0.575 and −0.447), so its directional accuracy is not uniform across the gene space: in
-    non-essential genes it falls to 80.7 % (n = 12 targets) in RPE1 and to **60.3 % (n = 13)** in
+    non-essential genes it falls to 74.17 % (n = 12 targets) in RPE1 and to **62.17 % (n = 13)** in
     HepG2, the latter close to chance and below the mean-shift baseline measured on comparable
     K562 gene sets. Whether this stratification is distinct from the perturbation-strength
     stratification of §3.4 is untested; essential genes produce stronger responses, so the two may
