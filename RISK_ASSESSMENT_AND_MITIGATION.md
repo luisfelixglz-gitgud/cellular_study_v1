@@ -2207,3 +2207,115 @@ estuvieran en la misma escala: son datasets, decoders y verdades distintos, y lo
 la **ganancia del filtro dentro de cada uno**. Antes de cualquier porcentaje sobre `top50_named` se
 publica la distribución de longitudes de prefijo del lote completo, porque con listas de 100 genes
 el «top 50» es media lista y no una cola seleccionada.
+
+---
+
+## 23. Auditoría reproducible multi-tejido: HepG2 (`n = 35`) y RPE1 (`n = 39`) (2026-12-15)
+
+Re-evaluación completa y bit-a-bit determinista (`diff = 0`, `missing_truth = 0`, `NaN = 0`) con los
+scripts versionados en `main` (`scripts/multicell_consensus_filter.py`,
+`scripts/precision_jaccard_paired.py` y `biolab.truth_bulk.read_truth`, PRs #107, #108, #110, #111).
+Convención: `TOPE = 400`, `CONVENCION = "cero_por_lista"`, equilibrado a `2` réplicas por célula
+(`cell_idx ∈ {0, 1, 2}`), precisión `NF4` para el lote completo y `bf16` para los 5 centinelas.
+
+### 23.1 HepG2 (hepatoblastoma, ATCC HB-8065, `n = 35`, `NF4`)
+
+- **Cobertura:** 35 de 36 dianas de la intersección; `LARS` queda excluida como alias HGNC antiguo
+  ausente en `kg_sentences.json` (no es un filtro post-hoc).
+- **Consenso de 3 células vs 1 célula sola (`consensus_3cells - single_cell_only`):**
+  `83.1 %` vs `68.6 %`, mediana pareada **`+5.85 pp`** (IC95 bootstrap 5.000 remuestras, semilla 0:
+  `[-0.51, +8.97]`), `22/35`, `p = 0.0503`, `q_BH = 0.0503` (en el borde de significación).
+- **Consenso de 3 células vs `mean-shift`:** `83.1 %` vs `75.8 %`, mediana pareada **`+0.00 pp`**
+  (IC95 `[-0.57, +0.48]`), `17/35`, `p = 0.3286`, `q_BH = 0.3286` (NS).
+  - Nota: en `Pearson Δ` global sobre los 8.802 genes, el modelo sí supera a `mean-shift`
+    (`24/35`, `+0.0109`, `p = 0.0015`; sin mito/ribo `p = 0.0115`).
+- **Estratos DepMap (`ACH-000739`, `CRISPRGeneEffect_24Q4.csv`):**
+  - Esenciales (`n = 22`): `87.85 %` vs `90.08 %` (NS).
+  - No esenciales (`n = 13`): `62.17 %` vs `62.03 %` (NS).
+  - `partial_spearman(delta_l2, margen | DepMap) = -0.1006` (`p = 0.617`, NS): no replica el
+    `+0.4179` de K562; se reporta como inconsistencia abierta y falta de potencia (`n = 35`).
+- **Calibración `NF4 vs bf16` (5 centinelas, `pair_by = cell`):**
+  `lfc_spearman = 0.9862`, `sign_agr_named = 99.88 %`; `jaccard_topk` pareado `intra_bf16 = 0.3856`,
+  `intra_nf4 = 0.4597`, `inter = 0.3758` (`q = 0.337`, NS).
+- **Limitaciones declaradas para v1:**
+  1. `nadig24_hepg2_preprocessed.h5ad` viene en `log1p`, por lo que el pseudobulk de diana es media
+     de `log1p` (en K562 es `log1p` de media de cuentas); no se comparan valores absolutos de
+     `Pearson` entre tejidos.
+  2. El contraste `3 células × 2 réplicas` (`M = 6`) vs `1 célula × 2 réplicas` (`M = 2`) confunde
+     tamaño muestral con diversidad celular en HepG2; queda declarado como limitación explícita en
+     v1.
+
+### 23.2 RPE1 (epitelio pigmentario retiniano sano no tumoral, `n = 39`, `NF4`)
+
+- **Consenso de 3 células vs 1 célula sola:** `94.2 %` vs `84.3 %`, mediana pareada **`+4.34 pp`**
+  (IC95 `[+0.55, +8.09]`), `27/39`, **`p = 0.0035`**, **`q_BH = 0.0047`**.
+- **Consenso de 3 células vs `mean-shift`:** `94.2 %` vs `91.9 %`, mediana pareada **`+0.24 pp`**
+  (IC95 `[+0.00, +1.27]`), `25/39`, **`p = 0.0105`**, **`q_BH = 0.0140`**.
+  - Rescata un tejido sano donde el `Pearson Δ` global crudo perdía (`16/39`, `-0.0158`).
+- **Estratos DepMap (`ACH-002464`, `CRISPRGeneEffect_24Q4.csv`):**
+  - Esenciales (`n = 27`): **`94.79 %` vs `92.62 %`** (`18/27`, **`p = 0.0076`**).
+  - No esenciales (`n = 12`): `74.17 %` vs `68.95 %` (`p = 0.594`, NS).
+- **Calibración `NF4 vs bf16` (5 centinelas, `pair_by = cell`):**
+  `lfc_spearman = 0.9868`, `sign_agr_named = 100.00 %`; `jaccard_topk` pareado `intra_bf16 = 0.3378`,
+  `intra_nf4 = 0.3742`, `inter = 0.3681` (`q = 0.827`, NS).
+- **Limitación declarada:** igual que en HepG2, `replogle22_rpe1_preprocessed.h5ad` viene en `log1p`
+  (media de `log1p`).
+
+---
+
+## 24. Cierre Tahoe (`n = 95` fármacos unseen en A549) y manifiesto criptográfico SHA-256 (2026-12-15)
+
+Evaluación oficial del lote `holdout_tahoe_a549_cellidx_nf4` (`95/95` fármacos de
+`pie_splits_tahoe_a549_unseen_pert.json` a `5.0 µM` en `A549 / CVCL_0023`) contra la verdad DE de
+`Tahoe-100M` (`tahoe_a549_5uM_truth.parquet`: `3,179,153` filas extraídas de los shards `00000–00020`,
+`95/95` fármacos cubiertos, `missing_truth = 0`, `NaN = 0`).
+
+### 24.1 Distribución de longitudes de prefijo (requisito obligatorio de §22.5)
+
+Sobre `n = 569` réplicas aprovechables del lote completo de 95 fármacos:
+
+- Mediana: **400.0** genes · IQR: **244.0** (`Q25 = 300`, `Q75 = 544`) · mín: **100** · máx: **1.000**.
+- `309 / 569` réplicas alcanzan `>= 400` genes (`TOPE = 400`).
+
+### 24.2 Prueba primaria única de §22.3 y veredicto congelado de §22.4
+
+- **`consensus_3cells` vs `single_cell_only` (`TOPE = 400`, equilibrado 2 rep/célula):**
+  `74.70 %` vs `63.16 %`, mediana pareada **`+9.41 pp`** (IC95 bootstrap 5.000 remuestras, semilla 0:
+  `[+5.88, +12.42]`), `73/95`, **`p = 2.01e-7`**, **`q_BH = 8.05e-7`**.
+- **Veredicto prerregistrado (§22.4):** **`FALSA`** (`+9.41 pp > +5.22 pp`).
+  La predicción de que el beneficio del consenso era proporcional a la fracción descartada queda
+  **refutada**: incluso descartando menos genes que en K562, el filtro de consenso de 3 células
+  produce una ganancia mayor en perturbaciones farmacológicas, lo que indica que aísla señal real
+  consistente entre estados celulares y no un mero recorte de cola.
+- **Contraste `consensus_3cells` vs `mean-shift`:**
+  `74.70 %` vs `67.69 %`, mediana pareada **`+1.69 pp`** (IC95 `[+0.64, +3.18]`), `60/95`,
+  **`p = 0.0014`**, **`q_BH = 0.0055`**.
+- **Sensibilidad por tamaño del consenso (`n_cons`):**
+  - `n_cons >= 200` (`n = 61`): `+8.43 pp`, `41/61`, `p = 0.0062`.
+  - `n_cons < 200` (`n = 34`): `+13.89 pp`, `32/34`, `p = 1.2e-8`.
+- **Calibración `NF4 vs bf16` (5 centinelas, `pair_by = cell`):**
+  `lfc_spearman = 0.9661`, `sign_agr_named = 99.88 %`; `jaccard_topk` pareado `intra_bf16 = 0.4842`,
+  `intra_nf4 = 0.4440`, `inter = 0.4504` (`q = 0.283 / 0.551`, NS).
+
+### 24.3 Resumen consolidado de los 4 dominios (`n = 229` perturbaciones oficiales, BH-FDR `m = 4`)
+
+| Dominio | Precisión | `n` | `3c` vs `1c` (mediana, IC95) | `p` / `q_BH` | `3c` vs `mean-shift` (mediana, IC95) | `p` / `q_BH` | `NF4 vs bf16` (`sign_agr`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **K562** (leucemia, CRISPRi) | `bf16` | 60 | `+5.22 pp` `[+2.14, +8.87]` (`44/60`) | `2.42e-5` / `4.84e-5` | `+1.11 pp` `[+0.00, +2.33]` (`36/60`) | `0.0044` / `0.0087` | `99.54 %` |
+| **HepG2** (hepatoblastoma, CRISPRi) | `nf4` | 35 | `+5.85 pp` `[-0.51, +8.97]` (`22/35`) | `0.0503` / `0.0503` | `+0.00 pp` `[-0.57, +0.48]` (`17/35`) | `0.3286` / `0.3286` | `99.88 %` |
+| **RPE1** (retina sana, CRISPRi) | `nf4` | 39 | `+4.34 pp` `[+0.55, +8.09]` (`27/39`) | `0.0035` / `0.0047` | `+0.24 pp` `[+0.00, +1.27]` (`25/39`) | `0.0105` / `0.0140` | `100.00 %` |
+| **Tahoe A549** (fármacos 5 µM) | `nf4` | 95 | **`+9.41 pp`** `[+5.88, +12.42]` (`73/95`) | `2.01e-7` / `8.05e-7` | **`+1.69 pp`** `[+0.64, +3.18]` (`60/95`) | `0.0014` / `0.0055` | `99.88 %` |
+
+### 24.4 Manifiesto criptográfico SHA-256 (lotes y archivos de verdad auditados)
+
+| Artefacto | SHA-256 |
+| :--- | :--- |
+| `K562_bf16_3cel` (61) | `673c48b9f91d6b746dbd851c8507deaa8ca0cf84f0aa057fbdce5b9ab5d23543` |
+| `HepG2_nf4_3cel` (35) | `fd722e70494f6dbdc78cc3826aed7245985e0d814495a68b0b9eea8bcbdcec38` |
+| `HepG2_bf16_cent5` (5) | `dbeefd804fa8c9121d8d66a280c5e1a8178fd001c962baf978ec64bd4b54d96f` |
+| `RPE1_nf4_3cel` (39) | `11c1561deafc63de0e340987bced3e40cf9ba7ec2ec38d00c04421c1bf6a2bc5` |
+| `RPE1_bf16_cent5` (5) | `c83006f2df1917724b695715922f90a35ee4f9112057bb7a623953d48d2bd58b` |
+| `Tahoe_nf4_95` (95) | `1d1d4cce8a101ac44be7812089c31b935806753de8bb41dcb58c96970c6f29e4` |
+| `Tahoe_bf16_cent5` (5) | `eab72d36f275c4562416b7cef49144be43bba3627cab1b1114855376a2bc07f2` |
+| `Tahoe_A549_5uM_truth.parquet` | `da5dda39db3b66fe6123c64da243f98e1e3816949904131b0761b4400fe0f35d` |
+| `CRISPRGeneEffect_24Q4.csv` | `3d8f3ec6dbf2db7ff834b79b508622ec0b226f3518003fe96ecf5a4fcf167e3b` |
