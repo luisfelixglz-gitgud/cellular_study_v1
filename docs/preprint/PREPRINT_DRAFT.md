@@ -1,9 +1,11 @@
 # Named-gene consensus across control cells recovers directional signal that virtual-cell benchmarks do not expose: an independent audit of CellGemma across four biological domains
 
-**Preprint v1.0 (2026-12-15). Every number in this file is traceable to versioned code on `main`
-and to `RISK_ASSESSMENT_AND_MITIGATION.md` (hereafter RISK, §1–§24), with SHA-256 provenance
-for all raw generation directories and truth tables (§24.4).**
+**Preprint v1.1 (2026-12-16) — Zenodo DOI: `https://doi.org/10.5281/zenodo.25264111`. Every number
+in this file is traceable to versioned code on `main` and to `RISK_ASSESSMENT_AND_MITIGATION.md`
+(hereafter RISK, §1–§26), with SHA-256 provenance for all raw generation directories and truth
+tables (§24.4, §25.3, §26).**
 
+Author: Luis Fernando Felix Gonzalez (ORCID: `0009-0009-3354-2248`).
 Repository: `https://github.com/luisfelixglz-gitgud/cellular_study_v1` (`main`). `DATASET_VERSION = 3.2.0`
 (`biolab/dataset.py`).
 
@@ -312,20 +314,26 @@ q ≥ 0.615; averaged over the three cells, difference **+0.0010**, 33/61, p = 0
 concordance in the ranking of targets (Spearman ρ = 0.8473). K562 sign agreement between the two
 precisions is 99.54 %.
 
-Sentinel audits in the other three domains (n = 5 targets/drugs each, `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§24):
+Sentinel audits in the other three domains (n = 5 in HepG2/RPE1 and n = 9 complete drugs in Tahoe, `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§26):
 
-| Domain (n = 5 sentinels) | `lfc_spearman` | `sign_agr_named` | Paired `jaccard_topk` (`intra_bf16` / `intra_nf4` / `inter`) | FDR `q` |
+| Domain | `lfc_spearman` | `sign_agr_named` | Paired `jaccard_topk` (`intra_bf16` / `intra_nf4` / `inter`) | FDR `q` |
 |---|---|---|---|---|
-| HepG2 (CRISPRi) | 0.9862 | 99.88 % | 0.3856 / 0.4597 / 0.3758 | 0.337 (NS) |
-| RPE1 (CRISPRi) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
-| Tahoe A549 (drugs, 5 µM) | 0.9661 | 99.88 % | 0.4842 / 0.4440 / 0.4504 | 0.283 / 0.551 (NS) |
+| HepG2 (CRISPRi, n = 5) | 0.9862 | 99.88 % | 0.3856 / 0.4597 / 0.3758 | 0.337 (NS) |
+| RPE1 (CRISPRi, n = 5) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
+| Tahoe A549 (drugs 5 µM, n = 9, v1.1) | 0.9740 | 99.16 % (94.44 % in shared c3) | 0.4715 / 0.3806 / 0.4072 | 0.250 / 0.277 (NS) |
 
-The honest statement of this section is **"no degradation detected"**, not "equivalence". A
-non-significant Wilcoxon is not a test of equivalence; with n = 5 sentinels it has limited power.
-However, directly addressing Lee (2026), the paired `jaccard_topk` between `bf16` and `NF4`
-generations under the current contract (`inter`) is statistically indistinguishable from the
-within-precision sampling variability (`intra_bf16`, `intra_nf4`) across all three domains
-(all `q >= 0.283`, NS).
+The honest statement of this section is **"no biological degradation detected under consensus"**,
+not "list-level equivalence". Expanding the Tahoe sentinel audit to **n = 9 complete drugs**
+(6 replicates each, RISK §26) exposes a nuanced finding directly aligned with Lee (2026): while
+pooled pair comparisons remain non-significant (`q >= 0.250`), a stricter **drug-level paired
+Wilcoxon test** (zero pseudoreplication, n = 9) detects a subtle drop in raw top-400 list overlap
+between `bf16` and `NF4` relative to within-`bf16` sampling (`inter − intra_bf16 = −0.0510`,
+**p = 0.0078**; `inter − intra_nf4 = −0.0465`, p = 0.203, NS). Crucially, however, once the
+**3-cell consensus filter** is applied, directional accuracy against wet-lab `Tahoe-100M` ground
+truth shows **no degradation**: median **73.74 %** in `NF4` vs **72.06 %** in `bf16` (paired
+difference **+1.68 pp**, 6/9 drugs, Wilcoxon **p = 0.4961**, NS; Figure 3).
+
+![Figure 3. Paired 4-Bit (NF4) vs bf16 Calibration in Tahoe A549 (n = 9)](figures/fig3_nf4_vs_bf16_tahoe_n9.png)
 
 ### 3.6 HepG2 (hepatoblastoma, ATCC HB-8065)
 
@@ -426,8 +434,33 @@ replicates, median **400.0** genes, IQR **244.0** (`Q25 = 300`, `Q75 = 544`), mi
 | RPE1 (non-transformed retina, CRISPRi) | `nf4` | 39 | +4.34 pp `[+0.55, +8.09]` (27/39) | 0.0035 / 0.0047 | +0.24 pp `[+0.00, +1.27]` (25/39) | 0.0105 / 0.0140 |
 | Tahoe A549 (small molecules, 5 µM) | `nf4` | 95 | **+9.41 pp** `[+5.88, +12.42]` (73/95) | 2.01e-7 / 8.05e-7 | **+1.69 pp** `[+0.64, +3.18]` (60/95) | 0.0014 / 0.0055 |
 
+![Figure 1. Named-Gene 3-Cell Consensus Filter Across Four Biological Domains (n = 229)](figures/fig1_four_domains_consensus.png)
+
+### 3.10 Preregistered control (v1.1, RISK §25): cellular diversity (`3×2`) vs matched sample size (`1×6`)
+
+To separate **control-cell diversity** from **sample-size variance reduction** (`M = 6` replicates),
+we preregistered a matched single-cell control (`holdout_tahoe_a549_cell0_m6_nf4`: `cell_idx = 0`,
+`M = 6` replicates across all 95 Tahoe drugs, partitioned into three 2-replicate blocks by seed
+order) while the GPU run was still in progress (`RISK §25`). Evaluated deterministically with
+`scripts/eval_m6_vs_diversity.py` (strictly balanced **n = 94** drugs; `DAIDZIN` excluded for having
+5/6 usable replicates in `1×6`; median prefix length 400.0 in both arms):
+
+- **Preregistered primary endpoint (`3×2 − 1×6`, identical `M = 6`):** median paired difference
+  **+1.26 pp** (95 % bootstrap CI **`[+0.39, +2.41]`**), **57/94 wins**, Wilcoxon **p = 0.0223**.
+- **Preregistered verdict (RISK §25.2): `DIVERSIDAD_CELULAR_CONFIRMADA`** (`+1.26 pp > +1.0 pp`
+  and `p < 0.05`).
+- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`):**
+  - `3 cells × 2 replicates` beats `mean-shift`: **+1.68 pp**, **59/94 wins**, **p = 0.0021**.
+  - `1 cell × 6 replicates` fails to beat `mean-shift`: `+0.52 pp`, `50/94 wins`, **p = 0.2152 (NS)**.
+
+At identical compute and replicate count (`M = 6`), repeating a single control cell six times is
+not enough to beat the blind `mean-shift` prior; sampling across three distinct control cell states
+is required to isolate reproducible drug-specific directional signal (Figure 2).
+
+![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
+
 All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
-SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4.
+SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26.
 
 ---
 
@@ -540,10 +573,12 @@ precisely, not a ritual hedge.
    the shared weaknesses of this kind of truth: a systematic error in how a perturbation's profile
    is summarised would propagate to all three.
 
-7. **Sentinel precision audits in HepG2, RPE1, and Tahoe A549 are n = 5.** Five targets cannot establish
-   equivalence of precisions. The correct reading is "no degradation detected in five sentinels",
-   and the equivalence test (TOST against a predefined margin, or a bootstrap CI on the
-   between-minus-within discrepancy) is outstanding in all three lines.
+7. **Sentinel precision audits are n = 5 in HepG2/RPE1 and n = 9 in Tahoe A549.** These sample
+   sizes cannot establish formal list-level equivalence (TOST); indeed, at n = 9 in Tahoe a paired
+   drug-level Wilcoxon detects a subtle raw list overlap drop (`−0.051`, p = 0.0078, RISK §26),
+   even though consensus directional accuracy against wet-lab truth shows no degradation (73.74 %
+   vs 72.06 %, p = 0.496). The correct reading remains *"no biological degradation detected under
+   3-cell consensus"*.
 
 8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
    completeness and is excluded from every inference. Any other metric reported at or near 100 %
