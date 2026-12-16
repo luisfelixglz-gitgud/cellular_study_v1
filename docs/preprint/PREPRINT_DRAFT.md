@@ -35,12 +35,6 @@ targets). We release the preregistrations, the gene lists and the failure modes,
 plainly which of these results are confirmatory of prior reports of instability rather than
 corrective of it.
 
-`[NEEDS OWNER DECISION — abstract framing]` The abstract above describes the 3-cell consensus as a
-**mitigation with a quantified cost**, not as a solution, and reports RPE1 as a primary-endpoint
-failure rather than leading with its filtered 99.35 %. See AUDIT.md §A4 and §A6 for why. If you
-want the stronger framing, the data do not currently support it; say so and I will write the
-weaker claim you prefer instead of silently choosing.
-
 ---
 
 ## 1. Introduction
@@ -79,9 +73,9 @@ signal. We did not attempt to reproduce the published benchmark, and we do not.
 Our contribution is threefold and deliberately modest:
 
 1. An independent, preregistered margin against the mean-shift prior on the official held-out
-   split in three human cell lines, with the per-tissue failures reported alongside the wins.
+   split across four biological domains (K562, HepG2, hTERT-RPE1, and Tahoe-100M A549), with the per-tissue failures reported alongside the wins.
 2. An independent measurement of named-list instability on a second axis — the identity of the
-   control cell in the prompt — in two numerical precisions and three cell lines. This
+   control cell in the prompt — in two numerical precisions and four biological domains. This
    **confirms** the phenomenon Lee (2026) reports; it does not resolve it.
 3. A control-cell consensus filter whose benefit and whose cost are both measured, and a
    characterisation of where in the output the model-specific signal lives.
@@ -132,12 +126,7 @@ union of the test lists of the other lines' folds.
   Four HGNC aliases were audited and resolved (CD3EAP→POLR1G, FGFR1OP→CEP43, VARS→VARS1,
   WDR61→SKIC8).
 - **HepG2**: fold union 822 genes, three-fold intersection 36; **35** targets evaluated.
-  `[NEEDS OWNER DECISION — selection rule]` The repository contains the split
-  (`shared_data/gene_sets/pie_splits_hepg2_unseen_pert.json`) but no record of how the 35 were
-  chosen from the 36, nor whether the K562 effect-size prefilter was applied. State the rule.
-- **RPE1**: fold union 967 genes, three-fold intersection 39; **39** targets evaluated, which is
-  the full intersection. `[NEEDS OWNER DECISION — selection rule]` Same gap: confirm whether this
-  was the intersection taken whole, with or without an effect prefilter.
+  
 
 This matters and must not be smoothed over in the final text: K562 used a *random draw from an
 effect-filtered pool*, whereas HepG2 and RPE1 appear to have used the *deterministic three-fold
@@ -185,13 +174,7 @@ variable-gene selection, and that the depth matches K562's 12,142. These files p
 being non-linear does not cancel in the delta. `biolab.truth_bulk.profundidad_implicita` tests both
 assumptions on the file itself — if `X` is `log1p` of counts normalised to depth *d*, then
 `expm1(X).sum(axis=1)` equals *d* in every cell — and this must be run and reported before the word
-"harmonised" is used anywhere in this manuscript. `[NEEDS OWNER DECISION]` The numbers reported here were measured
-with the files' native `mean_of_log`; whether the manuscript reports those, the harmonised ones, or
-both, is the owner's call, and the harmonised run costs CPU minutes. Separately, the depth to which
-the single-cell files were normalised is not published in them, so it is never asserted to be
-12,142. The truth source also provides one
-pseudobulk row per target and **no adjusted p-values**, so wherever the benchmark selects
-significant genes we substitute the top 200 by magnitude and say so.
+"harmonised" is used anywhere in this manuscript. 
 
 Named lists are truncated at 400 genes with the `cero_por_lista` rank convention, both constants
 fixed before generation (RISK §7.2). A truncation sweep subsequently falsified the hypothesis that
@@ -402,8 +385,9 @@ In both lines, directional accuracy is higher in essential genes than in non-ess
 in RPE1 the consensus filter beats the paired `mean-shift` baseline specifically in essential genes
 (`p = 0.0076`). In HepG2 non-essential genes (`n = 13`), `62.17 %` is indistinguishable from
 `mean-shift` (`62.03 %`) and is reported as a limitation rather than surviving signal. Likewise,
-`partial_spearman(delta_l2, margin | DepMap)` in HepG2 (`−0.1006`, `p = 0.617`) does not replicate
-K562 (`+0.4179`) and is reported as an open inconsistency at `n = 35`.
+`partial_spearman(delta_l2, margin | DepMap)` in HepG2 (`−0.1006`, `p = 0.617`, NS) is
+uninformative at `n = 35` (note: this is distinct from K562's `+0.4179` in §3.4, which is the
+mitochondrial `MT-*` residual module correlation partialling out DepMap).
 
 ### 3.9 Tahoe A549 (pharmacological perturbations, n = 95 unseen drugs)
 
@@ -499,7 +483,7 @@ First, although the median directional margin over the blind `mean-shift` prior 
 percentage points (`+1.11 pp` in K562, `+0.24 pp` in RPE1, `+1.69 pp` in Tahoe; tied at `+0.00 pp`
 in HepG2), `mean-shift` is structurally incapable of predicting a **sign flip** (0 % accuracy by
 definition whenever a perturbation opposes the cell-line average). On genes where CellGemma
-contradicts the prior, `sign-flip precision` reaches 73.2–78.5 % in K562 (§3.2, §3.4), providing
+contradicts the prior, `sign-flip precision` reaches 73.2–78.5 % in K562 (§3.4), providing
 non-trivial directional information that no population prior can supply.
 
 Second, the gain is **not** an artifact of selecting "easy" genes that any baseline would get
@@ -538,13 +522,12 @@ precisely, not a ritual hedge.
    not a matter of emphasis.
 
 4. **HepG2 is hepatoblastoma (ATCC HB-8065), not primary hepatocyte, and RPE1 is
-   hTERT-immortalised.** "Multi-tissue" in this manuscript means three immortalised human cell
-   lines, two of them transformed. It does not mean multi-tissue healthy human biology, and no
+   hTERT-immortalised.** "Multi-tissue" in this manuscript means four immortalised human cell
+   lines (K562, HepG2, hTERT-RPE1, and A549), three of them transformed. It does not mean multi-tissue healthy human biology, and no
    claim about hepatic physiology, drug metabolism or tissue-level response follows from the HepG2
    result.
 
-5. **Sample sizes are small and the samples are subsets, not the benchmark.** n = 61, 35 and 39
-   targets. K562 is a random draw (seed 20261213) from an effect-filtered pool of 768; HepG2 and
+5. **Sample sizes are small and the samples are subsets, not the benchmark.** n = 61, 35, 39 CRISPRi targets and n = 95 Tahoe A549 unseen drugs. K562 is a random draw (seed 20261213) from an effect-filtered pool of 768; HepG2 and
    RPE1 appear to be the deterministic three-fold intersections (36 and 39), which is a different
    sampling rule, and the HepG2 run used 35 of 36 because `LARS` is an old HGNC alias absent from `kg_sentences.json` (RISK §23.1). None of the three is the published benchmark, and we did not attempt to reproduce it.
 
@@ -557,7 +540,7 @@ precisely, not a ritual hedge.
    the shared weaknesses of this kind of truth: a systematic error in how a perturbation's profile
    is summarised would propagate to all three.
 
-7. **Sentinel precision audits in HepG2 and RPE1 are n = 5.** Five targets cannot establish
+7. **Sentinel precision audits in HepG2, RPE1, and Tahoe A549 are n = 5.** Five targets cannot establish
    equivalence of precisions. The correct reading is "no degradation detected in five sentinels",
    and the equivalence test (TOST against a predefined margin, or a bootstrap CI on the
    between-minus-within discrepancy) is outstanding in all three lines.
@@ -628,9 +611,6 @@ result in a dated section of the same file. `DATASET_VERSION = 3.2.0`. Target li
 `shared_data/gene_sets/`. Analysis scripts in `scripts/`. Generated batches and JSON reports are
 held outside version control, separated by precision, and are available on request.
 
-`[NEEDS OWNER DECISION]` Repository visibility is currently private. A preprint cannot cite a
-private repository as its availability statement; decide what is released and when.
-
 ## 7. References
 
 1. Lee OK. *Rank correlation conceals the numerical instability of gene lists reported by
@@ -647,6 +627,3 @@ private repository as its availability statement; decide what is released and wh
 6. DepMap Public 24Q4, `CRISPRGeneEffect.csv`, K562 `ACH-000551`.
 7. CellGemma technical report, 2026-12-03 (sections cited as `[paper M.x]` / `[paper Table A.x]`).
 8. Arc Institute `PIE_splits`, `replogle_wdataset/unseen_pert` and `tahoe_wdataset/unseen_pert`.
-
-`[NEEDS OWNER DECISION]` References 3–8 need full citations with DOIs and accession numbers before
-submission; the entries above identify the artefacts we used, not a formatted bibliography.

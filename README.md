@@ -29,7 +29,7 @@ surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
 
 ---
 
-## Detailed K562 Empirical Findings ($n = 61$ held-out targets)
+## Detailed K562 Empirical Findings ($n = 61$ held-out targets; $n = 60$ with non-empty 3-cell consensus)
 
 ### 1. Predictive signal over the `mean-shift` baseline
 

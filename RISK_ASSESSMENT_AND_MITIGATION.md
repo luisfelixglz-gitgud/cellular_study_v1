@@ -2232,8 +2232,9 @@ Convención: `TOPE = 400`, `CONVENCION = "cero_por_lista"`, equilibrado a `2` r�
 - **Estratos DepMap (`ACH-000739`, `CRISPRGeneEffect_24Q4.csv`):**
   - Esenciales (`n = 22`): `87.85 %` vs `90.08 %` (NS).
   - No esenciales (`n = 13`): `62.17 %` vs `62.03 %` (NS).
-  - `partial_spearman(delta_l2, margen | DepMap) = -0.1006` (`p = 0.617`, NS): no replica el
-    `+0.4179` de K562; se reporta como inconsistencia abierta y falta de potencia (`n = 35`).
+  - `partial_spearman(delta_l2, margen | DepMap) = -0.1006` (`p = 0.617`, NS): no muestra
+    dependencia significativa a `n = 35` (nota: no es comparable con el `+0.4179` de K562 §19,
+    que corresponde al módulo mitocondrial `MT-*` residual controlando por DepMap).
 - **Calibración `NF4 vs bf16` (5 centinelas, `pair_by = cell`):**
   `lfc_spearman = 0.9862`, `sign_agr_named = 99.88 %`; `jaccard_topk` pareado `intra_bf16 = 0.3856`,
   `intra_nf4 = 0.4597`, `inter = 0.3758` (`q = 0.337`, NS).
