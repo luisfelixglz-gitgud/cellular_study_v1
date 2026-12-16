@@ -1,16 +1,35 @@
-# Independent Empirical Evaluation of CellGemma (`google/cellgemma-e4b`) in K562
+# Independent Multi-Tissue & Pharmacological Audit of CellGemma (`google/cellgemma-e4b`)
 
-Reproducible, preregistered evaluation of `google/cellgemma-e4b` on held-out single-gene CRISPRi
-perturbations in K562 (`arcinstitute/PIE_splits`, `replogle_wdataset/unseen_pert`, evaluated
-against Replogle 2022 pseudobulk `K562_gwps_raw_bulk_01.h5ad`, Figshare 20029387).
+Reproducible, preregistered evaluation of `google/cellgemma-e4b` across **4 biological domains
+(`n = 229` official held-out perturbations)**: K562 leukemia (`n = 60`), HepG2 hepatoblastoma
+(`n = 35`), non-transformed hTERT-RPE1 retina (`n = 39`), and Tahoe-100M A549 small-molecule
+perturbations (`n = 95` unseen drugs at `5.0 µM`), plus paired `NF4` vs `bf16` sentinel audits.
 
-All statistical tests are non-parametric (medians, IQR, paired Wilcoxon signed-rank, Spearman
-with permutation p-values, Benjamini-Hochberg FDR). No synthetic surrogates are used; missing
-values are reported as `None`/`NaN`, never `0.0`.
+All statistical tests are non-parametric (medians, IQR, paired Wilcoxon signed-rank, 5,000-resample
+bootstrap 95 % CIs, Spearman with permutation p-values, Benjamini-Hochberg FDR). No synthetic
+surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
 
 ---
 
-## Key Empirical Findings ($n = 61$ held-out K562 targets)
+## 4-Domain Summary: 3-Cell Consensus Filter (`n = 229`, `TOPE = 400`, BH-FDR `m = 4`)
+
+| Domain | Precision | `n` | `3c` vs `1c` (median, 95 % CI) | `p` / `q_BH` | `3c` vs `mean-shift` (median, 95 % CI) | `p` / `q_BH` | `NF4 vs bf16` (`sign_agr`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **K562** (leukemia, CRISPRi) | `bf16` | 60 | `+5.22 pp` `[+2.14, +8.87]` (`44/60`) | `2.42e-5` / `4.84e-5` | `+1.11 pp` `[+0.00, +2.33]` (`36/60`) | `0.0044` / `0.0087` | `99.54 %` |
+| **HepG2** (hepatoblastoma, CRISPRi) | `nf4` | 35 | `+5.85 pp` `[-0.51, +8.97]` (`22/35`) | `0.0503` / `0.0503` | `+0.00 pp` `[-0.57, +0.48]` (`17/35`) | `0.3286` / `0.3286` | `99.88 %` |
+| **RPE1** (non-transformed retina, CRISPRi) | `nf4` | 39 | `+4.34 pp` `[+0.55, +8.09]` (`27/39`) | `0.0035` / `0.0047` | `+0.24 pp` `[+0.00, +1.27]` (`25/39`) | `0.0105` / `0.0140` | `100.00 %` |
+| **Tahoe A549** (small molecules, `5 µM`) | `nf4` | 95 | **`+9.41 pp`** `[+5.88, +12.42]` (`73/95`) | `2.01e-7` / `8.05e-7` | **`+1.69 pp`** `[+0.64, +3.18]` (`60/95`) | `0.0014` / `0.0055` | `99.88 %` |
+
+- **Preregistered Tahoe verdict (`RISK §22.4`):** **`FALSA`** (`+9.41 pp > +5.22 pp`), refuting the
+  trivial discard-fraction hypothesis and confirming that 3-cell consensus isolates reproducible
+  pharmacological signal across cell states.
+- **Paired `jaccard_topk` (`bf16` vs `NF4`, `scripts/precision_jaccard_paired.py --pair-by cell`):**
+  no degradation detected in HepG2 (`q = 0.337`), RPE1 (`q = 0.827`), or Tahoe (`q = 0.283 / 0.551`).
+- **Cryptographic provenance:** full SHA-256 manifest in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4.
+
+---
+
+## Detailed K562 Empirical Findings ($n = 61$ held-out targets)
 
 ### 1. Predictive signal over the `mean-shift` baseline
 
