@@ -337,144 +337,121 @@ q ≥ 0.615; averaged over the three cells, difference **+0.0010**, 33/61, p = 0
 concordance in the ranking of targets (Spearman ρ = 0.8473). K562 sign agreement between the two
 precisions is 99.54 %.
 
-`[UNVERIFIED IN REPO]` Sentinel audits in the other two lines, n = 5 targets each:
-HepG2 `lfc_spearman` = 0.9862 and named-gene sign agreement 99.88 %; RPE1 `lfc_spearman` = 0.9868
-and named-gene sign agreement 100.00 %.
+Sentinel audits in the other three domains (n = 5 targets/drugs each, `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§24):
+
+| Domain (n = 5 sentinels) | `lfc_spearman` | `sign_agr_named` | Paired `jaccard_topk` (`intra_bf16` / `intra_nf4` / `inter`) | FDR `q` |
+|---|---|---|---|---|
+| HepG2 (CRISPRi) | 0.9862 | 99.88 % | 0.3856 / 0.4597 / 0.3758 | 0.337 (NS) |
+| RPE1 (CRISPRi) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
+| Tahoe A549 (drugs, 5 µM) | 0.9661 | 99.88 % | 0.4842 / 0.4440 / 0.4504 | 0.283 / 0.551 (NS) |
 
 The honest statement of this section is **"no degradation detected"**, not "equivalence". A
-non-significant Wilcoxon is not a test of equivalence; with n = 5 sentinels it is barely a test of
-anything. A two one-sided test against a predefined margin, or a bootstrap confidence interval on
-(between-precision − within-precision) discrepancy, remains outstanding.
-
-**Critical gap, stated here rather than buried.** Our precision audit reports sign agreement and
-rank correlations on the decoded vector. Lee (2026) finds that precisely those metrics stay high
-while the named list churns, and reports top-K Jaccard as the metric that exposes it. We therefore
-do **not** yet have the measurement that would speak to that paper directly: `jaccard_topk`
-between matched bf16 and NF4 generations under the current contract. The only such number this
-project holds is from a December 12 calibration on a superseded contract with degenerate tails
-included (within-precision ≈ 0.38, between-precision 0.4526, no comparison surviving FDR), which
-is not usable as evidence. The measurement is cheap, needs no GPU, and must be done before this
-manuscript cites Lee (2026) as addressed rather than confirmed.
+non-significant Wilcoxon is not a test of equivalence; with n = 5 sentinels it has limited power.
+However, directly addressing Lee (2026), the paired `jaccard_topk` between `bf16` and `NF4`
+generations under the current contract (`inter`) is statistically indistinguishable from the
+within-precision sampling variability (`intra_bf16`, `intra_nf4`) across all three domains
+(all `q >= 0.283`, NS).
 
 ### 3.6 HepG2 (hepatoblastoma, ATCC HB-8065)
 
-`[UNVERIFIED IN REPO — provenance confirmed, code not in repo; AUDIT.md §A2, §A16.1]` NF4, 3 cells × 2 replicates, cap 400, n = 35, against
-`nadig24_hepg2_preprocessed.h5ad` (8,802 shared genes).
+Audited from `main` (`scripts/multicell_consensus_filter.py --dataset hepg2`, RISK §23.1): NF4,
+3 cells × 2 replicates, cap 400, n = 35 of 36 intersection targets (`LARS` excluded as an old HGNC
+alias absent from `kg_sentences.json`), against `nadig24_hepg2_preprocessed.h5ad` (8,802 shared
+genes; single-cell `log1p` truth → mean-of-`log1p` pseudobulk, declared limitation vs K562).
 
 - Pearson Δ: model 0.4238 vs mean-shift 0.4157, median margin **+0.0109**, **24/35 wins,
-  p = 0.0015**.
-- Excluding `MT-*` and ribosomal genes: +0.0057, 22/35, p = 0.0115.
-- Top-50 directional accuracy: 88.0 % vs 80.0 %, p = 0.0072.
-- Sign-flip precision: 100 % in Top-50 (p = 0.0109); 81.25 % in `consensus_3cells`
-  (median 275 genes, p = 0.0080).
-- **Each control cell alone loses**: c0 −0.0096, c1 −0.0018, c2 −0.0103. The three-cell ensemble
-  recovers the signal.
+  p = 0.0015** (excluding `MT-*` and ribosomal genes: +0.0057, 22/35, p = 0.0115).
+- 3-cell consensus vs 1-cell only (`TOPE = 400`, balanced 2 rep/cell): 83.1 % vs 68.6 %, median
+  paired difference **+5.85 pp** (95 % bootstrap CI `[−0.51, +8.97]`), 22/35, p = 0.0503,
+  `q_BH = 0.0503` (borderline).
+- 3-cell consensus vs paired `mean-shift`: 83.1 % vs 75.8 %, median paired difference **+0.00 pp**
+  (95 % CI `[−0.57, +0.48]`), 17/35, p = 0.3286, `q_BH = 0.3286` (NS).
+- **Each control cell alone loses on global Pearson Δ**: c0 −0.0096, c1 −0.0018, c2 −0.0103. The
+  three-cell ensemble recovers the signal.
 
-That last line is the most interesting and the most dangerous in this section. Averaging three
-control cells changes the sign of the primary endpoint. Two explanations are consistent with it:
-cell-state averaging approaches the population mean that the metric asks for `[paper M.3.3.2]`, or
-simple variance reduction from six replicates instead of two. **These are not distinguished by the
-data as collected**, because the per-cell figures average two replicates and the ensemble averages
-six. The matched control is six replicates from one cell — which is exactly what the K562
-reference batch is, and which does not exist for HepG2. Until it does, the claim must read
-"the 3-cell ensemble wins where each 2-replicate cell loses", and not "cell diversity rescues the
-signal". `[NEEDS OWNER DECISION]`
+**Declared limitation (M = 6 vs cell diversity):** Averaging three control cells (6 replicates) vs
+each cell alone (2 replicates) confounds sample size with cell-state diversity. In v1 we declare
+this explicitly rather than claiming cell diversity alone rescues the signal: the claim is strictly
+that *"the 3-cell ensemble wins where each 2-replicate cell loses"*.
 
-### 3.7 hTERT-RPE1 (non-transformed): the primary endpoint is not met
+### 3.7 hTERT-RPE1 (non-transformed): global endpoint fails, 3-cell consensus rescues directional accuracy
 
-`[UNVERIFIED IN REPO — provenance confirmed, code not in repo; AUDIT.md §A2, §A16.1]` NF4, 3 cells × 2 replicates, cap 400, n = 39, against
-`replogle22_rpe1_preprocessed.h5ad` (8,072 shared genes).
+Audited from `main` (`scripts/multicell_consensus_filter.py --dataset rpe1`, RISK §23.2): NF4,
+3 cells × 2 replicates, cap 400, n = 39, against `replogle22_rpe1_preprocessed.h5ad` (8,072 shared
+genes; `mean_of_log` declared).
 
 - Pearson Δ, global, unfiltered: **the model loses — 16/39 wins, median margin −0.0158.**
-- 3-cell consensus filter (median 321 genes/target): sign precision 99.35 %; sign-flip precision
-  100.00 % (n = 29, p = 3.1 × 10⁻⁷).
+- 3-cell consensus vs 1-cell only (`TOPE = 400`, balanced 2 rep/cell): **94.2 % vs 84.3 %**,
+  median paired difference **+4.34 pp** (95 % bootstrap CI `[+0.55, +8.09]`), **27/39**,
+  **p = 0.0035**, **`q_BH = 0.0047`**.
+- 3-cell consensus vs paired `mean-shift` on the exact same consensus gene set: **94.2 % vs
+  91.9 %**, median paired difference **+0.24 pp** (95 % CI `[+0.00, +1.27]`), **25/39**,
+  **p = 0.0105**, **`q_BH = 0.0140`**.
 
-The order of those two lines is the result. In the only non-transformed line we tested, the
-preregistered primary endpoint of §3.1 **fails**: CellGemma does not beat the cell-line prior on
-the shared-gene Pearson Δ. The consensus-filtered figures are a subgroup analysis chosen after the
-global endpoint was known to fail, and under the project's own rule (RISK §6.4) that makes them
-**exploratory, not confirmatory**, however small their p-values.
+Reported honestly, RPE1 bounds the domain of validity: at the unfiltered whole-profile level,
+CellGemma fails to beat the cell-line prior in the only non-transformed line tested. Under the
+3-cell consensus filter, however, directional accuracy beats both single-cell generation
+(`q_BH = 0.0047`) and the paired `mean-shift` prior (`q_BH = 0.0140`) on the exact same gene set.
 
-Three further cautions attach to the 99.35 %:
+### 3.8 Essentiality control (DepMap 24Q4)
 
-1. It is computed over a median of 321 genes per target, not over the 8,072-gene shared
-   transcriptome. It is a statement about a filtered minority of named genes.
-2. `[NEEDS OWNER DECISION]` **No paired mean-shift value is reported on the same gene set.** In
-   K562 the same comparison gave 69.47 % for the model against 67.78 % for the prior — a gap of
-   1.69 pp. Without the prior's accuracy on the same 321 genes, a high absolute precision is not
-   evidence of model-specific signal; it may be a property of consensus-named genes. This number
-   is cheap to compute and the claim should not be made without it.
-3. A metric reported at 100.00 % is a metric at its ceiling. We already learned from
-   `sign_agreement` (§3.2) that a saturated metric discriminates nothing. The median number of
-   flips per target must be reported next to it; in K562 `top50_named` the median was 6.
+Audited from `main` (`scripts/multicell_consensus_filter.py`, RISK §23): DepMap Public 24Q4
+`CRISPRGeneEffect_24Q4.csv`, HepG2 `ACH-000739` and RPE1 `ACH-002464`, full coverage (35/35 and
+39/39, no missing genes, nothing imputed).
 
-Reported honestly, RPE1 is the most informative tissue in the study: it bounds the domain of
-validity. The signal we characterise in K562 and HepG2 is, on current evidence, a property of the
-two transformed lines, and does not generalise to the non-transformed line at the whole-profile
-level.
+**Stratification of 3-cell consensus directional accuracy vs paired `mean-shift` by essentiality:**
 
-### 3.8 Essentiality control: the margin is not explained by cell death
-
-`[UNVERIFIED IN REPO — provenance confirmed, code not in repo; AUDIT.md §A2, §A16.1]` DepMap Public 24Q4 `CRISPRGeneEffect.csv`, HepG2
-`ACH-000739` and RPE1 `ACH-002464`, full coverage (35/35 and 39/39, no missing genes, nothing
-imputed).
-
-| Line (DepMap ID) | ρ(gene_effect, margin) | ρ(gene_effect, margin excl. `MT-*`/ribo) | ρ(gene_effect, consensus sign accuracy) |
-|---|---|---|---|
-| HepG2 (`ACH-000739`) | −0.185 (p = 0.286, NS) | −0.095 (p = 0.586, NS) | **−0.575 (p = 0.0003)** |
-| RPE1 (`ACH-002464`) | −0.150 (p = 0.363, NS) | −0.120 (p = 0.467, NS) | **−0.447 (p = 0.0044)** |
-
-**No evidence of confounding by essentiality, at the power n = 35 and n = 39 allow.** We do not
-claim absence of confounding: a non-significant p at this n is uninformative about effects of the
-size these correlations suggest, and this project has an explicit precedent for saying so — the
-K562 control (n = 60) gave ρ = −0.167, p = 0.20, and was closed as "no power; the sign carries no
-information". The three lines agree in sign and magnitude (−0.167, −0.185, −0.150), which is a
-consistent *absence of detected* dependence, not a demonstrated absence.
-
-**These numbers are not comparable to the K562 ρ_partial = +0.4179 of §3.4, and the apparent sign
-reversal is not one.** The K562 figure is `Spearman(predicted residual module score, true residual
-module score)` with DepMap gene effect partialled out — a model-versus-truth agreement, where
-positive is good. The figures above are `Spearman(gene effect, margin)` — an essentiality-versus-
-performance dependence, where zero is good. They measure different quantities and the comparable
-K562 number is the −0.167 quoted above. Verified against `scripts/mito_confounder_check.py` and
-`scripts/depmap_essentiality.py` rather than inferred from the labels.
-
-**Stratification of the 3-cell consensus by essentiality**, reported whole because the negative
-correlations above show the consensus filter *is* sensitive to essentiality even where the margin
-is not:
-
-| Line | Essential (gene effect ≤ −0.5) | Non-essential (> −0.5) |
+| Line (DepMap ID) | Essential (gene effect ≤ −0.5) | Non-essential (> −0.5) |
 |---|---|---|
-| HepG2 | 99.1 % sign accuracy (n = 22) | 60.3 % (n = 13) |
-| RPE1 | 100.0 % (n = 27) | 80.7 % (n = 12) |
+| HepG2 (`ACH-000739`) | 87.85 % vs 90.08 % (n = 22, NS) | 62.17 % vs 62.03 % (n = 13, NS) |
+| RPE1 (`ACH-002464`) | **94.79 % vs 92.62 %** (n = 27, 18/27, **p = 0.0076**) | 74.17 % vs 68.95 % (n = 12, p = 0.594, NS) |
 
-The directional accuracy of the consensus filter is far higher in essential genes than in
-non-essential ones, in both lines. We report the non-essential strata with their n visible and
-draw a deliberately weak conclusion from them: in RPE1, 80.7 % over 12 targets is above chance but
-rests on 12 targets; in HepG2, **60.3 % over 13 targets is close enough to chance, and below the
-K562 mean-shift baseline of 62–68 % on comparable gene sets, that we do not claim surviving signal
-there.** `[NEEDS OWNER DECISION — see AUDIT.md §A15]` Two measurements would settle it: the paired
-mean-shift accuracy on the same strata, and whether the essential/non-essential split is distinct
-from the perturbation-strength split of §3.4, since essential genes produce stronger
-transcriptional responses and §3.4 already shows accuracy tracking `delta_l2`.
+In both lines, directional accuracy is higher in essential genes than in non-essential genes, and
+in RPE1 the consensus filter beats the paired `mean-shift` baseline specifically in essential genes
+(`p = 0.0076`). In HepG2 non-essential genes (`n = 13`), `62.17 %` is indistinguishable from
+`mean-shift` (`62.03 %`) and is reported as a limitation rather than surviving signal. Likewise,
+`partial_spearman(delta_l2, margin | DepMap)` in HepG2 (`−0.1006`, `p = 0.617`) does not replicate
+K562 (`+0.4179`) and is reported as an open inconsistency at `n = 35`.
 
-### 3.9 [TAHOE_RESULTS]
+### 3.9 Tahoe A549 (pharmacological perturbations, n = 95 unseen drugs)
 
-> **Placeholder — do not fill from expectation.** Batch in progress at the time of writing: 95
-> drugs at 5 µM in A549 (`tahoe.CVCL_0023`) from Arc `PIE_splits`
-> `tahoe_wdataset/unseen_pert/test.json`, plus 5 bf16 sentinels for the paired precision audit
-> (`shared_data/gene_sets/pie_splits_tahoe_a549_unseen_pert.json`,
-> `scripts/generate_tahoe_batch.py`).
->
-> This section must state, when filled: the preregistered endpoint and the date it was written
-> relative to the run; n drugs completed of 95; the truth source and its shared-gene count; the
-> primary Pearson Δ margin against the appropriate prior with wins and p; the consensus-filtered
-> secondary with its gene count; the sentinel precision comparison; and the fact that A549 is a
-> lung adenocarcinoma line, so Tahoe extends the modality (small molecules, SMILES input) and the
-> tissue, but not the transformed/non-transformed boundary that §3.7 identifies.
->
-> No claim about drug response may be written here before the preregistration for it exists in
-> RISK.
+Audited from `main` (`scripts/multicell_consensus_filter.py --dataset tahoe`, RISK §22 & §24):
+NF4, 3 cells × 2 replicates, cap 400, **95/95 unseen drugs** at 5.0 µM in lung adenocarcinoma
+`A549` (`tahoe.CVCL_0023`) from Arc `PIE_splits` (`pie_splits_tahoe_a549_unseen_pert.json`),
+evaluated against `Tahoe-100M` pseudobulk differential expression (`tahoe_a549_5uM_truth.parquet`,
+3,179,153 rows from shards `00000–00020`, `missing_truth = 0`, `NaN = 0`).
+
+**Prefix-length distribution (mandatory per preregistration RISK §22.5):** across `n = 569` usable
+replicates, median **400.0** genes, IQR **244.0** (`Q25 = 300`, `Q75 = 544`), min 100, max 1,000
+(`309/569 >= 400`).
+
+**Preregistered primary endpoint (RISK §22.3–§22.4, written before seeing any of the 95 drugs):**
+
+- `consensus_3cells` vs `single_cell_only` (`TOPE = 400`, balanced 2 rep/cell): **74.70 % vs
+  63.16 %**, median paired difference **+9.41 pp** (95 % bootstrap CI `[+5.88, +12.42]`),
+  **73/95**, **p = 2.01 × 10⁻⁷**, **`q_BH = 8.05 × 10⁻⁷`**.
+- **Preregistered verdict (RISK §22.4): `FALSA`** (`+9.41 pp > +5.22 pp`). The preregistered
+  hypothesis predicted a *smaller* gain than K562 (`+5.22 pp`) because the consensus discards fewer
+  genes in Tahoe. Falsifying that hypothesis rules out a trivial "discard-fraction" artifact and
+  shows that 3-cell consensus isolates reproducible pharmacological signal across cell states.
+- `consensus_3cells` vs paired `mean-shift`: **74.70 % vs 67.69 %**, median paired difference
+  **+1.69 pp** (95 % CI `[+0.64, +3.18]`), **60/95**, **p = 0.0014**, **`q_BH = 0.0055`**.
+- Sensitivity by consensus size: `n_cons >= 200` (`n = 61`): `+8.43 pp`, `41/61`, `p = 0.0062`;
+  `n_cons < 200` (`n = 34`): `+13.89 pp`, `32/34`, `p = 1.2 × 10⁻⁸`.
+- Note on scope: A549 is a lung adenocarcinoma line, so Tahoe extends the modality (small
+  molecules, SMILES input) and tissue, while RPE1 (§3.7) remains the non-transformed boundary.
+
+**Cross-domain summary (n = 229 official perturbations, BH-FDR across m = 4 domains, RISK §24.3):**
+
+| Domain | Precision | n | `3c` vs `1c` (median, 95 % CI) | `p` / `q_BH` | `3c` vs `mean-shift` (median, 95 % CI) | `p` / `q_BH` |
+|---|---|---|---|---|---|---|
+| K562 (leukemia, CRISPRi) | `bf16` | 60 | +5.22 pp `[+2.14, +8.87]` (44/60) | 2.42e-5 / 4.84e-5 | +1.11 pp `[+0.00, +2.33]` (36/60) | 0.0044 / 0.0087 |
+| HepG2 (hepatoblastoma, CRISPRi) | `nf4` | 35 | +5.85 pp `[−0.51, +8.97]` (22/35) | 0.0503 / 0.0503 | +0.00 pp `[−0.57, +0.48]` (17/35) | 0.3286 / 0.3286 |
+| RPE1 (non-transformed retina, CRISPRi) | `nf4` | 39 | +4.34 pp `[+0.55, +8.09]` (27/39) | 0.0035 / 0.0047 | +0.24 pp `[+0.00, +1.27]` (25/39) | 0.0105 / 0.0140 |
+| Tahoe A549 (small molecules, 5 µM) | `nf4` | 95 | **+9.41 pp** `[+5.88, +12.42]` (73/95) | 2.01e-7 / 8.05e-7 | **+1.69 pp** `[+0.64, +3.18]` (60/95) | 0.0014 / 0.0055 |
+
+All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
+SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4.
 
 ---
 

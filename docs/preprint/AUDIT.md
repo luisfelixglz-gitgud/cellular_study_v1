@@ -336,3 +336,21 @@ los lotes viven en su disco y en su Drive y este hilo no los alcanza. Comandos e
    PR 78, que sigue sin estar escrito (§A2, §A9, §A14). Coste: escritura.
 6. **Control de 6 réplicas en una célula para HepG2** (§A7), para separar M de diversidad celular.
    Coste: GPU, ~2 h. Es la única de la lista que necesita GPU, y puede esperar a después de Tahoe.
+
+---
+
+## Cierre de auditoría (2026-12-15, `main` @ `aded17c` + PR #113)
+
+Todos los marcadores `[UNVERIFIED IN REPO]` y `[TAHOE_RESULTS]` de `PREPRINT_DRAFT.md` han sido
+cerrados con código versionado en `main` (PRs #107, #108, #109, #110, #111, #112) y documentados en
+`RISK_ASSESSMENT_AND_MITIGATION.md` §23–§24 (PR #113):
+
+- **Reproducibilidad y determinismo:** `diff = 0` bit-a-bit en re-ejecuciones de
+  `scripts/multicell_consensus_filter.py`, `missing_truth = 0`, `NaN = 0`, 521/521 tests en verde.
+- **Cobertura completa (4 dominios, `n = 229` perturbaciones oficiales):** K562 (`n = 60`),
+  HepG2 (`n = 35`), RPE1 (`n = 39`), Tahoe A549 (`n = 95`, veredicto prerregistrado §22.4:
+  **`FALSA`**, `+9.41 pp`, `q_BH = 8.05e-7`).
+- **`jaccard_topk` pareado `bf16` vs `NF4`:** ejecutado con `scripts/precision_jaccard_paired.py --pair-by cell`
+  en HepG2, RPE1 y Tahoe (`n = 5` centinelas cada uno); sin degradación detectada (todos `q >= 0.283`, NS).
+- **Anclaje criptográfico:** manifiesto SHA-256 completo de todos los lotes y tablas de verdad en
+  `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4.
