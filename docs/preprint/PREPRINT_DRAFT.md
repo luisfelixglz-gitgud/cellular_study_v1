@@ -38,11 +38,15 @@ Tahoe drugs) confirms that 3-cell diversity (`3×2`) outperforms 6 replicates of
 (`3×2`: p = 0.0021; `1×6`: p = 0.2152, NS). Where CellGemma contradicts the prior, it is right
 73.2 % of the time in its 50 most consistently named genes in K562 (q = 0.0033). Paired
 bf16-versus-NF4 audits find no detectable degradation of the K562 margin (median difference
-+0.0010, p = 0.1378, ρ = 0.8473) and no biological degradation under 3-cell consensus in Tahoe
-A549 (n = 9 sentinels: 73.74 % NF4 vs 72.06 % bf16, p = 0.4961, NS), despite a subtle raw
-list-overlap drop (p = 0.0078). We release the preregistrations, the gene lists and the failure
-modes, and we state plainly which of these results are confirmatory of prior reports of
-instability rather than corrective of it.
++0.0010, p = 0.1378, ρ = 0.8473) and, across all n = 95 Tahoe A549 drugs, reproduce precision-driven
+raw list drift (q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵) while confirming 3-cell consensus in full bf16
+(+6.03 pp, 64/94, p = 2.00 × 10⁻⁶) with no biological degradation in NF4 (74.70 % NF4 vs 72.30 %
+bf16, +2.22 pp, 66/95, p = 3.95 × 10⁻⁶). Finally, a SMILES invariance control (n = 10 drugs,
+bf16 and NF4) shows that replacing Tahoe-100M Kekulized SMILES with RDKit aromatic canonical
+SMILES raises 3-cell consensus accuracy by +16.00 pp in bf16 and +13.63 pp in NF4 (both 10/10,
+p = 0.0020) while leaving raw single-cell lists unchanged. We release the preregistrations, the
+gene lists and the failure modes, and we state plainly which of these results are confirmatory of
+prior reports of instability rather than corrective of it.
 
 ---
 
@@ -166,10 +170,12 @@ condition counted usable replicates globally rather than per cell; cell 2 was em
 targets, deterministically. The bug, the diagnosis and the per-cell quota that fixes it are
 documented in RISK §13.5. All 3 × 2 results below come from the repaired batches, with the
 analysis restricted to the **first two usable replicates of each cell in seed order**, a rule
-fixed in writing before any margin was inspected. Sentinel checks (one per precision for seed
-reproducibility; `n = 5` paired `bf16` vs `NF4` sentinels in HepG2 and RPE1; and `n = 9` complete
-paired `bf16` vs `NF4` sentinels in Tahoe A549, RISK §26) verified both deterministic seed
-resumption and cross-precision behaviour.
+fixed in writing before any margin was inspected. Cross-precision audits (`n = 5` paired `bf16` vs
+`NF4` sentinels in HepG2 and RPE1; initial `n = 9` sentinels in Tahoe A549 extended in v1.2 to the
+full **95/95** paired `bf16` sweep, RISK §26–§27) plus a preregistered SMILES invariance control
+(`n = 10` Tahoe drugs across `original`, RDKit `canonical`, and RDKit `randomized` SMILES in both
+`bf16` and `NF4`, RISK §28) verified deterministic seed resumption, precision sensitivity, and
+representation dependence.
 
 ### 2.5 Truth, scoring and statistics
 
@@ -337,20 +343,19 @@ Sentinel audits in the other three domains (n = 5 in HepG2/RPE1 and n = 9 comple
 |---|---|---|---|---|
 | HepG2 (CRISPRi, n = 5) | 0.9862 | 99.88 % | 0.3856 / 0.4597 / 0.3758 | 0.337 (NS) |
 | RPE1 (CRISPRi, n = 5) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
-| Tahoe A549 (drugs 5 µM, n = 9, v1.1) | 0.9740 | 99.16 % (94.44 % in shared c3) | 0.4715 / 0.3806 / 0.4072 | 0.250 / 0.277 (NS) |
+| Tahoe A549 (drugs 5 µM, n = 95, v1.2) | 0.9740 (n = 9) | 99.16 % (n = 9) | 0.5625 / 0.5569 / 0.4898 | **6.12e-7 / 2.43e-5** |
 
 The honest statement of this section is **"no biological degradation detected under consensus"**,
-not "list-level equivalence". Expanding the Tahoe sentinel audit to **n = 9 complete drugs**
-(6 replicates each, RISK §26) exposes a nuanced finding directly aligned with Lee (2026): while
-pooled pair comparisons remain non-significant (`q >= 0.250`), a stricter **drug-level paired
-Wilcoxon test** (zero pseudoreplication, n = 9) detects a subtle drop in raw top-400 list overlap
-between `bf16` and `NF4` relative to within-`bf16` sampling (`inter − intra_bf16 = −0.0510`,
-**p = 0.0078**; `inter − intra_nf4 = −0.0465`, p = 0.203, NS). Crucially, however, once the
-**3-cell consensus filter** is applied, directional accuracy against wet-lab `Tahoe-100M` ground
-truth shows **no degradation**: median **73.74 %** in `NF4` vs **72.06 %** in `bf16` (paired
-difference **+1.68 pp**, 6/9 drugs, Wilcoxon **p = 0.4961**, NS; Figure 3).
+not "list-level equivalence". Expanding the Tahoe paired `bf16` vs `NF4` audit from the initial
+`n = 9` sentinel cohort (RISK §26, Figure 3) to **all n = 95 drugs** (`570` usable replicates,
+RISK §27, §3.11) reproduces Lee (2026) at scale: raw top-400 list overlap drops significantly
+between precisions (`inter = 0.4898` vs `intra_bf16 = 0.5625` and `intra_nf4 = 0.5569`,
+**q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially, however, once the **3-cell consensus filter** is
+applied, directional accuracy against wet-lab `Tahoe-100M` ground truth shows **no degradation**
+in `NF4`: median **74.70 %** in `NF4` vs **72.30 %** in `bf16` (paired difference **+2.22 pp**,
+**66/95 drugs**, Wilcoxon **p = 3.95 × 10⁻⁶**; raw `1c` ties at `p = 0.0651`, NS).
 
-![Figure 3. Paired 4-Bit (NF4) vs bf16 Calibration in Tahoe A549 (n = 9)](figures/fig3_nf4_vs_bf16_tahoe_n9.png)
+![Figure 3. Initial Sentinel Paired 4-Bit (NF4) vs bf16 Calibration in Tahoe A549 (n = 9; extended to full n = 95 in §3.11 / RISK §27)](figures/fig3_nf4_vs_bf16_tahoe_n9.png)
 
 ### 3.6 HepG2 (hepatoblastoma, ATCC HB-8065)
 
@@ -547,17 +552,20 @@ considered and have not implemented.
 
 The relation to Lee (2026) is confirmation with a partial mitigation. We reproduce the
 dissociation they report — high rank agreement, unstable named lists — across control cells and
-two numerical precisions. Our paired `jaccard_topk` audit (`scripts/precision_jaccard_paired.py --pair-by cell`, §3.5)
-finds no significant pooled between-precision (`bf16` vs `NF4`) drop across HepG2 (`q = 0.337`),
-RPE1 (`q = 0.827`), and Tahoe (`q = 0.250 / 0.277`, n = 9); however, a stricter drug-level paired
-Wilcoxon in Tahoe (n = 9, zero pseudoreplication, RISK §26) detects a subtle drop in raw top-400
-list overlap (`−0.0510`, p = 0.0078) that disappears biologically once the 3-cell consensus filter
-is applied (directional accuracy 73.74 % NF4 vs 72.06 % bf16, p = 0.4961, NS). Our 3-cell
-consensus filter reduces this sampling instability where it matters for use, the preregistered
-Tahoe test (§3.9, verdict `FALSA`, `+9.41 pp > +5.22 pp`) refutes the trivial hypothesis that the
-gain is merely proportional to the fraction of genes discarded, and the matched-compute `M = 6`
-control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`, `+1.26 pp`, p = 0.0223) confirms that
-control-cell diversity itself drives the gain.
+two numerical precisions. Our paired `jaccard_topk` audit (`scripts/precision_jaccard_paired.py --pair-by cell`, §3.5, §3.11)
+finds no significant pooled drop in the small HepG2 (`q = 0.337`) and RPE1 (`q = 0.827`) sentinel
+cohorts (`n = 5`), but across **all n = 95 Tahoe A549 drugs** (RISK §27) it reproduces Lee (2026)
+at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially,
+once the 3-cell consensus filter is applied, `NF4` shows no biological degradation against wet-lab
+truth (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`). Moreover, our SMILES
+invariance control (§3.11, RISK §28) reveals a complementary input-representation sensitivity:
+replacing `Tahoe-100M` Kekulized SMILES with RDKit aromatic canonical SMILES raises 3-cell
+consensus accuracy by `+16.00 pp` in `bf16` and `+13.63 pp` in `NF4` (both `10/10`, `p = 0.0020`)
+while leaving raw single-cell lists unchanged. Our 3-cell consensus filter reduces sampling
+instability where it matters for use, the preregistered Tahoe test (§3.9, verdict `FALSA`,
+`+9.41 pp > +5.22 pp`) refutes the trivial discard-fraction hypothesis, and the matched-compute
+`M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`, `+1.26 pp`, p = 0.0223) confirms
+that control-cell diversity itself drives the gain.
 
 Two natural objections to the consensus filter are directly addressed by our paired controls.
 First, although the median directional margin over the blind `mean-shift` prior is modest in
@@ -621,12 +629,12 @@ precisely, not a ritual hedge.
    the shared weaknesses of this kind of truth: a systematic error in how a perturbation's profile
    is summarised would propagate to all three.
 
-7. **Sentinel precision audits are n = 5 in HepG2/RPE1 and n = 9 in Tahoe A549.** These sample
-   sizes cannot establish formal list-level equivalence (TOST); indeed, at n = 9 in Tahoe a paired
-   drug-level Wilcoxon detects a subtle raw list overlap drop (`−0.051`, p = 0.0078, RISK §26),
-   even though consensus directional accuracy against wet-lab truth shows no degradation (73.74 %
-   vs 72.06 %, p = 0.496). The correct reading remains *"no biological degradation detected under
-   3-cell consensus"*.
+7. **Sentinel precision audits are n = 5 in HepG2/RPE1, and full n = 95 in Tahoe A549 (RISK §27).**
+   The small HepG2/RPE1 cohorts cannot establish formal list-level equivalence (TOST); in Tahoe
+   A549, expanding to all 95 drugs confirms significant raw list drift between `bf16` and `NF4`
+   (`q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵`), yet consensus directional accuracy against wet-lab truth
+   shows no degradation in `NF4` (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`).
+   The correct reading remains *"no biological degradation detected under 3-cell consensus"*.
 
 8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
    completeness and is excluded from every inference. Any other metric reported at or near 100 %
@@ -641,8 +649,8 @@ precisely, not a ritual hedge.
 
 10. **Agreement between replicates is not accuracy.** §3.2 and §3.3 measure how much the model
     agrees with itself under a changed control cell. Self-consistency is necessary and not
-    sufficient; the accuracy claims rest on §3.1, §3.3, §3.4, §3.6, §3.7, §3.9 and §3.10, against
-    the truth sources.
+    sufficient; the accuracy claims rest on §3.1, §3.3, §3.4, §3.6, §3.7, §3.9, §3.10 and §3.11,
+    against the truth sources.
 
 11. **The margin remains approximately eightfold smaller than published.** +0.0144 against 0.116
     for the same benchmark cell. Five candidate causes remain open and none is closed: the
