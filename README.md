@@ -20,7 +20,7 @@ surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
 | **K562** (leukemia, CRISPRi) | `bf16` | 60 | `+5.22 pp` `[+2.14, +8.87]` (`44/60`) | `2.42e-5` / `4.84e-5` | `+1.11 pp` `[+0.00, +2.33]` (`36/60`) | `0.0044` / `0.0087` | `99.54 %` |
 | **HepG2** (hepatoblastoma, CRISPRi) | `nf4` | 35 | `+5.85 pp` `[-0.51, +8.97]` (`22/35`) | `0.0503` / `0.0503` | `+0.00 pp` `[-0.57, +0.48]` (`17/35`) | `0.3286` / `0.3286` | `99.88 %` |
 | **RPE1** (non-transformed retina, CRISPRi) | `nf4` | 39 | `+4.34 pp` `[+0.55, +8.09]` (`27/39`) | `0.0035` / `0.0047` | `+0.24 pp` `[+0.00, +1.27]` (`25/39`) | `0.0105` / `0.0140` | `100.00 %` |
-| **Tahoe A549** (small molecules, `5 µM`) | `nf4` | 95 | **`+9.41 pp`** `[+5.88, +12.42]` (`73/95`) | `2.01e-7` / `8.05e-7` | **`+1.69 pp`** `[+0.64, +3.18]` (`60/95`) | `0.0014` / `0.0055` | `99.16 %` (`n = 9`) |
+| **Tahoe A549** (small molecules, `5 µM`) | `nf4` | 95 | **`+9.41 pp`** `[+5.88, +12.42]` (`73/95`) | `2.01e-7` / `8.05e-7` | **`+1.69 pp`** `[+0.64, +3.18]` (`60/95`) | `0.0014` / `0.0055` | `n = 95` (`RISK §27`) |
 
 - **Preregistered Tahoe verdict (`RISK §22.4`):** **`FALSA`** (`+9.41 pp > +5.22 pp`), refuting the
   trivial discard-fraction hypothesis and confirming that 3-cell consensus isolates reproducible
@@ -30,15 +30,21 @@ surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
   beats `1 cell × 6 replicates` (`+1.26 pp`, 95 % CI `[+0.39, +2.41]`, `57/94`, **`p = 0.0223`**).
   Moreover, `3×2` beats `mean-shift` (`+1.68 pp`, `59/94`, **`p = 0.0021`**) whereas `1×6` does not
   (`+0.52 pp`, `50/94`, `p = 0.2152`, NS).
-- **Expanded Tahoe `bf16` vs `NF4` sentinels (`n = 9`, `RISK §26`):** drug-level paired Jaccard
-  detects subtle raw list drift (`−0.051`, `p = 0.0078`, consistent with Lee 2026), yet **3-cell
-  consensus directional accuracy vs wet-lab truth shows zero degradation** (`73.74 %` NF4 vs
-  `72.06 %` bf16, `+1.68 pp`, `6/9`, `p = 0.4961`, NS).
-- **Cryptographic provenance:** full SHA-256 manifest in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26.
+- **Full `95/95` paired Tahoe `bf16` vs `NF4` sweep (`RISK §27`, v1.2):** 3-cell consensus holds in
+  full `bf16` (`+6.03 pp`, `64/94`, **`p = 2.00e-6`**, verdict `FALSA`); `precision_jaccard_paired.py`
+  reproduces Lee (2026) at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **`q = 6.12e-7 / 2.43e-5`**);
+  and against wet-lab truth, raw `1c` ties (`p = 0.0651`, NS) while under 3-cell consensus `NF4`
+  outperforms `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`**, `66/95`, **`p = 3.95e-6`**).
+- **SMILES representation non-invariance (`RISK §28`, `scripts/smiles_invariance_control.py`, HF #35,
+  `n = 10`, v1.2):** converting `Tahoe-100M` Kekulized SMILES to RDKit aromatic `canonical` SMILES
+  boosts 3-cell consensus accuracy by **`+16.00 pp`** in `bf16` (`61.66 % → 82.43 %`, `10/10`,
+  **`p = 0.0020`**) and **`+13.63 pp`** in `NF4` (`68.58 % → 82.01 %`, `10/10`, **`p = 0.0020`**),
+  while raw `1c` is unchanged (`p = 0.625 / 0.492`).
+- **Cryptographic provenance:** full SHA-256 manifest in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§28.
 
 ![Figure 1 — 4-Domain Consensus Gains](docs/preprint/figures/fig1_four_domains_consensus.png)
 ![Figure 2 — RISK §25 Cellular Diversity vs M=6 Control](docs/preprint/figures/fig2_risk25_diversity_vs_m6.png)
-![Figure 3 — Paired NF4 vs bf16 Calibration (Tahoe n=9)](docs/preprint/figures/fig3_nf4_vs_bf16_tahoe_n9.png)
+![Figure 3 — Initial Sentinel NF4 vs bf16 Calibration (Tahoe n=9; extended to n=95 in RISK §27)](docs/preprint/figures/fig3_nf4_vs_bf16_tahoe_n9.png)
 
 ---
 
@@ -88,9 +94,9 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 ## Repository Structure & Reproducibility
 
 - `biolab/`: core contract, decoder, recovery metrics, truth loader, degeneration filter, and module definitions.
-- `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`, `eval_m6_vs_diversity.py`, `generate_preprint_figures.py`).
+- `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`, `eval_m6_vs_diversity.py`, `smiles_invariance_control.py`, `generate_preprint_figures.py`).
 - `shared_data/gene_sets/`: curated gene sets and official `PIE_splits` / `kg_sentences.json` alias audit.
-- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§26).
+- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§28).
 
 ### Setup & Tests
 
