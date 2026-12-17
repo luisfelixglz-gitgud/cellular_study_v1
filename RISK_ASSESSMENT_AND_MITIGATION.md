@@ -2400,3 +2400,57 @@ Auditoría pareada ampliada de `n = 5` a **`n = 9` fármacos completos** (`6/6` 
 - **Lectura honesta:** `NF4` introduce una leve deriva a nivel de lista individual (`-0.051` Jaccard
   pareado por fármaco respecto a `bf16`, en línea con Lee 2026), pero **el filtro de consenso de 3
   células absorbe esa deriva sin degradar la exactitud biológica final contra laboratorio húmedo**.
+
+---
+
+## 27. Barrido completo `95/95` en `bf16` vs `NF4` en Tahoe A549 (v1.2, 2026-12-17)
+
+Completados los **95/95 fármacos** de Tahoe-100M A549 en `bf16` puro (`570` réplicas útiles, `0` parciales,
+L4 sin CPU offload mediante `--offload ""`), pareados uno a uno contra el lote `NF4` (`RISK §24`).
+
+- **SHA-256 del directorio (`95` JSONs `bf16`):**
+  `dee54d87e0e495c0a074cabd164fe62842ebabea06d873481f2ea32a45b032b3`
+- **Prefijos aprovechables (`bf16`, `n = 570`):** mediana **`477` genes** (IQR `388–600`, `416/570 >= 400`).
+- **Consenso de 3 células en `bf16` puro (`scripts/multicell_consensus_filter.py --dataset tahoe`, `n = 94` evaluables):**
+  - `consensus_3cells` vs `single_cell_only`: **`72.36 %` vs `62.57 %`**, mediana pareada **`+6.03 pp`**,
+    **`64/94` victorias**, Wilcoxon **`p = 2.00 × 10⁻⁶`** → veredicto prerregistrado **`FALSA`**.
+    Confirma de forma rotunda que el filtro de consenso funciona en `bf16` puro y no es un artefacto de 4-bit.
+  - `consensus_3cells` vs `mean-shift` en `bf16` (`n = 95`): `72.36 %` vs `67.17 %`, mediana pareada
+    **`+0.00 pp`**, `47/95`, **`p = 0.5450` (NS)** (en `bf16` retiene `274` genes de consenso vs `239.5` en `NF4`).
+- **`jaccard_topk` pareado (`scripts/precision_jaccard_paired.py --pair-by cell`, `n = 95`, `TOPE = 400`):**
+  - `intra_bf16 = 0.5625` (`n = 285`) · `intra_nf4 = 0.5569` (`n = 284`) · **`inter = 0.4898`** (`n = 1,138`).
+  - `inter_vs_intra_bf16`: `p = 3.06 × 10⁻⁷`, **`q = 6.12 × 10⁻⁷`** · `inter_vs_intra_nf4`: `p = 2.43 × 10⁻⁵`,
+    **`q = 2.43 × 10⁻⁵`** → reproducción independiente a gran escala de Lee (2026) en moléculas pequeñas.
+- **Exactitud biológica pareada `NF4 − bf16` contra verdad `Tahoe-100M`:**
+  - **Crudo (`1c`, `n = 94`):** `NF4 = 62.96 %` vs `bf16 = 62.57 %` (`+0.91 pp`, `54/94`, **`p = 0.0651`**, NS).
+  - **Consenso (`3c`, `n = 95`):** **`NF4 = 74.70 %` vs `bf16 = 72.30 %`** (**`+2.22 pp`**, **`66/95`**,
+    Wilcoxon **`p = 3.95 × 10⁻⁶`**). `NF4` no degrada el consenso; al contrario, su ligera poda adicional
+    eleva la precisión direccional frente a `bf16`.
+
+---
+
+## 28. Control de invariancia SMILES en Tahoe A549 (HF #35, `n = 10`, `bf16` y `NF4`, v1.2, 2026-12-17)
+
+Ejecutado con `scripts/smiles_invariance_control.py` (`seed = 20261217`, `n = 10` fármacos: `Erlotinib`,
+`Bentamapimod`, `Ranolazine`, `TAK-733`, `Ribociclib`, `Elimusertib hydrochloride`,
+`Methylprednisolone succinate`, `Quinidine (15% dihydroquinidine)`, `Berbamine (dihydrochloride)`,
+`RMC-6236`) comparando el SMILES **`original`** de `Tahoe-100M` (kekulizado, mayúsculas `C=C`) frente a
+RDKit **`canonical`** (aromático, minúsculas `c`, `n`) y RDKit **`randomized`** (aromático con orden
+de átomos permutado), en lotes separados (`6/6` réplicas útiles por fármaco, `0` parciales):
+
+- **SHA-256 de los 4 lotes (`10` JSONs cada uno):**
+  - `bf16_canonical_n10`: `102938309eb565331a078d9bed6d8d68fe67f146e7ee4228b48acddeff4ce48a`
+  - `bf16_randomized_n10`: `c925ba2ee5ec9d52257b1aaa3ae54f409a280efed98806a918616d90e0516de9`
+  - `nf4_canonical_n10`: `2fc6586b0dcb20f20b69becc7f415b4bd0a6399c0afb10012ba2566a58e21a8f`
+  - `nf4_randomized_n10`: `c4ac3e358d821f900713f524874fde2658688e35bcbf21f4e82c43038a47177d`
+- **Resultados pareados frente a `original` (`scripts/smiles_invariance_control.py compare`, `n = 10`):**
+  - **`bf16` — `canonical` vs `original`:** consenso `3c` sube de **`61.66 %` → `82.43 %`** (**`+16.00 pp`**,
+    **`10/10`**, **`p = 0.0020`**); `3c vs mean-shift`: **`8/10`, `p = 0.0098`**; `1c` crudo: `−0.61 pp`, `p = 0.6250` (NS).
+  - **`bf16` — `randomized` vs `original`:** consenso `3c` **`79.69 %`** (`+11.80 pp`, `7/10`, `p = 0.0273`); `1c`: `+2.80 pp`, `p = 0.0645`.
+  - **`NF4` — `canonical` vs `original`:** consenso `3c` sube de **`68.58 %` → `82.01 %`** (**`+13.63 pp`**,
+    **`10/10`**, **`p = 0.0020`**); `3c vs mean-shift`: **`8/10`, `p = 0.0137`**; `1c` crudo: `+0.34 pp`, `p = 0.4922` (NS).
+  - **`NF4` — `randomized` vs `original`:** consenso `3c` **`80.94 %`** (`+8.25 pp`, `9/10`, `p = 0.0098`); `1c`: `+1.06 pp`, `p = 0.1934`.
+- **Conclusión:** `CellGemma` **no es invariante a la representación SMILES** (confirma HF #35 en `10/10`
+  fármacos en ambas precisiones). Convertir los SMILES kekulizados de `Tahoe-100M` a **SMILES aromáticos
+  canónicos RDKit** desbloquea `+13.6` a `+16.0 pp` de exactitud direccional **exclusivamente en sinergia
+  con el filtro de consenso de 3 células** (`~82 %`, venciendo a `mean-shift` tanto en `bf16` como en `NF4`).

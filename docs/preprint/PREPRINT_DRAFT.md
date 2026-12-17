@@ -1,9 +1,9 @@
 # Named-gene consensus across control cells recovers directional signal that virtual-cell benchmarks do not expose: an independent audit of CellGemma across four biological domains
 
-**Preprint v1.1 (2026-12-16) — Zenodo DOI: `https://doi.org/10.5281/zenodo.25264111`. Every number
+**Preprint v1.2 (2026-12-17) — Zenodo DOI: `https://doi.org/10.5281/zenodo.25264111`. Every number
 in this file is traceable to versioned code on `main` and to `RISK_ASSESSMENT_AND_MITIGATION.md`
-(hereafter RISK, §1–§26), with SHA-256 provenance for all raw generation directories and truth
-tables (§24.4, §25.3, §26).**
+(hereafter RISK, §1–§28), with SHA-256 provenance for all raw generation directories and truth
+tables (§24.4, §25.3, §26–§28).**
 
 Author: Luis Fernando Felix Gonzalez (ORCID: `0009-0009-3354-2248`).
 Repository: `https://github.com/luisfelixglz-gitgud/cellular_study_v1` (`main`). `DATASET_VERSION = 3.2.0`
@@ -476,8 +476,35 @@ is required to isolate reproducible drug-specific directional signal (Figure 2).
 
 ![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
 
+### 3.11 Full 95/95 `bf16` vs `NF4` calibration and SMILES representation non-invariance (v1.2, RISK §27–§28)
+
+Expanding the Tahoe A549 `bf16` run to **all 95/95 unseen drugs** (`570` usable replicates, `0`
+partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings at full scale:
+
+1. **3-cell consensus holds in full `bf16` (`n = 94` evaluable):** `consensus_3cells` vs
+   `single_cell_only` rises from **62.57 % to 72.36 %** (**+6.03 pp**, **64/94 wins**, Wilcoxon
+   **p = 2.00 × 10⁻⁶**, verdict `FALSA`), ruling out a 4-bit quantization artifact. On raw
+   Kekulized Tahoe SMILES, `bf16` retains more consensus genes (`274` vs `239.5` in `NF4`) and ties
+   paired `mean-shift` (`+0.00 pp`, `47/95`, `p = 0.5450`, NS).
+2. **Large-scale reproduction of Lee (2026) (`n = 95`, `precision_jaccard_paired.py --pair-by cell`):**
+   `intra_bf16 = 0.5625` (`n = 285`), `intra_nf4 = 0.5569` (`n = 284`), **`inter = 0.4898`**
+   (`n = 1,138`; `q = 6.12 × 10⁻⁷` vs `bf16`, `q = 2.43 × 10⁻⁵` vs `NF4`). Against wet-lab truth,
+   raw `1c` ties (`+0.91 pp`, `p = 0.0651`, NS), whereas under 3-cell consensus `NF4` outperforms
+   `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`, 66/95, p = 3.95 × 10⁻⁶**).
+3. **SMILES representation non-invariance (HF #35, `scripts/smiles_invariance_control.py`, `n = 10`
+   preregistered drugs, `bf16` and `NF4`, RISK §28):** `Tahoe-100M` stores **Kekulized** SMILES
+   (uppercase `C=C`), whereas RDKit canonicalizes them to **aromatic** SMILES (lowercase `c`, `n`).
+   Replacing Kekulized `original` SMILES with RDKit `canonical` SMILES produces a massive gain
+   **exclusively under 3-cell consensus**:
+   - **`bf16` (`n = 10`):** `3c` jumps from **61.66 % → 82.43 %** (**+16.00 pp**, **10/10**,
+     **p = 0.0020**; beating `mean-shift` **8/10, p = 0.0098**); `randomized` aromatic reaches
+     `79.69 %` (`+11.80 pp`, `p = 0.0273`); raw `1c` is unchanged (`−0.61 pp`, `p = 0.6250`, NS).
+   - **`NF4` (`n = 10`):** `3c` jumps from **68.58 % → 82.01 %** (**+13.63 pp**, **10/10**,
+     **p = 0.0020**; beating `mean-shift` **8/10, p = 0.0137**); `randomized` aromatic reaches
+     `80.94 %` (`+8.25 pp`, `p = 0.0098`); raw `1c` is unchanged (`+0.34 pp`, `p = 0.4922`, NS).
+
 All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
-SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26.
+SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§28.
 
 ---
 
