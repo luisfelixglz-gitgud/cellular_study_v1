@@ -2454,3 +2454,34 @@ de átomos permutado), en lotes separados (`6/6` réplicas útiles por fármaco,
   fármacos en ambas precisiones). Convertir los SMILES kekulizados de `Tahoe-100M` a **SMILES aromáticos
   canónicos RDKit** desbloquea `+13.6` a `+16.0 pp` de exactitud direccional **exclusivamente en sinergia
   con el filtro de consenso de 3 células** (`~82 %`, venciendo a `mean-shift` tanto en `bf16` como en `NF4`).
+
+---
+
+## 29. Barrido completo `95/95` con SMILES canónicos RDKit en `bf16` y `NF4` (v1.3, 2026-12-18)
+
+Extensión a escala completa (**95/95 fármacos**, `570` réplicas útiles por precisión, `0` parciales) del
+control de invariancia SMILES (`RISK §28`, HF #35), reemplazando los SMILES kekulizados originales de
+`Tahoe-100M` por **SMILES aromáticos canónicos RDKit** (`Chem.MolToSmiles(mol, canonical=True)`) en
+ambas precisiones (`bf16` en L4 sin offload y `NF4` en RTX 5070), manteniendo lotes estrictamente separados.
+
+- **SHA-256 de los dos lotes completos (`95` JSONs cada uno):**
+  - `tahoe_smiles_canonical_n95_bf16`: `f5e39554dfdb45c81567a048280be3c50a09ea921b75f8b65ea9954017430f40`
+  - `tahoe_smiles_canonical_n95_nf4`: `818801cffbf2612e5f1f3674c595436a9edc381501033f654f662e571f2f5659`
+- **Consenso de 3 células sobre SMILES canónicos RDKit (`scripts/multicell_consensus_filter.py --dataset tahoe`, `n = 95`):**
+  - **`bf16` (`n = 95`, prefijos med `450`, `3c = 303` genes, `1c = 118` genes):**
+    - `3c` vs `1c`: **`84.96 %` vs `68.94 %`**, mediana pareada **`+11.08 pp`**, **`69/95`**, Wilcoxon **`p = 6.16 × 10⁻⁹`** (veredicto `FALSA`).
+    - `3c` vs `mean-shift`: **`84.96 %` vs `73.42 %`**, mediana pareada **`+5.47 pp`**, **`71/95`**, Wilcoxon **`p = 1.02 × 10⁻⁷`** (pasa de empatar `p = 0.545` en kekulizado a vencer rotundamente al prior).
+  - **`NF4` (`n = 95`, prefijos med `400`, `3c = 270` genes, `1c = 146` genes):**
+    - `3c` vs `1c`: **`86.14 %` vs `70.97 %`**, mediana pareada **`+11.86 pp`**, **`75/95`**, Wilcoxon **`p = 1.27 × 10⁻¹¹`** (veredicto `FALSA`).
+    - `3c` vs `mean-shift`: **`86.14 %` vs `72.22 %`**, mediana pareada **`+6.82 pp`**, **`77/95`**, Wilcoxon **`p = 3.69 × 10⁻¹²`**.
+- **Comparación pareada `canonical` vs `original` kekulizado (`scripts/smiles_invariance_control.py compare`, `n = 95`):**
+  - **`bf16`:** `3c` sube `72.30 % → 84.96 %` (mediana pareada **`+5.38 pp`**, **`72/95`**, **`p = 4.39 × 10⁻⁷`**); `1c` sube **`+5.49 pp`** (**`p = 1.09 × 10⁻⁶`**).
+  - **`NF4`:** `3c` sube `74.70 % → 86.14 %` (mediana pareada **`+7.30 pp`**, **`64/95`**, **`p = 3.48 × 10⁻⁶`**); `1c` sube **`+6.71 pp`** (**`p = 7.00 × 10⁻⁸`**).
+- **Calibración pareada `bf16` vs `NF4` sobre `95/95` SMILES canónicos:**
+  - `precision_jaccard_paired.py --pair-by cell` (`TOPE = 400`, `n = 95`): `intra_bf16 = 0.6627` (`n = 285`),
+    `intra_nf4 = 0.6392` (`n = 285`), **`inter = 0.6139`** (`n = 1,140`; `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`).
+    La autoconsistencia salta `+0.08` a `+0.12` Jaccard respecto a los SMILES kekulizados (`RISK §27`).
+  - Exactitud biológica contra verdad `Tahoe-100M` (`NF4 − bf16`): `1c` empata (`+0.62 pp`, `p = 0.0745`, NS);
+    en consenso `3c`, `NF4` mantiene una ligera ventaja (`86.14 %` vs `84.96 %`, **`+1.78 pp`**, `64/95`, **`p = 1.42 × 10⁻⁶`**),
+    acompañada explícitamente de una cobertura de consenso ligeramente más conservadora (mediana **`270` genes**
+    retenidos en `NF4` vs **`303` genes** en `bf16`, trade-off precisión–cobertura).

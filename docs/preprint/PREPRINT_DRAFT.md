@@ -1,9 +1,9 @@
 # Named-gene consensus across control cells recovers directional signal that virtual-cell benchmarks do not expose: an independent audit of CellGemma across four biological domains
 
-**Preprint v1.2 (2026-12-17) — Zenodo DOI: `https://doi.org/10.5281/zenodo.25264111`. Every number
+**Preprint v1.3 (2026-12-18) — Zenodo DOI: `https://doi.org/10.5281/zenodo.25264111`. Every number
 in this file is traceable to versioned code on `main` and to `RISK_ASSESSMENT_AND_MITIGATION.md`
-(hereafter RISK, §1–§28), with SHA-256 provenance for all raw generation directories and truth
-tables (§24.4, §25.3, §26–§28).**
+(hereafter RISK, §1–§29), with SHA-256 provenance for all raw generation directories and truth
+tables (§24.4, §25.3, §26–§29).**
 
 Author: Luis Fernando Felix Gonzalez (ORCID: `0009-0009-3354-2248`).
 Repository: `https://github.com/luisfelixglz-gitgud/cellular_study_v1` (`main`). `DATASET_VERSION = 3.2.0`
@@ -41,12 +41,13 @@ bf16-versus-NF4 audits find no detectable degradation of the K562 margin (median
 +0.0010, p = 0.1378, ρ = 0.8473) and, across all n = 95 Tahoe A549 drugs, reproduce precision-driven
 raw list drift (q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵) while confirming 3-cell consensus in full bf16
 (+6.03 pp, 64/94, p = 2.00 × 10⁻⁶) with no biological degradation in NF4 (74.70 % NF4 vs 72.30 %
-bf16, +2.22 pp, 66/95, p = 3.95 × 10⁻⁶). Finally, a SMILES invariance control (n = 10 drugs,
-bf16 and NF4) shows that replacing Tahoe-100M Kekulized SMILES with RDKit aromatic canonical
-SMILES raises 3-cell consensus accuracy by +16.00 pp in bf16 and +13.63 pp in NF4 (both 10/10,
-p = 0.0020) while leaving raw single-cell lists unchanged. We release the preregistrations, the
-gene lists and the failure modes, and we state plainly which of these results are confirmatory of
-prior reports of instability rather than corrective of it.
+bf16, +2.22 pp, 66/95, p = 3.95 × 10⁻⁶). Finally, replacing Tahoe-100M Kekulized SMILES with
+RDKit aromatic canonical SMILES across all n = 95 drugs in both precisions boosts self-consistency
+(`intra_bf16`: 0.5625 → 0.6627) and raises 3-cell consensus accuracy to 84.96 % in bf16 (+5.38 pp
+vs Kekulized, 72/95, p = 4.39 × 10⁻⁷; beating mean-shift 71/95, p = 1.02 × 10⁻⁷) and 86.14 % in
+NF4 (+7.30 pp, 64/95, p = 3.48 × 10⁻⁶; beating mean-shift 77/95, p = 3.69 × 10⁻¹²). We release
+the preregistrations, the gene lists and the failure modes, and we state plainly which of these
+results are confirmatory of prior reports of instability rather than corrective of it.
 
 ---
 
@@ -481,7 +482,7 @@ is required to isolate reproducible drug-specific directional signal (Figure 2).
 
 ![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
 
-### 3.11 Full 95/95 `bf16` vs `NF4` calibration and SMILES representation non-invariance (v1.2, RISK §27–§28)
+### 3.11 Full 95/95 `bf16` vs `NF4` calibration and SMILES representation non-invariance (v1.2–v1.3, RISK §27–§29)
 
 Expanding the Tahoe A549 `bf16` run to **all 95/95 unseen drugs** (`570` usable replicates, `0`
 partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings at full scale:
@@ -496,20 +497,34 @@ partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings a
    (`n = 1,138`; `q = 6.12 × 10⁻⁷` vs `bf16`, `q = 2.43 × 10⁻⁵` vs `NF4`). Against wet-lab truth,
    raw `1c` ties (`+0.91 pp`, `p = 0.0651`, NS), whereas under 3-cell consensus `NF4` outperforms
    `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`, 66/95, p = 3.95 × 10⁻⁶**).
-3. **SMILES representation non-invariance (HF #35, `scripts/smiles_invariance_control.py`, `n = 10`
-   preregistered drugs, `bf16` and `NF4`, RISK §28):** `Tahoe-100M` stores **Kekulized** SMILES
-   (uppercase `C=C`), whereas RDKit canonicalizes them to **aromatic** SMILES (lowercase `c`, `n`).
-   Replacing Kekulized `original` SMILES with RDKit `canonical` SMILES produces a massive gain
-   **exclusively under 3-cell consensus**:
-   - **`bf16` (`n = 10`):** `3c` jumps from **61.66 % → 82.43 %** (**+16.00 pp**, **10/10**,
-     **p = 0.0020**; beating `mean-shift` **8/10, p = 0.0098**); `randomized` aromatic reaches
-     `79.69 %` (`+11.80 pp`, `p = 0.0273`); raw `1c` is unchanged (`−0.61 pp`, `p = 0.6250`, NS).
-   - **`NF4` (`n = 10`):** `3c` jumps from **68.58 % → 82.01 %** (**+13.63 pp**, **10/10**,
-     **p = 0.0020**; beating `mean-shift` **8/10, p = 0.0137**); `randomized` aromatic reaches
-     `80.94 %` (`+8.25 pp`, `p = 0.0098`); raw `1c` is unchanged (`+0.34 pp`, `p = 0.4922`, NS).
+3. **SMILES representation non-invariance (HF #35, `scripts/smiles_invariance_control.py`, RISK §28–§29):**
+   `Tahoe-100M` stores **Kekulized** SMILES (uppercase `C=C`), whereas RDKit canonicalizes them to
+   **aromatic** SMILES (lowercase `c`, `n`).
+   - **Initial `n = 10` control (`original` vs `canonical` vs `randomized`, RISK §28):** replacing
+     Kekulized SMILES with RDKit `canonical` SMILES boosts `3c` accuracy by `+16.00 pp` in `bf16`
+     (`61.66 % → 82.43 %`, `10/10`, `p = 0.0020`; `randomized`: `79.69 %`, `p = 0.0273`) and
+     `+13.63 pp` in `NF4` (`68.58 % → 82.01 %`, `10/10`, `p = 0.0020`; `randomized`: `80.94 %`,
+     `p = 0.0098`).
+   - **Full-scale `n = 95` canonical sweep in both precisions (`570` usable replicates each, `0`
+     partial, RISK §29):**
+     - **`bf16` (`n = 95`):** `3c` reaches **84.96 %** (`303` genes) vs `1c` `68.94 %` (`+11.08 pp`,
+       `69/95`, **p = 6.16 × 10⁻⁹**), beating `mean-shift` (`73.42 %`, **`+5.47 pp`, 71/95,
+       p = 1.02 × 10⁻⁷**). Paired vs Kekulized `original`: `3c` gains **`+5.38 pp`** (`72/95`,
+       **p = 4.39 × 10⁻⁷**); `1c` gains `+5.49 pp` (`p = 1.09 × 10⁻⁶`).
+     - **`NF4` (`n = 95`):** `3c` reaches **86.14 %** (`270` genes) vs `1c` `70.97 %` (`+11.86 pp`,
+       `75/95`, **p = 1.27 × 10⁻¹¹**), beating `mean-shift` (`72.22 %`, **`+6.82 pp`, 77/95,
+       p = 3.69 × 10⁻¹²**). Paired vs Kekulized `original`: `3c` gains **`+7.30 pp`** (`64/95`,
+       **p = 3.48 × 10⁻⁶**); `1c` gains `+6.71 pp` (`p = 7.00 × 10⁻⁸`).
+     - **Self-consistency & cross-precision on `95/95` canonical SMILES:** `intra_bf16 = 0.6627`,
+       `intra_nf4 = 0.6392`, `inter = 0.6139` (`+0.08` to `+0.12` Jaccard above Kekulized;
+       `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`); paired `NF4 − bf16` in `3c` is
+       `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS). Notably, NF4's
+       `+1.78 pp` advantage in `3c` is accompanied by a slightly more conservative consensus
+       coverage (median **270** retained genes in `NF4` vs **303** in `bf16`), reflecting a mild
+       precision–coverage trade-off rather than a loss of biological fidelity.
 
 All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
-SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§28.
+SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§29.
 
 ---
 
@@ -558,10 +573,12 @@ cohorts (`n = 5`), but across **all n = 95 Tahoe A549 drugs** (RISK §27) it rep
 at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially,
 once the 3-cell consensus filter is applied, `NF4` shows no biological degradation against wet-lab
 truth (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`). Moreover, our SMILES
-invariance control (§3.11, RISK §28) reveals a complementary input-representation sensitivity:
-replacing `Tahoe-100M` Kekulized SMILES with RDKit aromatic canonical SMILES raises 3-cell
-consensus accuracy by `+16.00 pp` in `bf16` and `+13.63 pp` in `NF4` (both `10/10`, `p = 0.0020`)
-while leaving raw single-cell lists unchanged. Our 3-cell consensus filter reduces sampling
+invariance audit (§3.11, RISK §28–§29) reveals a complementary input-representation sensitivity:
+replacing `Tahoe-100M` Kekulized SMILES with RDKit aromatic canonical SMILES across all `n = 95`
+drugs boosts self-consistency (`intra_bf16`: `0.5625 → 0.6627`) and raises 3-cell consensus
+accuracy to `84.96 %` in `bf16` (`+5.38 pp`, `72/95`, `p = 4.39 × 10⁻⁷`; beating `mean-shift`
+`71/95`, `p = 1.02 × 10⁻⁷`) and `86.14 %` in `NF4` (`+7.30 pp`, `64/95`, `p = 3.48 × 10⁻⁶`;
+beating `mean-shift` `77/95`, `p = 3.69 × 10⁻¹²`). Our 3-cell consensus filter reduces sampling
 instability where it matters for use, the preregistered Tahoe test (§3.9, verdict `FALSA`,
 `+9.41 pp > +5.22 pp`) refutes the trivial discard-fraction hypothesis, and the matched-compute
 `M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`, `+1.26 pp`, p = 0.0223) confirms

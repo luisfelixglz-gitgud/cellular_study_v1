@@ -35,12 +35,14 @@ surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
   reproduces Lee (2026) at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **`q = 6.12e-7 / 2.43e-5`**);
   and against wet-lab truth, raw `1c` ties (`p = 0.0651`, NS) while under 3-cell consensus `NF4`
   outperforms `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`**, `66/95`, **`p = 3.95e-6`**).
-- **SMILES representation non-invariance (`RISK §28`, `scripts/smiles_invariance_control.py`, HF #35,
-  `n = 10`, v1.2):** converting `Tahoe-100M` Kekulized SMILES to RDKit aromatic `canonical` SMILES
-  boosts 3-cell consensus accuracy by **`+16.00 pp`** in `bf16` (`61.66 % → 82.43 %`, `10/10`,
-  **`p = 0.0020`**) and **`+13.63 pp`** in `NF4` (`68.58 % → 82.01 %`, `10/10`, **`p = 0.0020`**),
-  while raw `1c` is unchanged (`p = 0.625 / 0.492`).
-- **Cryptographic provenance:** full SHA-256 manifest in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§28.
+- **Full `95/95` RDKit canonical SMILES sweep (`RISK §28–§29`, `scripts/smiles_invariance_control.py`,
+  HF #35, v1.3):** converting `Tahoe-100M` Kekulized SMILES to RDKit aromatic `canonical` SMILES
+  across **all 95 drugs** boosts self-consistency (`intra_bf16`: `0.5625 → 0.6627`, `inter`:
+  `0.4898 → 0.6139`) and raises 3-cell consensus accuracy to **`84.96 %`** in `bf16` (`+5.38 pp`
+  vs Kekulized, `72/95`, **`p = 4.39e-7`**; beating `mean-shift` `71/95`, **`p = 1.02e-7`**) and
+  **`86.14 %`** in `NF4` (`+7.30 pp` vs Kekulized, `64/95`, **`p = 3.48e-6`**; beating `mean-shift`
+  `77/95`, **`p = 3.69e-12`**).
+- **Cryptographic provenance:** full SHA-256 manifest in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§29.
 
 ![Figure 1 — 4-Domain Consensus Gains](docs/preprint/figures/fig1_four_domains_consensus.png)
 ![Figure 2 — RISK §25 Cellular Diversity vs M=6 Control](docs/preprint/figures/fig2_risk25_diversity_vs_m6.png)
@@ -96,7 +98,7 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 - `biolab/`: core contract, decoder, recovery metrics, truth loader, degeneration filter, and module definitions.
 - `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`, `eval_m6_vs_diversity.py`, `smiles_invariance_control.py`, `generate_preprint_figures.py`).
 - `shared_data/gene_sets/`: curated gene sets and official `PIE_splits` / `kg_sentences.json` alias audit.
-- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§28).
+- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§29).
 
 ### Setup & Tests
 
