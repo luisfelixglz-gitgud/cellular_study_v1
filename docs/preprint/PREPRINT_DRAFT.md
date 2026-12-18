@@ -482,7 +482,7 @@ is required to isolate reproducible drug-specific directional signal (Figure 2).
 
 ![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
 
-### 3.11 Full 95/95 `bf16` vs `NF4` calibration and SMILES representation non-invariance (v1.2, RISK §27–§28)
+### 3.11 Full 95/95 `bf16` vs `NF4` calibration and SMILES representation non-invariance (v1.2–v1.3, RISK §27–§29)
 
 Expanding the Tahoe A549 `bf16` run to **all 95/95 unseen drugs** (`570` usable replicates, `0`
 partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings at full scale:
