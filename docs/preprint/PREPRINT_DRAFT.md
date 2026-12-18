@@ -518,7 +518,10 @@ partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings a
      - **Self-consistency & cross-precision on `95/95` canonical SMILES:** `intra_bf16 = 0.6627`,
        `intra_nf4 = 0.6392`, `inter = 0.6139` (`+0.08` to `+0.12` Jaccard above Kekulized;
        `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`); paired `NF4 − bf16` in `3c` is
-       `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS).
+       `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS). Notably, NF4's
+       `+1.78 pp` advantage in `3c` is accompanied by a slightly more conservative consensus
+       coverage (median **270** retained genes in `NF4` vs **303** in `bf16`), reflecting a mild
+       precision–coverage trade-off rather than a loss of biological fidelity.
 
 All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
 SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§29.

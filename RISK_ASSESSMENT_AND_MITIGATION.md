@@ -2482,4 +2482,6 @@ ambas precisiones (`bf16` en L4 sin offload y `NF4` en RTX 5070), manteniendo lo
     `intra_nf4 = 0.6392` (`n = 285`), **`inter = 0.6139`** (`n = 1,140`; `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`).
     La autoconsistencia salta `+0.08` a `+0.12` Jaccard respecto a los SMILES kekulizados (`RISK §27`).
   - Exactitud biológica contra verdad `Tahoe-100M` (`NF4 − bf16`): `1c` empata (`+0.62 pp`, `p = 0.0745`, NS);
-    en consenso `3c`, `NF4` mantiene una ligera ventaja (`86.14 %` vs `84.96 %`, **`+1.78 pp`**, `64/95`, **`p = 1.42 × 10⁻⁶`**).
+    en consenso `3c`, `NF4` mantiene una ligera ventaja (`86.14 %` vs `84.96 %`, **`+1.78 pp`**, `64/95`, **`p = 1.42 × 10⁻⁶`**),
+    acompañada explícitamente de una cobertura de consenso ligeramente más conservadora (mediana **`270` genes**
+    retenidos en `NF4` vs **`303` genes** en `bf16`, trade-off precisión–cobertura).
