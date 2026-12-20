@@ -125,8 +125,8 @@ Two numerical precisions were run: bfloat16 on a cloud L4, and NF4 (double quant
 bfloat16 compute; `biolab/inference.py`) on a local RTX 5070 with 12 GB. **Results from different
 precisions are never written to the same run directory, never merged into the same JSON report and
 never averaged.** Every batch quoted below is identified by its precision, and the only
-precision-to-precision comparison in this manuscript is the explicitly paired calibration of
-§3.5. This is an invariant of the project, not a presentational choice.
+precision-to-precision comparisons in this manuscript are the explicitly paired calibrations of
+§3.5 and §3.11. This is an invariant of the project, not a presentational choice.
 
 ### 2.3 Target selection and held-out split
 
@@ -175,7 +175,8 @@ fixed in writing before any margin was inspected. Cross-precision audits (`n = 5
 `NF4` sentinels in HepG2 and RPE1; initial `n = 9` sentinels in Tahoe A549 extended in v1.2 to the
 full **95/95** paired `bf16` sweep, RISK §26–§27) plus a preregistered SMILES invariance control
 (`n = 10` Tahoe drugs across `original`, RDKit `canonical`, and RDKit `randomized` SMILES in both
-`bf16` and `NF4`, RISK §28) verified deterministic seed resumption, precision sensitivity, and
+`bf16` and `NF4`, RISK §28, extended to the full `n = 95` RDKit `canonical` sweep in both
+precisions, RISK §29) verified deterministic seed resumption, precision sensitivity, and
 representation dependence.
 
 ### 2.5 Truth, scoring and statistics
@@ -338,13 +339,13 @@ q ≥ 0.615; averaged over the three cells, difference **+0.0010**, 33/61, p = 0
 concordance in the ranking of targets (Spearman ρ = 0.8473). K562 sign agreement between the two
 precisions is 99.54 %.
 
-Sentinel audits in the other three domains (n = 5 in HepG2/RPE1 and n = 9 complete drugs in Tahoe, `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§26):
+Sentinel audits in the other three domains (n = 5 in HepG2/RPE1; in Tahoe, initial n = 9 complete-drug sentinels for `lfc_spearman` and `sign_agr_named`, extended to the full n = 95 paired sweep for `jaccard_topk`; `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§27):
 
 | Domain | `lfc_spearman` | `sign_agr_named` | Paired `jaccard_topk` (`intra_bf16` / `intra_nf4` / `inter`) | FDR `q` |
 |---|---|---|---|---|
 | HepG2 (CRISPRi, n = 5) | 0.9862 | 99.88 % | 0.3856 / 0.4597 / 0.3758 | 0.337 (NS) |
 | RPE1 (CRISPRi, n = 5) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
-| Tahoe A549 (drugs 5 µM, n = 95, v1.2) | 0.9740 (n = 9) | 99.16 % (n = 9) | 0.5625 / 0.5569 / 0.4898 | **6.12e-7 / 2.43e-5** |
+| Tahoe A549 (drugs 5 µM, n = 95) | 0.9740 (n = 9) | 99.16 % (n = 9) | 0.5625 / 0.5569 / 0.4898 | **6.12e-7 / 2.43e-5** |
 
 The honest statement of this section is **"no biological degradation detected under consensus"**,
 not "list-level equivalence". Expanding the Tahoe paired `bf16` vs `NF4` audit from the initial
@@ -497,7 +498,8 @@ partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings a
    (`n = 1,138`; `q = 6.12 × 10⁻⁷` vs `bf16`, `q = 2.43 × 10⁻⁵` vs `NF4`). Against wet-lab truth,
    raw `1c` ties (`+0.91 pp`, `p = 0.0651`, NS), whereas under 3-cell consensus `NF4` outperforms
    `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`, 66/95, p = 3.95 × 10⁻⁶**).
-3. **SMILES representation non-invariance (HF #35, `scripts/smiles_invariance_control.py`, RISK §28–§29):**
+3. **SMILES representation non-invariance (Hugging Face `google/cellgemma-e4b` discussion #35, ref. 11;
+   `scripts/smiles_invariance_control.py`, RISK §28–§29):**
    `Tahoe-100M` stores **Kekulized** SMILES (uppercase `C=C`), whereas RDKit canonicalizes them to
    **aromatic** SMILES (lowercase `c`, `n`).
    - **Initial `n = 10` control (`original` vs `canonical` vs `randomized`, RISK §28):** replacing
@@ -655,8 +657,7 @@ precisely, not a ritual hedge.
 
 8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
    completeness and is excluded from every inference. Any other metric reported at or near 100 %
-   — including the RPE1 and HepG2 Top-50 sign-flip precisions — is subject to the same objection
-   until its denominator (flips per target) is reported.
+   is subject to the same objection until its denominator is reported.
 
 9. **Fixed-cell batches understate variability.** The K562 reference batch (§3.1) and the earlier
    effect-selected batch share one control cell across replicates, so their replicate agreement
@@ -664,7 +665,7 @@ precisely, not a ritual hedge.
    (Jaccard 0.34 → 0.26). All reproducibility figures from fixed-cell batches are optimistic
    bounds.
 
-10. **Agreement between replicates is not accuracy.** §3.2 and §3.3 measure how much the model
+10. **Agreement between replicates is not accuracy.** §3.2 measures how much the model
     agrees with itself under a changed control cell. Self-consistency is necessary and not
     sufficient; the accuracy claims rest on §3.1, §3.3, §3.4, §3.6, §3.7, §3.9, §3.10 and §3.11,
     against the truth sources.
@@ -745,3 +746,8 @@ held outside version control, separated by precision, and are available on reque
 9. Zhang J, et al. (Vevo Therapeutics & Arc Institute). *Tahoe-100M: A Giga-Scale Single-Cell
    Perturbation Atlas for Context-Dependent Gene Function and Cellular Modeling* (2025; A549
    5.0 µM pseudobulk differential expression truth `tahoe_a549_5uM_truth.parquet`).
+10. Landrum G, et al. *RDKit: Open-source cheminformatics* (https://www.rdkit.org), used to
+    generate the `canonical` and `randomized` SMILES of §3.11.
+11. `google/cellgemma-e4b` Hugging Face community discussion #35, *SMILES canonicalization during
+    CellGemma training and sensitivity to equivalent SMILES representations*,
+    https://huggingface.co/google/cellgemma-e4b/discussions/35.
