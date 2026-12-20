@@ -353,8 +353,8 @@ not "list-level equivalence". Expanding the Tahoe paired `bf16` vs `NF4` audit f
 RISK §27, §3.11) reproduces Lee (2026) at scale: raw top-400 list overlap drops significantly
 between precisions (`inter = 0.4898` vs `intra_bf16 = 0.5625` and `intra_nf4 = 0.5569`,
 **q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially, however, once the **3-cell consensus filter** is
-applied, directional accuracy against wet-lab `Tahoe-100M` ground truth shows **no degradation**
-in `NF4`: median **74.70 %** in `NF4` vs **72.30 %** in `bf16` (paired difference **+2.22 pp**,
+applied, directional accuracy against wet-lab `Tahoe-100M` ground truth shows **no loss of directional accuracy**
+in `NF4` — in fact a positive paired difference: median **74.70 %** in `NF4` vs **72.30 %** in `bf16` (paired difference **+2.22 pp**,
 **66/95 drugs**, Wilcoxon **p = 3.95 × 10⁻⁶**; raw `1c` ties at `p = 0.0651`, NS).
 
 ![Figure 3. Initial Sentinel Paired 4-Bit (NF4) vs bf16 Calibration in Tahoe A549 (n = 9; extended to full n = 95 in §3.11 / RISK §27)](figures/fig3_nf4_vs_bf16_tahoe_n9.png)
@@ -499,31 +499,31 @@ partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings a
    raw `1c` ties (`+0.91 pp`, `p = 0.0651`, NS), whereas under 3-cell consensus `NF4` outperforms
    `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`, 66/95, p = 3.95 × 10⁻⁶**).
 3. **SMILES representation non-invariance (Hugging Face `google/cellgemma-e4b` discussion #35, ref. 11;
-   `scripts/smiles_invariance_control.py`, RISK §28–§29):**
-   `Tahoe-100M` stores **Kekulized** SMILES (uppercase `C=C`), whereas RDKit canonicalizes them to
-   **aromatic** SMILES (lowercase `c`, `n`).
-   - **Initial `n = 10` control (`original` vs `canonical` vs `randomized`, RISK §28):** replacing
-     Kekulized SMILES with RDKit `canonical` SMILES boosts `3c` accuracy by `+16.00 pp` in `bf16`
-     (`61.66 % → 82.43 %`, `10/10`, `p = 0.0020`; `randomized`: `79.69 %`, `p = 0.0273`) and
-     `+13.63 pp` in `NF4` (`68.58 % → 82.01 %`, `10/10`, `p = 0.0020`; `randomized`: `80.94 %`,
-     `p = 0.0098`).
-   - **Full-scale `n = 95` canonical sweep in both precisions (`570` usable replicates each, `0`
-     partial, RISK §29):**
-     - **`bf16` (`n = 95`):** `3c` reaches **84.96 %** (`303` genes) vs `1c` `68.94 %` (`+11.08 pp`,
-       `69/95`, **p = 6.16 × 10⁻⁹**), beating `mean-shift` (`73.42 %`, **`+5.47 pp`, 71/95,
-       p = 1.02 × 10⁻⁷**). Paired vs Kekulized `original`: `3c` gains **`+5.38 pp`** (`72/95`,
-       **p = 4.39 × 10⁻⁷**); `1c` gains `+5.49 pp` (`p = 1.09 × 10⁻⁶`).
-     - **`NF4` (`n = 95`):** `3c` reaches **86.14 %** (`270` genes) vs `1c` `70.97 %` (`+11.86 pp`,
-       `75/95`, **p = 1.27 × 10⁻¹¹**), beating `mean-shift` (`72.22 %`, **`+6.82 pp`, 77/95,
-       p = 3.69 × 10⁻¹²**). Paired vs Kekulized `original`: `3c` gains **`+7.30 pp`** (`64/95`,
-       **p = 3.48 × 10⁻⁶**); `1c` gains `+6.71 pp` (`p = 7.00 × 10⁻⁸`).
-     - **Self-consistency & cross-precision on `95/95` canonical SMILES:** `intra_bf16 = 0.6627`,
-       `intra_nf4 = 0.6392`, `inter = 0.6139` (`+0.08` to `+0.12` Jaccard above Kekulized;
-       `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`); paired `NF4 − bf16` in `3c` is
-       `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS). Notably, NF4's
-       `+1.78 pp` advantage in `3c` is accompanied by a slightly more conservative consensus
-       coverage (median **270** retained genes in `NF4` vs **303** in `bf16`), reflecting a mild
-       precision–coverage trade-off rather than a loss of biological fidelity.
+    `scripts/smiles_invariance_control.py`, RISK §28–§29):**
+    `Tahoe-100M` stores **Kekulized** SMILES (uppercase `C=C`), whereas RDKit canonicalizes them to
+    **aromatic** SMILES (lowercase `c`, `n`).
+    - **Initial `n = 10` control (`original` vs `canonical` vs `randomized`, RISK §28):** replacing
+      Kekulized SMILES with RDKit `canonical` SMILES boosts `3c` accuracy by `+16.00 pp` in `bf16`
+      (`61.66 % → 82.43 %`, `10/10`, `p = 0.0020`; `randomized`: `79.69 %`, `p = 0.0273`) and
+      `+13.63 pp` in `NF4` (`68.58 % → 82.01 %`, `10/10`, `p = 0.0020`; `randomized`: `80.94 %`,
+      `p = 0.0098`).
+    - **Full-scale `n = 95` canonical sweep in both precisions (`570` usable replicates each, `0`
+      partial, RISK §29):**
+      - **`bf16` (`n = 95`):** `3c` reaches **84.96 %** (`303` genes) vs `1c` `68.94 %` (`+11.08 pp`,
+        `69/95`, **p = 6.16 × 10⁻⁹**), beating `mean-shift` (`73.42 %`, **`+5.47 pp`, 71/95,
+        p = 1.02 × 10⁻⁷**). Paired vs Kekulized `original`: `3c` gains **`+5.38 pp`** (`72/95`,
+        **p = 4.39 × 10⁻⁷**); `1c` gains `+5.49 pp` (`p = 1.09 × 10⁻⁶`).
+      - **`NF4` (`n = 95`):** `3c` reaches **86.14 %** (`270` genes) vs `1c` `70.97 %` (`+11.86 pp`,
+        `75/95`, **p = 1.27 × 10⁻¹¹**), beating `mean-shift` (`72.22 %`, **`+6.82 pp`, 77/95,
+        p = 3.69 × 10⁻¹²**). Paired vs Kekulized `original`: `3c` gains **`+7.30 pp`** (`64/95`,
+        **p = 3.48 × 10⁻⁶**); `1c` gains `+6.71 pp` (`p = 7.00 × 10⁻⁸`).
+      - **Self-consistency & cross-precision on `95/95` canonical SMILES:** `intra_bf16 = 0.6627`,
+        `intra_nf4 = 0.6392`, `inter = 0.6139` (`+0.08` to `+0.12` Jaccard above Kekulized;
+        `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`); paired `NF4 − bf16` in `3c` is
+        `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS). Notably, NF4's
+        `+1.78 pp` advantage in `3c` is accompanied by a slightly more conservative consensus
+        coverage (median **270** retained genes in `NF4` vs **303** in `bf16`), reflecting a mild
+        precision–coverage trade-off rather than a loss of biological fidelity.
 
 All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
 SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§29.
@@ -573,8 +573,9 @@ two numerical precisions. Our paired `jaccard_topk` audit (`scripts/precision_ja
 finds no significant pooled drop in the small HepG2 (`q = 0.337`) and RPE1 (`q = 0.827`) sentinel
 cohorts (`n = 5`), but across **all n = 95 Tahoe A549 drugs** (RISK §27) it reproduces Lee (2026)
 at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially,
-once the 3-cell consensus filter is applied, `NF4` shows no biological degradation against wet-lab
-truth (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`). Moreover, our SMILES
+once the 3-cell consensus filter is applied, `NF4` shows no loss of directional accuracy against
+wet-lab truth — in fact a positive paired difference (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`,
+`p = 3.95 × 10⁻⁶`, ruling out degradation without establishing equivalence or superiority). Moreover, our SMILES
 invariance audit (§3.11, RISK §28–§29) reveals a complementary input-representation sensitivity:
 replacing `Tahoe-100M` Kekulized SMILES with RDKit aromatic canonical SMILES across all `n = 95`
 drugs boosts self-consistency (`intra_bf16`: `0.5625 → 0.6627`) and raises 3-cell consensus
@@ -652,8 +653,10 @@ precisely, not a ritual hedge.
    The small HepG2/RPE1 cohorts cannot establish formal list-level equivalence (TOST); in Tahoe
    A549, expanding to all 95 drugs confirms significant raw list drift between `bf16` and `NF4`
    (`q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵`), yet consensus directional accuracy against wet-lab truth
-   shows no degradation in `NF4` (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`).
-   The correct reading remains *"no biological degradation detected under 3-cell consensus"*.
+   shows no loss of directional accuracy in `NF4` — in fact a positive paired difference
+   (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`), which rules out degradation
+   without establishing superiority or equivalence. The correct reading remains *"no loss of
+   directional accuracy detected under 3-cell consensus"*.
 
 8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
    completeness and is excluded from every inference. Any other metric reported at or near 100 %
