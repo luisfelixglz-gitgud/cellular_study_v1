@@ -86,6 +86,30 @@ script da la línea base igual y deja el diagnóstico de confusión en blanco en
 - **Mediana de flips por diana** junto a cada porcentaje saturado (el 100 % de los Top-50 de HepG2
   y RPE1). En K562 era 6 en `top50_named`: con 6 flips, un 100 % es «6 de 6».
 
+## 4b. La medición que cierra §3.10, y es la más barata de todas (CPU, sin generar nada)
+
+**Diferencia de diferencias por fármaco:** `(3×2 − mean-shift) − (1×6 − mean-shift)`, pareada por
+fármaco sobre los `n = 94` ya evaluados, Wilcoxon + IC bootstrap como el resto.
+
+Por qué hace falta. El cierre de §3.10 se apoyaba en que `3×2` bate al prior (`p = 0.0021`) y `1×6`
+no (`p = 0.2152`). Eso es una **diferencia de significación, no una diferencia significativa**: dos
+pruebas a distintos lados de `0.05` no establecen que los brazos difieran entre sí. El cara a cara
+es el `+1.26 pp`, y ese tiene el IC del `57/94` pegado al azar (`[0.5002, 0.7056]`) y las marginales
+yendo al revés (`74.79 %` vs `74.92 %`).
+
+Por qué esta cantidad y no el cara a cara a secas. **No** se reduce al cara a cara, aunque lo
+parezca: el `mean-shift` se evalúa sobre el conjunto de genes de **cada brazo**, que son distintos
+(mediana `239.5` vs `292.5`), así que restar los dos márgenes contra el prior **neutraliza la
+diferencia de dificultad entre los dos conjuntos**. Es decir, es el único estimador de esta sección
+que separa diversidad celular de selectividad de cobertura, que es el confound abierto desde el
+2026-12-19.
+
+Qué hace falta: los valores por fármaco que ya escribe `scripts/eval_m6_vs_diversity.py` para los
+dos brazos (`holdout_tahoe_a549_cellidx_nf4` y `holdout_tahoe_a549_cell0_m6_nf4`). Están en su disco
+y en Drive, no en el repositorio, así que esta medición no se puede hacer desde un clon limpio.
+Coste: minutos de CPU. Si sale del mismo signo, §3.10 queda cerrada y la palabra
+`DIVERSIDAD_CELULAR_CONFIRMADA` pasa a estar respaldada por el estadístico que le corresponde.
+
 ## 5. Lo único que necesita GPU, y puede esperar a después de Tahoe
 
 **Control de 6 réplicas en UNA célula para HepG2** (~2 h). Su ensamble de 3 células invierte el

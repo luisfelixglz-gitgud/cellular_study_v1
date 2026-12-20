@@ -487,16 +487,28 @@ order) while the GPU run was still in progress (`RISK §25`). Evaluated determin
   - `3×2` reaches its accuracy while retaining **18 % fewer genes** (median 239.5 vs 292.5), so
     part of any accuracy gain is a selectivity effect and the two arms are not scored on the same
     denominator.
-- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`), which is the stronger leg of this
-  control because each arm is compared with the prior on its own gene set:**
+- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`), in which each arm is compared with
+  the prior on its own gene set:**
   - `3 cells × 2 replicates` beats `mean-shift`: **+1.68 pp**, **59/94 wins**, **p = 0.0021**.
   - `1 cell × 6 replicates` fails to beat `mean-shift`: `+0.52 pp`, `50/94 wins`, **p = 0.2152 (NS)**.
 
+BH-FDR over the three distinct hypotheses of this section (head-to-head, and each arm against the
+prior) gives `q = 0.0335`, `0.0063` and `0.2152`; no verdict changes. The sign test above is a
+second reading of the head-to-head and is not counted as a fourth hypothesis.
+
 At identical compute and replicate count (`M = 6`), repeating a single control cell six times is
 not enough to beat the blind `mean-shift` prior, while sampling across three distinct control cell
-states is (Figure 2). That contrast, and not the `+1.26 pp` of the head-to-head, is what supports
-cell-state diversity as the operative variable: it is the one comparison here in which each arm is
-measured against the prior over the genes it actually named.
+states is (Figure 2). **We do not treat the difference between those two tests as itself a test of
+the difference between the arms**: one result clearing `0.05` while the other does not is a
+difference of significance, not a significant difference. The head-to-head comparison is the
+`+1.26 pp` reported above, with the bounds given there. The measurement that would settle the
+attribution is a per-drug difference-in-differences,
+`(3×2 − mean-shift) − (1×6 − mean-shift)`, which does **not** reduce to the head-to-head because
+the prior is evaluated on each arm's own gene set and so nets out the difference in set difficulty.
+It needs no GPU and no new generation, only the per-drug values already written by
+`scripts/eval_m6_vs_diversity.py`, and it is listed as pending in
+`docs/preprint/MEDICIONES_PENDIENTES.md`. Until it is run, cell-state diversity is the reading we
+favour for this control, not a conclusion it establishes.
 
 ![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
 
@@ -602,10 +614,13 @@ beating `mean-shift` `77/95`, `p = 3.69 × 10⁻¹²`). Our 3-cell consensus fil
 instability where it matters for use, the preregistered Tahoe test (§3.9, verdict `FALSA`,
 `+9.41 pp > +5.22 pp`) refutes the trivial discard-fraction hypothesis, and the matched-compute
 `M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`) points to control-cell diversity
-rather than replicate count as the operative variable. We put the weight of that last claim on the
-prior-benchmark leg (`3×2` beats `mean-shift` at p = 0.0021 while `1×6` does not, p = 0.2152) and
-not on the `+1.26 pp` head-to-head, whose win fraction (57/94, 95 % CI `[0.5002, 0.7056]`) barely
-separates from chance and whose marginal medians do not separate at all (§3.10).
+rather than replicate count as the operative variable. We state the strength of that last claim
+precisely, because it is the weakest of the three. Its head-to-head term is `+1.26 pp` with a win
+fraction (57/94, 95 % CI `[0.5002, 0.7056]`) that barely separates from chance and marginal medians
+that do not separate at all; and the fact that `3×2` beats the prior (p = 0.0021) where `1×6` does
+not (p = 0.2152) is a difference of significance, not a test of the difference between the arms.
+The per-drug difference-in-differences that would test it directly is pending (§3.10). Cell-state
+diversity is therefore our reading of this control, not an established mechanism.
 
 Two natural objections to the consensus filter are directly addressed by our paired controls.
 First, although the median directional margin over the blind `mean-shift` prior is modest in
