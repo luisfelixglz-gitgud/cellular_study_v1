@@ -50,6 +50,14 @@ hub = [
 docs = [
     "markdown>=3.6",
 ]
+# scripts/smiles_invariance_control.py: SMILES canonicos/aleatorizados de
+# RISK §28-§29. El import es perezoso y falla ruidosamente, pero la version de
+# RDKit CAMBIA el SMILES canonico, asi que queda fijada en uv.lock y se
+# registra en el informe. Fuera de `default-groups`: ningun test la importa y
+# son ~100 MB que la CI no necesita descargar en cada job.
+chem = [
+    "rdkit>=2024.3",
+]
 
 [tool.uv]
 # El repo no se distribuye como paquete: uv solo gestiona el entorno.
