@@ -40,7 +40,7 @@ Tahoe drugs) confirms that 3-cell diversity (`3×2`) outperforms 6 replicates of
 bf16-versus-NF4 audits find no detectable degradation of the K562 margin (median difference
 +0.0010, p = 0.1378, ρ = 0.8473) and, across all n = 95 Tahoe A549 drugs, reproduce precision-driven
 raw list drift (q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵) while confirming 3-cell consensus in full bf16
-(+6.03 pp, 64/94, p = 2.00 × 10⁻⁶) with no biological degradation in NF4 (74.70 % NF4 vs 72.30 %
+(+6.03 pp, 64/94, p = 2.00 × 10⁻⁶) with no loss of directional accuracy in NF4 — in fact a positive paired difference (74.70 % NF4 vs 72.30 %
 bf16, +2.22 pp, 66/95, p = 3.95 × 10⁻⁶). Finally, replacing Tahoe-100M Kekulized SMILES with
 RDKit aromatic canonical SMILES across all n = 95 drugs in both precisions boosts self-consistency
 (`intra_bf16`: 0.5625 → 0.6627) and raises 3-cell consensus accuracy to 84.96 % in bf16 (+5.38 pp
@@ -347,7 +347,7 @@ Sentinel audits in the other three domains (n = 5 in HepG2/RPE1; in Tahoe, initi
 | RPE1 (CRISPRi, n = 5) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
 | Tahoe A549 (drugs 5 µM, n = 95) | 0.9740 (n = 9) | 99.16 % (n = 9) | 0.5625 / 0.5569 / 0.4898 | **6.12e-7 / 2.43e-5** |
 
-The honest statement of this section is **"no biological degradation detected under consensus"**,
+The honest statement of this section is **"no loss of directional accuracy detected under 3-cell consensus"** (the paired difference is in fact positive, +2.22 pp, p = 3.95 × 10⁻⁶, which rules out degradation but is not evidence of superiority and is not a test of equivalence),
 not "list-level equivalence". Expanding the Tahoe paired `bf16` vs `NF4` audit from the initial
 `n = 9` sentinel cohort (RISK §26, Figure 3) to **all n = 95 drugs** (`570` usable replicates,
 RISK §27, §3.11) reproduces Lee (2026) at scale: raw top-400 list overlap drops significantly
@@ -467,7 +467,7 @@ we preregistered a matched single-cell control (`holdout_tahoe_a549_cell0_m6_nf4
 `M = 6` replicates across all 95 Tahoe drugs, partitioned into three 2-replicate blocks by seed
 order) while the GPU run was still in progress (`RISK §25`). Evaluated deterministically with
 `scripts/eval_m6_vs_diversity.py` (strictly balanced **n = 94** drugs; `DAIDZIN` excluded for having
-5/6 usable replicates in `1×6`; median prefix length 400.0 in both arms):
+5/6 usable replicates in `1×6`; median prefix length 400.0 in both arms; median retained consensus genes 239.5 in `3×2` vs 292.5 in `1×6`, RISK §25):
 
 - **Preregistered primary endpoint (`3×2 − 1×6`, identical `M = 6`):** median paired difference
   **+1.26 pp** (95 % bootstrap CI **`[+0.39, +2.41]`**), **57/94 wins**, Wilcoxon **p = 0.0223**.
@@ -657,7 +657,8 @@ precisely, not a ritual hedge.
 
 8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
    completeness and is excluded from every inference. Any other metric reported at or near 100 %
-   is subject to the same objection until its denominator is reported.
+   — including the RPE1 and HepG2 Top-50 sign-flip precisions — is subject to the same objection
+   until its denominator (flips per target) is reported.
 
 9. **Fixed-cell batches understate variability.** The K562 reference batch (§3.1) and the earlier
    effect-selected batch share one control cell across replicates, so their replicate agreement
@@ -719,7 +720,9 @@ Code, preregistrations and measured results: `cellular_study_v1`, with every pre
 written into `RISK_ASSESSMENT_AND_MITIGATION.md` **before** the corresponding generation, and every
 result in a dated section of the same file. `DATASET_VERSION = 3.2.0`. Target lists in
 `shared_data/gene_sets/`. Analysis scripts in `scripts/`. Generated batches and JSON reports are
-held outside version control, separated by precision, and are available on request.
+held outside version control, separated by precision, and are available on request. The
+compiled preprint PDF is likewise held outside git and distributed as a versioned release asset
+on Zenodo (`10.5281/zenodo.25264111`).
 
 ## 7. References
 
