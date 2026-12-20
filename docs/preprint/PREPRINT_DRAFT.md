@@ -33,9 +33,11 @@ control cells is a filter with a measured cost: in K562 it raises directional ac
 the named genes, and in Tahoe-100M A549 it raises directional accuracy by +9.41 pp (73/95 drugs,
 q_BH = 8.05 × 10⁻⁷), falsifying the preregistered hypothesis that the gain is merely a
 discard-fraction artifact. A preregistered matched-compute control (M = 6 replicates, n = 94
-Tahoe drugs) confirms that 3-cell diversity (`3×2`) outperforms 6 replicates of a single cell
-(`1×6`) by +1.26 pp (57/94, p = 0.0223), and is required to beat the paired mean-shift prior
-(`3×2`: p = 0.0021; `1×6`: p = 0.2152, NS). Where CellGemma contradicts the prior, it is right
+Tahoe drugs) gives 3-cell diversity (`3×2`) a within-drug paired advantage of +1.26 pp over 6
+replicates of a single cell (`1×6`) (57/94, p = 0.0223), though the marginal medians are
+indistinguishable (74.79 % vs 74.92 %) and `3×2` retains 18 % fewer genes; the load-bearing result
+is that only `3×2` beats the paired mean-shift prior on the genes it names (`3×2`: p = 0.0021;
+`1×6`: p = 0.2152, NS). Where CellGemma contradicts the prior, it is right
 73.2 % of the time in its 50 most consistently named genes in K562 (q = 0.0033). Paired
 bf16-versus-NF4 audits find no detectable degradation of the K562 margin (median difference
 +0.0010, p = 0.1378, ρ = 0.8473) and, across all n = 95 Tahoe A549 drugs, reproduce precision-driven
@@ -471,15 +473,30 @@ order) while the GPU run was still in progress (`RISK §25`). Evaluated determin
 
 - **Preregistered primary endpoint (`3×2 − 1×6`, identical `M = 6`):** median paired difference
   **+1.26 pp** (95 % bootstrap CI **`[+0.39, +2.41]`**), **57/94 wins**, Wilcoxon **p = 0.0223**.
+  The preregistered statistic was the Wilcoxon signed-rank test, and it passes.
 - **Preregistered verdict (RISK §25.2): `DIVERSIDAD_CELULAR_CONFIRMADA`** (`+1.26 pp > +1.0 pp`
-  and `p < 0.05`).
-- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`):**
+  and `p < 0.05`). Three facts bound how much weight that verdict carries, and we state them
+  rather than leave them in the appendix:
+  - The **marginal** medians are indistinguishable and, if anything, favour the other arm:
+    `74.79 %` for `3×2` against `74.92 %` for `1×6` (RISK §25.3), a marginal difference of
+    `−0.13 pp`. The effect is a *within-drug* one — the same drug is more often predicted better
+    under three cells — and does not appear as a shift of the two distributions.
+  - The win fraction is barely separable from chance: `57/94 = 60.6 %`, exact two-sided binomial
+    `p = 0.0495`, 95 % Clopper–Pearson CI `[0.5002, 0.7056]`, i.e. a lower bound 0.0002 above the
+    null. The sign test is the more conservative read of the same data and it only just clears.
+  - `3×2` reaches its accuracy while retaining **18 % fewer genes** (median 239.5 vs 292.5), so
+    part of any accuracy gain is a selectivity effect and the two arms are not scored on the same
+    denominator.
+- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`), which is the stronger leg of this
+  control because each arm is compared with the prior on its own gene set:**
   - `3 cells × 2 replicates` beats `mean-shift`: **+1.68 pp**, **59/94 wins**, **p = 0.0021**.
   - `1 cell × 6 replicates` fails to beat `mean-shift`: `+0.52 pp`, `50/94 wins`, **p = 0.2152 (NS)**.
 
 At identical compute and replicate count (`M = 6`), repeating a single control cell six times is
-not enough to beat the blind `mean-shift` prior; sampling across three distinct control cell states
-is required to isolate reproducible drug-specific directional signal (Figure 2).
+not enough to beat the blind `mean-shift` prior, while sampling across three distinct control cell
+states is (Figure 2). That contrast, and not the `+1.26 pp` of the head-to-head, is what supports
+cell-state diversity as the operative variable: it is the one comparison here in which each arm is
+measured against the prior over the genes it actually named.
 
 ![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
 
@@ -584,8 +601,11 @@ accuracy to `84.96 %` in `bf16` (`+5.38 pp`, `72/95`, `p = 4.39 × 10⁻⁷`; be
 beating `mean-shift` `77/95`, `p = 3.69 × 10⁻¹²`). Our 3-cell consensus filter reduces sampling
 instability where it matters for use, the preregistered Tahoe test (§3.9, verdict `FALSA`,
 `+9.41 pp > +5.22 pp`) refutes the trivial discard-fraction hypothesis, and the matched-compute
-`M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`, `+1.26 pp`, p = 0.0223) confirms
-that control-cell diversity itself drives the gain.
+`M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`) points to control-cell diversity
+rather than replicate count as the operative variable. We put the weight of that last claim on the
+prior-benchmark leg (`3×2` beats `mean-shift` at p = 0.0021 while `1×6` does not, p = 0.2152) and
+not on the `+1.26 pp` head-to-head, whose win fraction (57/94, 95 % CI `[0.5002, 0.7056]`) barely
+separates from chance and whose marginal medians do not separate at all (§3.10).
 
 Two natural objections to the consensus filter are directly addressed by our paired controls.
 First, although the median directional margin over the blind `mean-shift` prior is modest in
