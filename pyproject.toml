@@ -41,12 +41,22 @@ hub = [
     "huggingface_hub>=0.34",
     "safetensors>=0.4",
 ]
+# scripts/build_preprint_pdf.py importa `markdown` DIRECTAMENTE para compilar
+# docs/preprint/PREPRINT_DRAFT.md. La version importa: el anidamiento de listas
+# dentro de un elemento numerado depende del renderizador, y una version
+# distinta puede volver a promover las sub-vinetas de §3.11 (v1.3). El binario
+# de Chrome/Chromium NO es una dependencia de Python: el script lo busca en PATH
+# y falla ruidosamente si no esta.
+docs = [
+    "markdown>=3.6",
+]
 
 [tool.uv]
 # El repo no se distribuye como paquete: uv solo gestiona el entorno.
 package = false
-# `uv sync` instala dev, analytics y hub por defecto (tests en CI y en local).
-default-groups = ["dev", "analytics", "hub"]
+# `uv sync` instala dev, analytics, hub y docs por defecto (tests en CI y en
+# local). La imagen Docker usa --no-default-groups y no instala ninguno.
+default-groups = ["dev", "analytics", "hub", "docs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
