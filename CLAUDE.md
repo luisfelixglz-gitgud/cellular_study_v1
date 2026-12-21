@@ -4,6 +4,8 @@ Reglas del repositorio `cellular_study_v1`. Aplican a cualquier agente (Claude C
 parche o diseño. Los valores que cambian con el tiempo (versión del dataset, número de tests, umbrales) **no** se
 copian aquí: se leen de su fuente en el código, que es la única que no caduca.
 
+> Antes de proponer cambios, auditar métricas o escribir código, lee `docs/notebook_context.md` como contexto base del proyecto (`cellular_study_v1`).
+
 | Dato | Fuente de verdad |
 |---|---|
 | Versión del dataset | `DATASET_VERSION` en `biolab/dataset.py` |
