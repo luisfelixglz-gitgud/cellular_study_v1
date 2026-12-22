@@ -2737,12 +2737,19 @@ commit**, `main` = `1f31f88a874851f5a418bceb789d406cf5cc79b8`, que es el mismo v
 | `K562_gwps_raw_bulk_01.h5ad` | `7cec96b3b76169abbf6b6ab9d10bf00d71d942d89e63292351f745e130b154db` |
 | `tahoe_a549_5uM_truth.parquet` | `da5dda39db3b66fe6123c64da243f98e1e3816949904131b0761b4400fe0f35d` |
 
-**Qué sigue sin estar verificado, y por qué se dice igualmente.** Esos hashes y ese commit son
-**autorreportados** por la corrida externa: tres de los cuatro ficheros no están en el disco del propietario
-(solo `K562_gwps_raw_bulk_01.h5ad` lo está), así que nadie los ha recalculado de forma independiente. Fijan la
-procedencia lo suficiente para que una corrida futura compruebe si usó los mismos ficheros, que es para lo que
-sirve un hash, pero no sustituyen a una verificación. Esto es la clase de hueco de `AUDIT §A16`, aquí reducida
-y declarada en vez de callada.
+**Ese commit queda VERIFICADO contra el repositorio, no aceptado de palabra:** `1f31f88a8748…` es la punta
+de `main` tras mergear el PR #133, es ancestro de `main`, y su árbol contiene `scripts/decoder_floor_audit.py`
+(entró en el PR #131). O sea que la corrida externa **no se hizo con código suelto ni con una rama propia**,
+sino con un commit publicado de `main`, y cualquiera puede repetirla desde ahí: es una **corrida externa
+reproducible**, no una cifra huérfana.
+
+**Lo que sigue sin fijar es el entorno.** Los `SHA-256` son autorreportados y tres de los cuatro ficheros no
+están en el disco del propietario (solo `K562_gwps_raw_bulk_01.h5ad` lo está), así que nadie los ha
+recalculado de forma independiente: fijan la procedencia para que una corrida futura compruebe si usó los
+mismos ficheros, que es para lo que sirve un hash, pero no son una verificación. Y la corrida salió del
+`.venv` de ese entorno, **no de `uv.lock`**, así que no hay garantía de que las versiones de `numpy`, `scipy`,
+`anndata` y `h5py` coincidan con las del lock. Pendiente de aportar un `uv pip freeze` o esas cuatro
+versiones; hasta entonces, el entorno es la única parte de esta corrida sin fijar.
 
 **Dato de contrato:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
 `--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única y cambia la verdad
