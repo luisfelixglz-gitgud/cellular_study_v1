@@ -33,14 +33,16 @@ control cells is a filter with a measured cost: in K562 it raises directional ac
 the named genes, and in Tahoe-100M A549 it raises directional accuracy by +9.41 pp (73/95 drugs,
 q_BH = 8.05 × 10⁻⁷), falsifying the preregistered hypothesis that the gain is merely a
 discard-fraction artifact. A preregistered matched-compute control (M = 6 replicates, n = 94
-Tahoe drugs) confirms that 3-cell diversity (`3×2`) outperforms 6 replicates of a single cell
-(`1×6`) by +1.26 pp (57/94, p = 0.0223), and is required to beat the paired mean-shift prior
-(`3×2`: p = 0.0021; `1×6`: p = 0.2152, NS). Where CellGemma contradicts the prior, it is right
+Tahoe drugs) gives 3-cell diversity (`3×2`) a within-drug paired advantage of +1.26 pp over 6
+replicates of a single cell (`1×6`) (57/94, p = 0.0223), though the marginal medians are
+indistinguishable (74.79 % vs 74.92 %) and `3×2` retains 18 % fewer genes; the load-bearing result
+is that only `3×2` beats the paired mean-shift prior on the genes it names (`3×2`: p = 0.0021;
+`1×6`: p = 0.2152, NS). Where CellGemma contradicts the prior, it is right
 73.2 % of the time in its 50 most consistently named genes in K562 (q = 0.0033). Paired
 bf16-versus-NF4 audits find no detectable degradation of the K562 margin (median difference
 +0.0010, p = 0.1378, ρ = 0.8473) and, across all n = 95 Tahoe A549 drugs, reproduce precision-driven
 raw list drift (q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵) while confirming 3-cell consensus in full bf16
-(+6.03 pp, 64/94, p = 2.00 × 10⁻⁶) with no biological degradation in NF4 (74.70 % NF4 vs 72.30 %
+(+6.03 pp, 64/94, p = 2.00 × 10⁻⁶) with no loss of directional accuracy in NF4 — in fact a positive paired difference (74.70 % NF4 vs 72.30 %
 bf16, +2.22 pp, 66/95, p = 3.95 × 10⁻⁶). Finally, replacing Tahoe-100M Kekulized SMILES with
 RDKit aromatic canonical SMILES across all n = 95 drugs in both precisions boosts self-consistency
 (`intra_bf16`: 0.5625 → 0.6627) and raises 3-cell consensus accuracy to 84.96 % in bf16 (+5.38 pp
@@ -125,8 +127,8 @@ Two numerical precisions were run: bfloat16 on a cloud L4, and NF4 (double quant
 bfloat16 compute; `biolab/inference.py`) on a local RTX 5070 with 12 GB. **Results from different
 precisions are never written to the same run directory, never merged into the same JSON report and
 never averaged.** Every batch quoted below is identified by its precision, and the only
-precision-to-precision comparison in this manuscript is the explicitly paired calibration of
-§3.5. This is an invariant of the project, not a presentational choice.
+precision-to-precision comparisons in this manuscript are the explicitly paired calibrations of
+§3.5 and §3.11. This is an invariant of the project, not a presentational choice.
 
 ### 2.3 Target selection and held-out split
 
@@ -175,7 +177,8 @@ fixed in writing before any margin was inspected. Cross-precision audits (`n = 5
 `NF4` sentinels in HepG2 and RPE1; initial `n = 9` sentinels in Tahoe A549 extended in v1.2 to the
 full **95/95** paired `bf16` sweep, RISK §26–§27) plus a preregistered SMILES invariance control
 (`n = 10` Tahoe drugs across `original`, RDKit `canonical`, and RDKit `randomized` SMILES in both
-`bf16` and `NF4`, RISK §28) verified deterministic seed resumption, precision sensitivity, and
+`bf16` and `NF4`, RISK §28, extended to the full `n = 95` RDKit `canonical` sweep in both
+precisions, RISK §29) verified deterministic seed resumption, precision sensitivity, and
 representation dependence.
 
 ### 2.5 Truth, scoring and statistics
@@ -338,22 +341,22 @@ q ≥ 0.615; averaged over the three cells, difference **+0.0010**, 33/61, p = 0
 concordance in the ranking of targets (Spearman ρ = 0.8473). K562 sign agreement between the two
 precisions is 99.54 %.
 
-Sentinel audits in the other three domains (n = 5 in HepG2/RPE1 and n = 9 complete drugs in Tahoe, `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§26):
+Sentinel audits in the other three domains (n = 5 in HepG2/RPE1; in Tahoe, initial n = 9 complete-drug sentinels for `lfc_spearman` and `sign_agr_named`, extended to the full n = 95 paired sweep for `jaccard_topk`; `scripts/precision_jaccard_paired.py --pair-by cell`, RISK §23–§27):
 
 | Domain | `lfc_spearman` | `sign_agr_named` | Paired `jaccard_topk` (`intra_bf16` / `intra_nf4` / `inter`) | FDR `q` |
 |---|---|---|---|---|
 | HepG2 (CRISPRi, n = 5) | 0.9862 | 99.88 % | 0.3856 / 0.4597 / 0.3758 | 0.337 (NS) |
 | RPE1 (CRISPRi, n = 5) | 0.9868 | 100.00 % | 0.3378 / 0.3742 / 0.3681 | 0.827 (NS) |
-| Tahoe A549 (drugs 5 µM, n = 95, v1.2) | 0.9740 (n = 9) | 99.16 % (n = 9) | 0.5625 / 0.5569 / 0.4898 | **6.12e-7 / 2.43e-5** |
+| Tahoe A549 (drugs 5 µM, n = 95) | 0.9740 (n = 9) | 99.16 % (n = 9) | 0.5625 / 0.5569 / 0.4898 | **6.12e-7 / 2.43e-5** |
 
-The honest statement of this section is **"no biological degradation detected under consensus"**,
+The honest statement of this section is **"no loss of directional accuracy detected under 3-cell consensus"** (the paired difference is in fact positive, +2.22 pp, p = 3.95 × 10⁻⁶, which rules out degradation but is not evidence of superiority and is not a test of equivalence),
 not "list-level equivalence". Expanding the Tahoe paired `bf16` vs `NF4` audit from the initial
 `n = 9` sentinel cohort (RISK §26, Figure 3) to **all n = 95 drugs** (`570` usable replicates,
 RISK §27, §3.11) reproduces Lee (2026) at scale: raw top-400 list overlap drops significantly
 between precisions (`inter = 0.4898` vs `intra_bf16 = 0.5625` and `intra_nf4 = 0.5569`,
 **q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially, however, once the **3-cell consensus filter** is
-applied, directional accuracy against wet-lab `Tahoe-100M` ground truth shows **no degradation**
-in `NF4`: median **74.70 %** in `NF4` vs **72.30 %** in `bf16` (paired difference **+2.22 pp**,
+applied, directional accuracy against wet-lab `Tahoe-100M` ground truth shows **no loss of directional accuracy**
+in `NF4` — in fact a positive paired difference: median **74.70 %** in `NF4` vs **72.30 %** in `bf16` (paired difference **+2.22 pp**,
 **66/95 drugs**, Wilcoxon **p = 3.95 × 10⁻⁶**; raw `1c` ties at `p = 0.0651`, NS).
 
 ![Figure 3. Initial Sentinel Paired 4-Bit (NF4) vs bf16 Calibration in Tahoe A549 (n = 9; extended to full n = 95 in §3.11 / RISK §27)](figures/fig3_nf4_vs_bf16_tahoe_n9.png)
@@ -466,19 +469,46 @@ we preregistered a matched single-cell control (`holdout_tahoe_a549_cell0_m6_nf4
 `M = 6` replicates across all 95 Tahoe drugs, partitioned into three 2-replicate blocks by seed
 order) while the GPU run was still in progress (`RISK §25`). Evaluated deterministically with
 `scripts/eval_m6_vs_diversity.py` (strictly balanced **n = 94** drugs; `DAIDZIN` excluded for having
-5/6 usable replicates in `1×6`; median prefix length 400.0 in both arms):
+5/6 usable replicates in `1×6`; median prefix length 400.0 in both arms; median retained consensus genes 239.5 in `3×2` vs 292.5 in `1×6`, RISK §25):
 
 - **Preregistered primary endpoint (`3×2 − 1×6`, identical `M = 6`):** median paired difference
   **+1.26 pp** (95 % bootstrap CI **`[+0.39, +2.41]`**), **57/94 wins**, Wilcoxon **p = 0.0223**.
+  The preregistered statistic was the Wilcoxon signed-rank test, and it passes.
 - **Preregistered verdict (RISK §25.2): `DIVERSIDAD_CELULAR_CONFIRMADA`** (`+1.26 pp > +1.0 pp`
-  and `p < 0.05`).
-- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`):**
+  and `p < 0.05`). Three facts bound how much weight that verdict carries, and we state them
+  rather than leave them in the appendix:
+  - The **marginal** medians are indistinguishable and, if anything, favour the other arm:
+    `74.79 %` for `3×2` against `74.92 %` for `1×6` (RISK §25.3), a marginal difference of
+    `−0.13 pp`. The effect is a *within-drug* one — the same drug is more often predicted better
+    under three cells — and does not appear as a shift of the two distributions.
+  - The win fraction is barely separable from chance: `57/94 = 60.6 %`, exact two-sided binomial
+    `p = 0.0495`, 95 % Clopper–Pearson CI `[0.5002, 0.7056]`, i.e. a lower bound 0.0002 above the
+    null. The sign test is the more conservative read of the same data and it only just clears.
+  - `3×2` reaches its accuracy while retaining **18 % fewer genes** (median 239.5 vs 292.5), so
+    part of any accuracy gain is a selectivity effect and the two arms are not scored on the same
+    denominator.
+- **Paired `mean-shift` benchmark (same `n = 94`, same `M = 6`), in which each arm is compared with
+  the prior on its own gene set:**
   - `3 cells × 2 replicates` beats `mean-shift`: **+1.68 pp**, **59/94 wins**, **p = 0.0021**.
   - `1 cell × 6 replicates` fails to beat `mean-shift`: `+0.52 pp`, `50/94 wins`, **p = 0.2152 (NS)**.
 
+BH-FDR over the three distinct hypotheses of this section (head-to-head, and each arm against the
+prior) gives `q = 0.0335`, `0.0063` and `0.2152`; no verdict changes. The sign test above is a
+second reading of the head-to-head and is not counted as a fourth hypothesis.
+
 At identical compute and replicate count (`M = 6`), repeating a single control cell six times is
-not enough to beat the blind `mean-shift` prior; sampling across three distinct control cell states
-is required to isolate reproducible drug-specific directional signal (Figure 2).
+not enough to beat the blind `mean-shift` prior, while sampling across three distinct control cell
+states is (Figure 2). **We do not treat the difference between those two tests as itself a test of
+the difference between the arms**: one result clearing `0.05` while the other does not is a
+difference of significance, not a significant difference. The head-to-head comparison is the
+`+1.26 pp` reported above, with the bounds given there. The measurement that would settle the
+attribution is a per-drug difference-in-differences,
+`(3×2 − mean-shift) − (1×6 − mean-shift)`, which does **not** reduce to the head-to-head because
+the prior is evaluated on each arm's own gene set and so nets out the difference in set difficulty.
+It needs no GPU and no new generation, only the per-drug values already written by
+`scripts/eval_m6_vs_diversity.py`, and it is listed as pending in
+`docs/preprint/MEDICIONES_PENDIENTES.md`. Until it is run, cell-state diversity is the reading we
+favour for this control, not a conclusion it establishes.
 
 ![Figure 2. Preregistered Control (RISK §25): 3x2 Cellular Diversity vs 1x6 Single Cell in Tahoe A549 (n = 94)](figures/fig2_risk25_diversity_vs_m6.png)
 
@@ -497,31 +527,32 @@ partial, L4 without CPU offload; SHA-256 in RISK §27) confirms three findings a
    (`n = 1,138`; `q = 6.12 × 10⁻⁷` vs `bf16`, `q = 2.43 × 10⁻⁵` vs `NF4`). Against wet-lab truth,
    raw `1c` ties (`+0.91 pp`, `p = 0.0651`, NS), whereas under 3-cell consensus `NF4` outperforms
    `bf16` (`74.70 %` vs `72.30 %`, **`+2.22 pp`, 66/95, p = 3.95 × 10⁻⁶**).
-3. **SMILES representation non-invariance (HF #35, `scripts/smiles_invariance_control.py`, RISK §28–§29):**
-   `Tahoe-100M` stores **Kekulized** SMILES (uppercase `C=C`), whereas RDKit canonicalizes them to
-   **aromatic** SMILES (lowercase `c`, `n`).
-   - **Initial `n = 10` control (`original` vs `canonical` vs `randomized`, RISK §28):** replacing
-     Kekulized SMILES with RDKit `canonical` SMILES boosts `3c` accuracy by `+16.00 pp` in `bf16`
-     (`61.66 % → 82.43 %`, `10/10`, `p = 0.0020`; `randomized`: `79.69 %`, `p = 0.0273`) and
-     `+13.63 pp` in `NF4` (`68.58 % → 82.01 %`, `10/10`, `p = 0.0020`; `randomized`: `80.94 %`,
-     `p = 0.0098`).
-   - **Full-scale `n = 95` canonical sweep in both precisions (`570` usable replicates each, `0`
-     partial, RISK §29):**
-     - **`bf16` (`n = 95`):** `3c` reaches **84.96 %** (`303` genes) vs `1c` `68.94 %` (`+11.08 pp`,
-       `69/95`, **p = 6.16 × 10⁻⁹**), beating `mean-shift` (`73.42 %`, **`+5.47 pp`, 71/95,
-       p = 1.02 × 10⁻⁷**). Paired vs Kekulized `original`: `3c` gains **`+5.38 pp`** (`72/95`,
-       **p = 4.39 × 10⁻⁷**); `1c` gains `+5.49 pp` (`p = 1.09 × 10⁻⁶`).
-     - **`NF4` (`n = 95`):** `3c` reaches **86.14 %** (`270` genes) vs `1c` `70.97 %` (`+11.86 pp`,
-       `75/95`, **p = 1.27 × 10⁻¹¹**), beating `mean-shift` (`72.22 %`, **`+6.82 pp`, 77/95,
-       p = 3.69 × 10⁻¹²**). Paired vs Kekulized `original`: `3c` gains **`+7.30 pp`** (`64/95`,
-       **p = 3.48 × 10⁻⁶**); `1c` gains `+6.71 pp` (`p = 7.00 × 10⁻⁸`).
-     - **Self-consistency & cross-precision on `95/95` canonical SMILES:** `intra_bf16 = 0.6627`,
-       `intra_nf4 = 0.6392`, `inter = 0.6139` (`+0.08` to `+0.12` Jaccard above Kekulized;
-       `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`); paired `NF4 − bf16` in `3c` is
-       `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS). Notably, NF4's
-       `+1.78 pp` advantage in `3c` is accompanied by a slightly more conservative consensus
-       coverage (median **270** retained genes in `NF4` vs **303** in `bf16`), reflecting a mild
-       precision–coverage trade-off rather than a loss of biological fidelity.
+3. **SMILES representation non-invariance (Hugging Face `google/cellgemma-e4b` discussion #35, ref. 11;
+    `scripts/smiles_invariance_control.py`, RISK §28–§29):**
+    `Tahoe-100M` stores **Kekulized** SMILES (uppercase `C=C`), whereas RDKit canonicalizes them to
+    **aromatic** SMILES (lowercase `c`, `n`).
+    - **Initial `n = 10` control (`original` vs `canonical` vs `randomized`, RISK §28):** replacing
+      Kekulized SMILES with RDKit `canonical` SMILES boosts `3c` accuracy by `+16.00 pp` in `bf16`
+      (`61.66 % → 82.43 %`, `10/10`, `p = 0.0020`; `randomized`: `79.69 %`, `p = 0.0273`) and
+      `+13.63 pp` in `NF4` (`68.58 % → 82.01 %`, `10/10`, `p = 0.0020`; `randomized`: `80.94 %`,
+      `p = 0.0098`).
+    - **Full-scale `n = 95` canonical sweep in both precisions (`570` usable replicates each, `0`
+      partial, RISK §29):**
+      - **`bf16` (`n = 95`):** `3c` reaches **84.96 %** (`303` genes) vs `1c` `68.94 %` (`+11.08 pp`,
+        `69/95`, **p = 6.16 × 10⁻⁹**), beating `mean-shift` (`73.42 %`, **`+5.47 pp`, 71/95,
+        p = 1.02 × 10⁻⁷**). Paired vs Kekulized `original`: `3c` gains **`+5.38 pp`** (`72/95`,
+        **p = 4.39 × 10⁻⁷**); `1c` gains `+5.49 pp` (`p = 1.09 × 10⁻⁶`).
+      - **`NF4` (`n = 95`):** `3c` reaches **86.14 %** (`270` genes) vs `1c` `70.97 %` (`+11.86 pp`,
+        `75/95`, **p = 1.27 × 10⁻¹¹**), beating `mean-shift` (`72.22 %`, **`+6.82 pp`, 77/95,
+        p = 3.69 × 10⁻¹²**). Paired vs Kekulized `original`: `3c` gains **`+7.30 pp`** (`64/95`,
+        **p = 3.48 × 10⁻⁶**); `1c` gains `+6.71 pp` (`p = 7.00 × 10⁻⁸`).
+      - **Self-consistency & cross-precision on `95/95` canonical SMILES:** `intra_bf16 = 0.6627`,
+        `intra_nf4 = 0.6392`, `inter = 0.6139` (`+0.08` to `+0.12` Jaccard above Kekulized;
+        `q = 3.75 × 10⁻⁸` vs `bf16`, `q = 0.0659` NS vs `NF4`); paired `NF4 − bf16` in `3c` is
+        `+1.78 pp` (`64/95`, `p = 1.42 × 10⁻⁶`; `1c` ties at `p = 0.0745`, NS). Notably, NF4's
+        `+1.78 pp` advantage in `3c` is accompanied by a slightly more conservative consensus
+        coverage (median **270** retained genes in `NF4` vs **303** in `bf16`), reflecting a mild
+        precision–coverage trade-off rather than a loss of biological fidelity.
 
 All raw generation directories, truth tables, and DepMap files are cryptographically anchored by
 SHA-256 digests in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§29.
@@ -571,8 +602,9 @@ two numerical precisions. Our paired `jaccard_topk` audit (`scripts/precision_ja
 finds no significant pooled drop in the small HepG2 (`q = 0.337`) and RPE1 (`q = 0.827`) sentinel
 cohorts (`n = 5`), but across **all n = 95 Tahoe A549 drugs** (RISK §27) it reproduces Lee (2026)
 at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵**). Crucially,
-once the 3-cell consensus filter is applied, `NF4` shows no biological degradation against wet-lab
-truth (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`). Moreover, our SMILES
+once the 3-cell consensus filter is applied, `NF4` shows no loss of directional accuracy against
+wet-lab truth — in fact a positive paired difference (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`,
+`p = 3.95 × 10⁻⁶`, ruling out degradation without establishing equivalence or superiority). Moreover, our SMILES
 invariance audit (§3.11, RISK §28–§29) reveals a complementary input-representation sensitivity:
 replacing `Tahoe-100M` Kekulized SMILES with RDKit aromatic canonical SMILES across all `n = 95`
 drugs boosts self-consistency (`intra_bf16`: `0.5625 → 0.6627`) and raises 3-cell consensus
@@ -581,8 +613,14 @@ accuracy to `84.96 %` in `bf16` (`+5.38 pp`, `72/95`, `p = 4.39 × 10⁻⁷`; be
 beating `mean-shift` `77/95`, `p = 3.69 × 10⁻¹²`). Our 3-cell consensus filter reduces sampling
 instability where it matters for use, the preregistered Tahoe test (§3.9, verdict `FALSA`,
 `+9.41 pp > +5.22 pp`) refutes the trivial discard-fraction hypothesis, and the matched-compute
-`M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`, `+1.26 pp`, p = 0.0223) confirms
-that control-cell diversity itself drives the gain.
+`M = 6` control (§3.10, verdict `DIVERSIDAD_CELULAR_CONFIRMADA`) points to control-cell diversity
+rather than replicate count as the operative variable. We state the strength of that last claim
+precisely, because it is the weakest of the three. Its head-to-head term is `+1.26 pp` with a win
+fraction (57/94, 95 % CI `[0.5002, 0.7056]`) that barely separates from chance and marginal medians
+that do not separate at all; and the fact that `3×2` beats the prior (p = 0.0021) where `1×6` does
+not (p = 0.2152) is a difference of significance, not a test of the difference between the arms.
+The per-drug difference-in-differences that would test it directly is pending (§3.10). Cell-state
+diversity is therefore our reading of this control, not an established mechanism.
 
 Two natural objections to the consensus filter are directly addressed by our paired controls.
 First, although the median directional margin over the blind `mean-shift` prior is modest in
@@ -650,8 +688,10 @@ precisely, not a ritual hedge.
    The small HepG2/RPE1 cohorts cannot establish formal list-level equivalence (TOST); in Tahoe
    A549, expanding to all 95 drugs confirms significant raw list drift between `bf16` and `NF4`
    (`q = 6.12 × 10⁻⁷ / 2.43 × 10⁻⁵`), yet consensus directional accuracy against wet-lab truth
-   shows no degradation in `NF4` (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`).
-   The correct reading remains *"no biological degradation detected under 3-cell consensus"*.
+   shows no loss of directional accuracy in `NF4` — in fact a positive paired difference
+   (`74.70 %` vs `72.30 %`, `+2.22 pp`, `66/95`, `p = 3.95 × 10⁻⁶`), which rules out degradation
+   without establishing superiority or equivalence. The correct reading remains *"no loss of
+   directional accuracy detected under 3-cell consensus"*.
 
 8. **`sign_agreement` is saturated at ~1.0 and carries no information.** It is reported for
    completeness and is excluded from every inference. Any other metric reported at or near 100 %
@@ -664,7 +704,7 @@ precisely, not a ritual hedge.
    (Jaccard 0.34 → 0.26). All reproducibility figures from fixed-cell batches are optimistic
    bounds.
 
-10. **Agreement between replicates is not accuracy.** §3.2 and §3.3 measure how much the model
+10. **Agreement between replicates is not accuracy.** §3.2 measures how much the model
     agrees with itself under a changed control cell. Self-consistency is necessary and not
     sufficient; the accuracy claims rest on §3.1, §3.3, §3.4, §3.6, §3.7, §3.9, §3.10 and §3.11,
     against the truth sources.
@@ -718,7 +758,9 @@ Code, preregistrations and measured results: `cellular_study_v1`, with every pre
 written into `RISK_ASSESSMENT_AND_MITIGATION.md` **before** the corresponding generation, and every
 result in a dated section of the same file. `DATASET_VERSION = 3.2.0`. Target lists in
 `shared_data/gene_sets/`. Analysis scripts in `scripts/`. Generated batches and JSON reports are
-held outside version control, separated by precision, and are available on request.
+held outside version control, separated by precision, and are available on request. The
+compiled preprint PDF is likewise held outside git and distributed as a versioned release asset
+on Zenodo (`10.5281/zenodo.25264111`).
 
 ## 7. References
 
@@ -745,3 +787,8 @@ held outside version control, separated by precision, and are available on reque
 9. Zhang J, et al. (Vevo Therapeutics & Arc Institute). *Tahoe-100M: A Giga-Scale Single-Cell
    Perturbation Atlas for Context-Dependent Gene Function and Cellular Modeling* (2025; A549
    5.0 µM pseudobulk differential expression truth `tahoe_a549_5uM_truth.parquet`).
+10. Landrum G, et al. *RDKit: Open-source cheminformatics* (https://www.rdkit.org), used to
+    generate the `canonical` and `randomized` SMILES of §3.11.
+11. `google/cellgemma-e4b` Hugging Face community discussion #35, *SMILES canonicalization during
+    CellGemma training and sensitivity to equivalent SMILES representations*,
+    https://huggingface.co/google/cellgemma-e4b/discussions/35.

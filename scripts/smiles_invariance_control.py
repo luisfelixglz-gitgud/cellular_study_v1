@@ -202,7 +202,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     c3 = report["consensus_3cells"]
-    print(f"[consensus_3cells] n={c3['n_paired']} diff_med={c3['diff_variant_minus_baseline']['median']} p={c3['wilcoxon_p']}")
+    print(
+        f"[consensus_3cells] n={c3['n_paired']} diff_med={c3['diff_variant_minus_baseline']['median']} p={c3['wilcoxon_p']}"
+    )
     return 0
 
 
