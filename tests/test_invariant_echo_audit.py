@@ -367,3 +367,15 @@ def test_escenario_sintetico_nulo_puro_no_genera_exceso():
             excesos.append(f - nulo["median"])
     assert excesos, "el escenario sintetico no produjo ninguna diana puntuable"
     assert abs(float(np.median(excesos))) < 0.05
+
+
+def test_un_dominio_con_demasiadas_dianas_cortas_no_se_juzga():
+    """§32.5: regla por dominio, declarada antes de correr (Tahoe es el candidato)."""
+    assert iea.C5_FRAC_DOMINIO == pytest.approx(1 / 3)
+    # Mediana holgada, pero la mitad de las dianas por debajo del minimo.
+    out = iea.verdict_c2(0.04, 0.0522, 0.001, 120, frac_dianas_bajo_minimo=0.5)
+    assert out["verdict"] == "NO_EVALUABLE"
+    assert "50.0%" in out["motivo"]
+    # Justo en el umbral declarado no salta: la regla es "mas de un tercio".
+    assert iea.verdict_c2(0.04, 0.0522, 0.001, 120, frac_dianas_bajo_minimo=1 / 3)["verdict"] == "SI"
+    assert iea.verdict_c5(120, frac_dianas_bajo_minimo=0.5)["verdict"] == "NO"

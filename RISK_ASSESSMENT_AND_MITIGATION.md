@@ -2809,6 +2809,18 @@ sale 1.42–1.63: excluir `INV` incluso sube la ganancia, porque esos genes son 
 brazos) y **sensible** (con un grupo fijo que explica toda la ganancia, `INV` capturó el 100 % del grupo
 plantado y el cociente se hundió a 0.023). Los criterios 3, 4 y 5 siguen como estaban.
 
+**Umbral de longitud POR DOMINIO, declarado antes de correr y con su procedencia.** El mínimo por diana
+sigue siendo `C5_NO_EVAL = 15` genes retenidos y la mediana exigida `C5_MIN = 30`. Se añade una regla de
+dominio: **si más de un tercio de las dianas de un dominio quedan por debajo de 15 genes retenidos, el
+criterio 2 de ese dominio sale `NO_EVALUABLE`** (`C5_FRAC_DOMINIO = 1/3`), su descenso de ganancia se
+reporta como dato bruto sin veredicto y **no** se promedia con los dominios que sí llegan. La procedencia de
+ese número, porque no se puede derivar del lote: en Tahoe las listas van de **100 a 750 genes** con masa
+350-550 y una de Acetazolamide con **100** (bitácora del 15-dic); el filtro de consenso retiene en K562 una
+mediana de **125 de 302** (limitación 2 del manuscrito), o sea ~41 %, así que un fármaco de 100 genes deja
+un brazo de consenso de ~40 y, tras excluir `INV`, puede caer por debajo de 15. **Tahoe es el candidato a no
+llegar; K562, HepG2 y RPE1, con medianas de 125, 321 y 275 genes, no lo son.** Queda fijado aquí antes de
+ver ninguna longitud real del lote, que es la única ventana en que fijarlo significa algo.
+
 **Transparencia de cobertura en el criterio 2.** Excluir `INV` no quita el mismo número de genes a los dos
 brazos, así que el informe resume `n_c3_sin_inv` **y** `n_c1_sin_inv`, y ningún `gain_sin_inv` se lee sin
 esos dos conteos delante.
@@ -2819,7 +2831,15 @@ limitación 8 del manuscrito otra vez. El informe da al lado la versión agrupad
 (`flip_pooled_c3_sin_inv`, todas las inversiones en un solo denominador), y el criterio sigue usando la
 mediana, que es lo prerregistrado.
 
-### 32.6 Lo que todavía no ha ejercitado nadie
+### 32.6 Lo que todavía no ha ejercitado nadie, y de qué está a la espera
+
+**El cálculo está a la espera de DATOS, no de GPU ni de permisos.** Medido en la máquina del propietario el
+2026-12-22: en su disco solo están la verdad de K562 (`K562_gwps_raw_bulk_01.h5ad`, 357 MB, en
+`runs/`) y, de lotes, `holdout` (4 JSON) y `holdout_k562_efecto25` (25 JSON), que es el lote viejo de otro
+contrato y por §4w no se mezcla. `holdout_k562_oficial` (61 dianas), los de HepG2 y RPE1 y los 95 de Tahoe
+están en Drive, y los `.h5ad` de HepG2 y RPE1 no están en el disco. Así que §32 se mergea y el `audit` de los
+cuatro dominios espera a que esos directorios bajen.
+
 
 `delta_con` pasa por el `ExpressionDecoder` y necesita `torch`, que no está ni en este contenedor ni en la
 CI. Los tests cubren las funciones puras; **el camino real del decoder en este script no lo ha ejercitado

@@ -103,6 +103,10 @@ C4_SI = 0.65  # precision_flip_sin_inv >= 0.65 con q < 0.05
 C4_NO = 0.55  # < 0.55, o q >= 0.05
 C5_MIN = 30  # mediana de genes retenidos tras excluir INV
 C5_NO_EVAL = 15  # por debajo de esto el criterio 2 es NO EVALUABLE
+#: Fraccion de dianas por debajo de `C5_NO_EVAL` que deja un DOMINIO entero sin
+#: juzgar. Declarado antes de correr y derivado de las longitudes que ya constan
+#: en RISK para Tahoe (listas de 100 a 750 genes), no de ver el lote (§32.5).
+C5_FRAC_DOMINIO = 1.0 / 3.0
 ALFA = 0.05
 
 
@@ -292,12 +296,26 @@ def verdict_c2(
     gain_original: float | None,
     q: float | None,
     n_retenidos_median: float | None,
+    frac_dianas_bajo_minimo: float | None = None,
 ) -> dict[str, Any]:
     """Criterio 2: la ganancia sobrevive al excluir el conjunto invariante.
 
-    El criterio 5 manda: con listas demasiado cortas el resultado no se emite,
-    porque el signo puede aguantar sobre cuatro genes y no significar nada.
+    El criterio 5 manda, por dos vias y las dos declaradas antes de correr: con
+    la mediana de genes retenidos por debajo de `C5_NO_EVAL`, o con mas de
+    `C5_FRAC_DOMINIO` de las dianas del dominio por debajo de ese minimo, el
+    resultado NO se emite. El signo puede aguantar sobre cuatro genes y no
+    significar nada.
     """
+    if frac_dianas_bajo_minimo is not None and frac_dianas_bajo_minimo > C5_FRAC_DOMINIO:
+        return {
+            "verdict": "NO_EVALUABLE",
+            "motivo": (
+                f"{frac_dianas_bajo_minimo:.1%} de las dianas quedan por debajo de {C5_NO_EVAL} genes "
+                f"retenidos, mas del {C5_FRAC_DOMINIO:.1%} declarado"
+            ),
+            "gain_excl": gain_excl,
+            "gain_original": gain_original,
+        }
     if n_retenidos_median is not None and n_retenidos_median < C5_NO_EVAL:
         return {
             "verdict": "NO_EVALUABLE",
@@ -345,17 +363,27 @@ def verdict_c4(precision: float | None, q: float | None) -> dict[str, Any]:
     return {"verdict": v, "precision": float(precision), "q": float(q)}
 
 
-def verdict_c5(n_retenidos_median: float | None) -> dict[str, Any]:
+def verdict_c5(n_retenidos_median: float | None, frac_dianas_bajo_minimo: float | None = None) -> dict[str, Any]:
     """Criterio 5: queda lista suficiente para juzgar."""
     if n_retenidos_median is None:
-        return {"verdict": "SIN_DATOS", "median": None}
+        return {"verdict": "SIN_DATOS", "median": None, "frac_dianas_bajo_minimo": frac_dianas_bajo_minimo}
+    if frac_dianas_bajo_minimo is not None and frac_dianas_bajo_minimo > C5_FRAC_DOMINIO:
+        return {
+            "verdict": "NO",
+            "median": float(n_retenidos_median),
+            "frac_dianas_bajo_minimo": float(frac_dianas_bajo_minimo),
+        }
     if n_retenidos_median >= C5_MIN or math.isclose(n_retenidos_median, C5_MIN, rel_tol=1e-9):
         v = "SI"
     elif n_retenidos_median < C5_NO_EVAL:
         v = "NO"
     else:
         v = "INDETERMINADO"
-    return {"verdict": v, "median": float(n_retenidos_median)}
+    return {
+        "verdict": v,
+        "median": float(n_retenidos_median),
+        "frac_dianas_bajo_minimo": None if frac_dianas_bajo_minimo is None else float(frac_dianas_bajo_minimo),
+    }
 
 
 def verdict_c3(signos_c2: Mapping[str, str]) -> dict[str, Any]:
@@ -677,6 +705,9 @@ def _resumen_direccion(filas: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         # que al de una celula, asi que `gain_sin_inv` se lee con los dos
         # conteos delante o se esta comparando sobre conjuntos distintos.
         "n_c1_sin_inv": _med_iqr(col("n_c1_sin_inv")),
+        "frac_dianas_bajo_minimo": (
+            None if not filas else float(sum(1 for f in filas if int(f["n_c3_sin_inv"]) < C5_NO_EVAL) / len(filas))
+        ),
         "n_c3": _med_iqr(col("n_c3")),
         "n_c1": _med_iqr(col("n_c1")),
         "frac_inv_c3": _med_iqr([v for v in col("frac_inv_c3") if v is not None]),
@@ -740,9 +771,15 @@ def _combinar_direcciones(direcciones: Sequence[Mapping[str, Any]]) -> dict[str,
     n_ret = _mediana_direcciones(direcciones, "n_c3_sin_inv")
     flip_c3 = _mediana_direcciones(direcciones, "flip_precision_c3_sin_inv")
     c1 = verdict_c1(exceso_med, qs[0])
-    c2 = verdict_c2(gain_sin_med, gain_med, qs[1], n_ret)
+    fracs_bajo = [
+        d["resumen"]["frac_dianas_bajo_minimo"]
+        for d in direcciones
+        if d["resumen"]["frac_dianas_bajo_minimo"] is not None
+    ]
+    frac_bajo = float(np.median(fracs_bajo)) if fracs_bajo else None
+    c2 = verdict_c2(gain_sin_med, gain_med, qs[1], n_ret, frac_dianas_bajo_minimo=frac_bajo)
     c4 = verdict_c4(flip_c3, qs[2])
-    c5 = verdict_c5(n_ret)
+    c5 = verdict_c5(n_ret, frac_dianas_bajo_minimo=frac_bajo)
     return {
         "criterios": {
             "c1_enriquecimiento": c1,
