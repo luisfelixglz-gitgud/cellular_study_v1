@@ -2723,14 +2723,26 @@ nivel B sobre los lotes ya generados. Con el nivel A solo, `SUELO_EXPLICA_RPE1` 
 
 ### §31.6 — RESULTADO del nivel B y VEREDICTO CONJUNTO (2026-12-22, CPU, cero GPU)
 
-**Procedencia, declarada antes que los números, porque no es uniforme.** `k562` en `NF4` se corrió en la
-máquina del propietario sobre el clon `D:\AI\stuffforai\cellular_study_v1` con `main` = `1f31f88`, el mismo
-commit verificado para el nivel A. **`hepg2`, `rpe1`, `tahoe` y `k562` en `bf16` se corrieron fuera**, en el
-entorno de Antigravity, sobre su propio clon y su propio `scratch`: **el commit de esa corrida no consta**, ni
-el SHA-256 de los ficheros de verdad que usó (`nadig24_hepg2_preprocessed.h5ad`, `4.5 GB`;
-`replogle22_rpe1_preprocessed.h5ad`, `6.6 GB`; `tahoe_a549_5uM_truth.parquet`, que tampoco está en el disco
-del propietario). Es la misma clase de hueco que `AUDIT §A16`: cifras correctas sin procedencia verificable.
-Quedan escritas como **corrida externa sin commit registrado** hasta que se aporten el commit y los hashes.
+**Procedencia, declarada antes que los números.** `k562` en `NF4` se corrió en la máquina del propietario
+sobre el clon `D:\AI\stuffforai\cellular_study_v1`. `hepg2`, `rpe1`, `tahoe` y `k562` en `bf16` se corrieron
+en el entorno de Antigravity, sobre su propio clon y su propio `scratch`. **Las dos corridas declaran el mismo
+commit**, `main` = `1f31f88a874851f5a418bceb789d406cf5cc79b8`, que es el mismo verificado para el nivel A.
+
+`SHA-256` de los ficheros de verdad, aportados por la corrida externa:
+
+| fichero | `SHA-256` |
+|---|---|
+| `nadig24_hepg2_preprocessed.h5ad` | `402fa3df07e572d546d3174b4e711382bc316ead988420d6b5f4a5b855b0d2bf` |
+| `replogle22_rpe1_preprocessed.h5ad` | `e0f901b19e6d556b54166db3a3772d7f303699315027d0e15bfacf2b48f8c6cd` |
+| `K562_gwps_raw_bulk_01.h5ad` | `7cec96b3b76169abbf6b6ab9d10bf00d71d942d89e63292351f745e130b154db` |
+| `tahoe_a549_5uM_truth.parquet` | `da5dda39db3b66fe6123c64da243f98e1e3816949904131b0761b4400fe0f35d` |
+
+**Qué sigue sin estar verificado, y por qué se dice igualmente.** Esos hashes y ese commit son
+**autorreportados** por la corrida externa: tres de los cuatro ficheros no están en el disco del propietario
+(solo `K562_gwps_raw_bulk_01.h5ad` lo está), así que nadie los ha recalculado de forma independiente. Fijan la
+procedencia lo suficiente para que una corrida futura compruebe si usó los mismos ficheros, que es para lo que
+sirve un hash, pero no sustituyen a una verificación. Esto es la clase de hueco de `AUDIT §A16`, aquí reducida
+y declarada en vez de callada.
 
 **Dato de contrato:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
 `--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única y cambia la verdad
