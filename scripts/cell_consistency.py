@@ -90,7 +90,8 @@ def replicas_por_diana(run_dir: Path, defecto: int = 0) -> dict[str, list[dict]]
     for path in sorted(run_dir.glob("*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[aviso] JSON ilegible omitido: {path} ({exc})", file=sys.stderr)
             continue
         raw_target = data.get("target") or data.get("drug") or data.get("id") or path.stem
         target = str(raw_target).strip().upper()

@@ -61,7 +61,8 @@ def read_replicates(run_dir: Path) -> dict[str, list[str]]:
     for path in sorted(run_dir.glob("*.json")):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[aviso] JSON ilegible omitido: {path} ({exc})", file=sys.stderr)
             continue
         target = str(data.get("target", path.stem)).upper()
         textos = []

@@ -112,6 +112,9 @@ real con un preprint publicado, que también es publicable. En los dos casos gan
 
 Medido (según su mensaje): Pearson Δ global **16/39, −0,0158** → el modelo **pierde**. El 99,35 % y
 el 100,00 % salen del filtro de consenso, aplicado **después** de saber que el global falla.
+*(Nota de actualización 2026-12-22: tras la auditoría en `main` (`PREPRINT_DRAFT.md`), los valores
+actualizados son `94.2 %` para RPE1 y `83.1 %` para HepG2 — antes `81.25 %`; el texto histórico se
+conserva intacto.)*
 
 Bajo su propia regla (RISK §6.4, que es la que da valor a la §9), eso es **exploratorio, no
 confirmatorio**. Un preprint que abra con «99,35 % de precisión de signo en célula sana» y entierre
@@ -352,5 +355,7 @@ cerrados con código versionado en `main` (PRs #107, #108, #109, #110, #111, #11
   **`FALSA`**, `+9.41 pp`, `q_BH = 8.05e-7`).
 - **`jaccard_topk` pareado `bf16` vs `NF4`:** ejecutado con `scripts/precision_jaccard_paired.py --pair-by cell`
   en HepG2, RPE1 y Tahoe (`n = 5` centinelas cada uno); sin degradación detectada (todos `q >= 0.283`, NS).
+  *(Nota 2026-12-22: el centinela inicial de Tahoe `n = 5` fue superado por el barrido pareado
+  completo `n = 95` en `RISK §27`, con `q = 6.12e-7 / 2.43e-5`.)*
 - **Anclaje criptográfico:** manifiesto SHA-256 completo de todos los lotes y tablas de verdad en
   `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4.

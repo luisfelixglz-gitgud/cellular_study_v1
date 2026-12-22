@@ -259,7 +259,7 @@ def verdict_c4(rho: float | None, p: float | None) -> dict[str, Any]:
 def verdict_c5(signos: Mapping[str, float | None]) -> dict[str, Any]:
     """Criterio 5: replica el signo en 3 de 4 dominios."""
     vals = [v for v in signos.values() if v is not None]
-    if len(vals) < 2:
+    if len(vals) < 3:
         return {"verdict": "SIN_DATOS", "n_datasets": len(vals)}
     pos = sum(1 for v in vals if v > 0)
     neg = sum(1 for v in vals if v < 0)

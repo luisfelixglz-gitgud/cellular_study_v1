@@ -7,12 +7,13 @@
 > **[docs]** verificado en gemma.ai (model card o guia de inferencia) ·
 > **[hipotesis]** propuesta de diseno sin verificar. Sin etiqueta, es **[repo]**.
 
-Código: `biolab/contracts.py` (schemas), `biolab/boss.py` (matemática), `biolab/dataset.py`
-(parquet), `game_backend/adapter_v2.py` (puente al motor actual).
-JSON Schema generado en `schema/` con `scripts/export_json_schema.py`.
+Código: `biolab/contracts.py` (schemas), `biolab/dataset.py` (parquet).
+*(Nota 2026-12-22: `game_backend/adapter_v2.py`, `biolab/boss.py`, `schema/` y
+`scripts/export_json_schema.py` fueron eliminados en la limpieza científica de PR #91;
+este documento se conserva como registro histórico de diseño.)*
 
-```powershell
-.venv\Scripts\python -m pytest tests -q; .venv\Scripts\python scripts\smoke_test.py
+```bash
+uv run pytest
 ```
 
 ---

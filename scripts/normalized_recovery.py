@@ -133,7 +133,8 @@ def run_targets(paths: Iterable[Path]) -> list[str]:
     for path in paths:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[aviso] JSON ilegible omitido: {path} ({exc})", file=sys.stderr)
             continue
         out.append(str(data.get("target", path.stem)).upper())
     return out
@@ -400,7 +401,9 @@ def main(argv: list[str] | None = None) -> int:
     for path in runs:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[aviso] JSON ilegible omitido: {path} ({exc})", file=sys.stderr)
+            report["by_target"][path.stem.upper()] = {"skipped": f"ilegible: {exc}"}
             continue
         target = str(data.get("target", path.stem)).upper()
         if target not in truth:

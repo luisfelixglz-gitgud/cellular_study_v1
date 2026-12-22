@@ -541,18 +541,16 @@ hacer, por coste:
       73.21 %, $q = 0.0033$; `consensus_3cells`: 57.14 %, $q = 0.0106$).
 - [x] **Paso 3 (PR #99, GO):** Estratificación por fuerza del efecto (`delta_l2` `lower_half` vs
       `upper_half`).
-- [ ] **Paso 4 (EN CURSO — PRs #100–#102):** Validación multi-tejido en **HepG2** (35 dianas
-      oficiales `PIE_splits`, `NF4`, 3 células reales `non-targeting`, 6 réplicas). Evaluar con
+- [x] **Paso 4 (cerrado — `README.md`, `RISK §22–§27`):** Validación multi-tejido en **HepG2** (35 dianas
+      oficiales `PIE_splits`, `NF4`, 3 células reales `non-targeting`, 6 réplicas). Evaluado con
       `nadig24_hepg2_preprocessed.h5ad`.
-- [ ] **Paso 4b — Blindaje `NF4` vs `bf16` (auditoría centinela):** Correr **5 dianas centinela**
-      de HepG2 en `bf16` (Colab L4, ~20–30 min) y medir concordancia pareada con
-      `scripts/nf4_vs_bf16_paired.py` (criterio: `sign_agreement > 98 %` y `lfc_spearman > 0.90`)
-      para demostrar empíricamente que la cuantización NF4 no degrada al cambiar de tejido. Repetir
-      la misma auditoría centinela en **RPE1**.
-- [ ] **Paso 4c — Célula sana (RPE1):** Extraer controles reales y correr 35–50 dianas oficiales
-      en RPE1 (línea no tumoral) para validar generalización fuera de cáncer.
-- [ ] **Paso 5 (tras regreso de Claude):** Validación en fármacos (**Tahoe** + DILIrank FDA) y
-      células primarias sanas (**Parse** PBMCs).
+- [x] **Paso 4b — Blindaje `NF4` vs `bf16` (auditoría centinela, cerrado — `README.md`, `RISK §22–§27`):**
+      Auditoría centinela pareada `NF4` vs `bf16` completada en HepG2 (`sign_agr = 99.88 %`) y
+      RPE1 (`sign_agr = 100.00 %`) con `scripts/nf4_vs_bf16_paired.py`.
+- [x] **Paso 4c — Célula sana (RPE1, cerrado — `README.md`, `RISK §22–§27`):** Controles reales y
+      39 dianas oficiales evaluadas en RPE1 (línea no tumoral) para validar generalización fuera de cáncer.
+- [x] **Paso 5 — Tahoe (cerrado — `README.md`, `RISK §22–§27`):** Validación en fármacos (**Tahoe-100M**
+      A549, `n = 95` a `5 µM`). *Pendiente por separado:* DILIrank FDA y células primarias sanas (**Parse** PBMCs).
 - [ ] **Cobertura ampliada (opcional por lotes `--shard`):** Tras cerrar HepG2 + RPE1, ampliar
       K562 con 150–200 dianas aleatorias estratificadas del split oficial de 838 para cerrar
       cualquier objeción de sesgo de intersección.
