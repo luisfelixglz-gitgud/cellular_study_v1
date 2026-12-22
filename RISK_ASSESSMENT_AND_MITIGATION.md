@@ -2748,8 +2748,10 @@ están en el disco del propietario (solo `K562_gwps_raw_bulk_01.h5ad` lo está),
 recalculado de forma independiente: fijan la procedencia para que una corrida futura compruebe si usó los
 mismos ficheros, que es para lo que sirve un hash, pero no son una verificación. Y la corrida salió del
 `.venv` de ese entorno, **no de `uv.lock`**, así que no hay garantía de que las versiones de `numpy`, `scipy`,
-`anndata` y `h5py` coincidan con las del lock. Pendiente de aportar un `uv pip freeze` o esas cuatro
-versiones; hasta entonces, el entorno es la única parte de esta corrida sin fijar.
+`anndata` y `h5py` coincidan con las del lock. **Versiones aportadas por esa corrida:** `python 3.12.16`,
+`numpy 2.5.5`, `scipy 1.18.1`, `anndata 0.13.5`, `h5py 3.16.0`, `pandas 3.1.2`, `pyarrow 26.0.1`. Quedan
+registradas como **declaradas**: nadie ha comprobado que coincidan con las que resuelve `uv.lock`, y ese
+contraste es lo único que falta para que esta corrida sea reproducible de punta a punta.
 
 **Dato de contrato:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
 `--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única y cambia la verdad
