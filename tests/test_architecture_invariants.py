@@ -15,11 +15,10 @@ import pytest
 from biolab.recovery import mann_whitney_u, wilcoxon_signed_rank
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-MULTI_DATASET_SCRIPTS = (
-    REPO_ROOT / "scripts" / "multicell_consensus_filter.py",
-    REPO_ROOT / "scripts" / "precision_jaccard_paired.py",
-    REPO_ROOT / "scripts" / "generate_tahoe_batch.py",
-)
+# La lista blanca de tres ficheros que habia aqui daba una garantia FALSA: dejaba fuera los seis scripts
+# que SI tenian 'k562' cableado (hallazgo A5 de la auditoria del PR #126). Ahora se vigila `scripts/`
+# entero, asi que un script nuevo queda cubierto sin tocar este test.
+MULTI_DATASET_SCRIPTS = tuple(sorted((REPO_ROOT / "scripts").glob("*.py")))
 
 
 def _find_hardcoded_k562_calls(path: Path) -> list[tuple[int, str]]:
@@ -39,6 +38,14 @@ def _find_hardcoded_k562_calls(path: Path) -> list[tuple[int, str]]:
         if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "k562":
             hits.append((node.lineno, func_name))
     return hits
+
+
+def test_multidataset_scripts_cover_every_script() -> None:
+    """La vigilancia es `scripts/` entero, no una lista blanca que caduca al anadir un script."""
+    en_disco = {p.name for p in (REPO_ROOT / "scripts").glob("*.py")}
+    vigilados = {p.name for p in MULTI_DATASET_SCRIPTS}
+    assert en_disco == vigilados
+    assert len(vigilados) >= 25, f"solo {len(vigilados)} scripts vigilados: la lista se ha quedado corta"
 
 
 def test_no_hardcoded_k562_in_biolab_or_multidataset_scripts() -> None:

@@ -451,7 +451,8 @@ def summarize(per_pert: dict) -> dict:
 
 
 # ---------------------------------------------------------------------- main
-def main(argv: list[str] | None = None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
+    """Parser extraido de `main` para que los tests puedan inspeccionar las banderas."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--genes", default="MYC", help="genes diana del knockdown, separados por comas")
     ap.add_argument("--replicates", type=int, default=5, help="M replicas por precision (>= MIN_SAMPLES_CLEAN)")
@@ -485,6 +486,14 @@ def main(argv: list[str] | None = None) -> int:
         "GPU por replica degenerada y, al exigir el escalon del criterio de biolab/degeneration.py, lo "
         "que se deja de generar es lo que se iba a descartar. Apagarlo sirve para medir listas enteras",
     )
+    ap.add_argument("--dataset", default="k562", help="dataset del decoder y de las celulas control")
+    ap.add_argument(
+        "--controls-json",
+        type=Path,
+        default=None,
+        help="fichero local de celulas control (p. ej. shared_data/hepg2_controls_sample.json); "
+        "por defecto se baja controls_sample.json del hub",
+    )
     ap.add_argument("--dry-run", action="store_true", help="plan y coste, sin cargar el modelo")
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "reports" / "calibrate_precision.json")
     ap.add_argument(
@@ -495,6 +504,11 @@ def main(argv: list[str] | None = None) -> int:
         "efimero el volcado incremental no salva nada si el disco se recicla con el runtime: asi se "
         "perdio el JSON de una corrida de 20 generaciones el 2026-12-12 (RISK §4m)",
     )
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = _build_parser()
     args = ap.parse_args(argv)
 
     from biolab import cellgemma as cg
@@ -523,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
             "truncated_vs_contract": max_new < cg.OFFICIAL_MAX_NEW_TOKENS,
             "temperature": st.temperature,
             "model_id": st.model_id,
-            "dataset": "k562",
+            "dataset": args.dataset,
             "offload_bf16": args.offload,
             "batch": args.batch,
             "stop_on_repeat": args.stop_on_repeat,
@@ -541,9 +555,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         kg = cg.load_hub_json("kg_sentences.json", st.model_id)
-        controls = cg.load_hub_json("controls_sample.json", st.model_id)
-        decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
-        control = cg.load_control_cell("k562", args.cell_idx, controls, mean_deltas)
+        controls = (
+            json.loads(args.controls_json.read_text(encoding="utf-8-sig"))
+            if args.controls_json is not None
+            else cg.load_hub_json("controls_sample.json", st.model_id)
+        )
+        decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
+        control = cg.load_control_cell(args.dataset, args.cell_idx, controls, mean_deltas)
     except Exception as exc:
         print("".join(traceback.format_exception(exc)).rstrip())
         print(f"\nFALLO cargando los ficheros del contrato: {type(exc).__name__}: {exc}")
