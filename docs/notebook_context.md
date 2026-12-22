@@ -27,14 +27,16 @@ afirmación lleva su procedencia: `[repo: fichero §]`, `[preprint: DOI]`, `[sin
 ### 2.2. Publicado por terceros
 - **Pham et al., auditoría OOD de CellGemma** `[preprint: 10.64898/2026.12.06.771668 v2]`: alucinación sobre nulos, con norma L2 de `2.0088` contra `2.0196`. **No es una medición de este repositorio.**
 
-### 2.3. Sin verificar, no citable
-Cifras de Michele Ronco comunicadas en comentarios de LinkedIn, sin DOI ni datos publicados que conozcamos, y no reproducidas aquí `[sin verificar]`. No deben entrar en el manuscrito ni sostener una decisión.
-- Alcance declarado: `MIX-Seq` contra `Broad PRISM`, 766 pares, 169 líneas celulares.
-- Baseline agnóstico (*leave-one-out* drug mean): Pearson delta `0.755` vs. `0.124` zero-shot.
-- Acantilado determinista (*deterministic cliff*): estados internos congelados `+0.218` (base) / `+0.198` (condicionado) -> frontera token de turno `+0.081` -> texto generado `+0.028` (`14/14`).
-- Asimetría en `RPE1` (*hard clipping*): piso en cero comprime `65%-91%` de cambios negativos (`-0.835` a `-0.752`) dejando lineales los positivos (`+0.035` a `+0.228`).
-- Probe lineal supervisado (`L2 Ridge`): `+0.239` vs. `+0.028` (`11/14`). Split `cell-line-disjoint` (5-fold CV, 20% líneas; NO *drug-disjoint*). Zero-shot reportado aparte: `+0.067`.
-- **No comparar `+0.239` con cifras zero-shot:** el probe es supervisado.
+### 2.3. Hipótesis externa sobre el suelo del decoder `[hipotesis]`
+Michele Ronco (allkure.org) propone, en comentarios públicos sin preprint ni DOI, que el suelo de expresión cero del
+decoder explica el resultado negativo de RPE1: deja lineales los desplazamientos positivos y comprime los negativos.
+Sus cifras no se reproducen aquí porque no hay fuente citable; si publica con DOI, vuelven con cita.
+
+Lo que sí es verificable es el mecanismo, porque el suelo está en nuestro código: la línea base es
+`max(0, ctrl_expr + mean_delta_global)` (`biolab/cellgemma.py:382`) y la predicción es `(baseline + residual) − ctrl_expr`
+(`scripts/truncation_sweep.py`, `delta_con`) `[repo]`. De ahí se sigue que el delta predicho tiene tope por abajo y no
+por arriba, y que recorta más donde la expresión de control es baja. Es falsable sin GPU, comparando la fracción
+recortada por dataset.
 
 ## 3. Skills de agente
 Las skills de agente (`SKILL.md`) son configuración local de cada herramienta. No están versionadas en este repositorio y nada de él depende de ellas.
