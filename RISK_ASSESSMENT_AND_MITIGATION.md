@@ -2723,34 +2723,51 @@ nivel B sobre los lotes ya generados. Con el nivel A solo, `SUELO_EXPLICA_RPE1` 
 
 ### §31.6 — RESULTADO del nivel B y VEREDICTO CONJUNTO (2026-12-22, CPU, cero GPU)
 
-**Procedencia, declarada antes que los números, porque no es uniforme.** `k562` se corrió en la máquina del
-propietario sobre el clon `D:\AI\stuffforai\cellular_study_v1` con `main` = `1f31f88`, el mismo commit
-verificado para el nivel A. `hepg2` y `rpe1` se corrieron **fuera**, en el entorno de Antigravity, sobre su
-propio clon y su propio `scratch`: **el commit de esa corrida no consta, ni el SHA-256 de los dos `.h5ad` de
-verdad** (`nadig24_hepg2_preprocessed.h5ad`, `4.5 GB`; `replogle22_rpe1_preprocessed.h5ad`, `6.6 GB`).
-Es la misma clase de hueco que `AUDIT §A16`: cifras correctas sin procedencia verificable. Quedan escritas
-como **corrida externa sin commit registrado** hasta que se aporte el commit y los hashes. `tahoe` no se
-corrió: su verdad no está en el disco del propietario.
+**Procedencia, declarada antes que los números, porque no es uniforme.** `k562` en `NF4` se corrió en la
+máquina del propietario sobre el clon `D:\AI\stuffforai\cellular_study_v1` con `main` = `1f31f88`, el mismo
+commit verificado para el nivel A. **`hepg2`, `rpe1`, `tahoe` y `k562` en `bf16` se corrieron fuera**, en el
+entorno de Antigravity, sobre su propio clon y su propio `scratch`: **el commit de esa corrida no consta**, ni
+el SHA-256 de los ficheros de verdad que usó (`nadig24_hepg2_preprocessed.h5ad`, `4.5 GB`;
+`replogle22_rpe1_preprocessed.h5ad`, `6.6 GB`; `tahoe_a549_5uM_truth.parquet`, que tampoco está en el disco
+del propietario). Es la misma clase de hueco que `AUDIT §A16`: cifras correctas sin procedencia verificable.
+Quedan escritas como **corrida externa sin commit registrado** hasta que se aporten el commit y los hashes.
 
-**Dato de contrato, no anécdota:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
-`--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única. El operador de
-pseudobulk cambia la verdad contra la que se mide (asimetría de construcción ya declarada en `§22`), así que
-la bandera forma parte del número y no de la invocación.
+**Dato de contrato:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
+`--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única y cambia la verdad
+contra la que se mide (asimetría de construcción declarada en `§22`), así que la bandera forma parte del
+número. **En `k562` esa misma bandera no tiene efecto**, y conviene dejarlo escrito para que nadie le atribuya
+una diferencia: `read_truth` despacha por estructura y, para el pseudobulk de `k562`, pasa a `read_bulk_truth`,
+que solo acepta `depth` y `core_control_only` (`biolab/truth_bulk.py`). El `pseudobulk` se descarta ahí.
 
-Todos los lotes en `NF4` (`RISK §5.1`: una precisión por corrida; `bf16` no se tocó).
+**Una familia por precisión** (`RISK §5.1`, el mismo criterio de `§30`). La corrida externa calculó un único
+BH sobre los cuatro dominios **mezclando `bf16` y `NF4`**; esa `q` no es comparable con nada publicado en
+`RISK` y se descarta. Lo que sigue recalcula la corrección con la `bh_fdr` del repositorio, separada:
 
-| dataset | `n` dianas | asimetría mediana (`err_down − err_up`) | Wilcoxon `p` crudo | `q_BH` (m = 3) | `rho` recorte vs margen | `p` del `rho` |
+**Familia `NF4` (`m = 4`):**
+
+| dataset | `n` dianas | asimetría mediana (`err_down − err_up`) | Wilcoxon `p` crudo | `q_BH` | `rho` recorte vs margen | `p` del `rho` |
 |---|---|---|---|---|---|---|
-| `k562` | `61` | **`+0.2324`** | `3.711019274862948e-09` | **`1.1133057824588843e-08`** | `+0.4953725832918428` | `4.93e-05` |
-| `hepg2` | `35` | `+0.0168` | `0.3429` | `0.51435` | `+0.4648` | `0.0049` |
-| `rpe1` | `39` | `+0.0014` | `0.9051` | `0.9051` | `+0.0289` | `0.8614` |
+| `k562` | `61` | **`+0.2324`** | `3.711019274862948e-09` | **`7.422038549725896e-09`** | `+0.4953725832918428` | `4.93e-05` |
+| `tahoe` | `95` | **`+0.0950`** | `1.3150436508312631e-09` | **`5.260174603325052e-09`** | `+0.1454` | `0.1598` |
+| `hepg2` | `35` | `+0.0168` | `0.34285025869030505` | `0.4571336782537401` | `+0.4648` | `0.0049` |
+| `rpe1` | `39` | `+0.0014` | `0.9050843829900259` | `0.9050843829900259` | `+0.0289` | `0.8614` |
+
+**`bf16`: un solo dominio, `k562`.** Asimetría mediana `+0.5572`, Wilcoxon `p = 3.938594242414162e-13`,
+`rho = +0.5981`. **No se corrige por FDR**: una familia de una prueba no se corrige, y el `p` va declarado
+como crudo. El resto de dominios en `bf16` no se corrió.
+
+**La magnitud de la asimetría no es estable entre precisiones.** El mismo dataset, `k562`, da `+0.5572` en
+`bf16` y `+0.2324` en `NF4`, **2.4 veces más**. Son dos lotes distintos y la comparación entre precisiones no
+está en el contrato de este prerregistro, así que **no se lee como efecto de la cuantización**; se declara
+porque acota cuánto puede afirmarse sobre la asimetría en términos absolutos.
 
 El `p` del Spearman no lo guarda `level-b` (solo `rho` y `n`): se calcula aparte con la aproximación `t`
-(`df = n − 2`) y se reporta como tal. **Hueco del arnés anotado:** `verdict_c4` exige ese `p` por
-`--p-rho`, así que el informe de nivel B debería guardarlo. No se cambia aquí para no tocar el arnés
-después de ver los datos.
+(`df = n − 2`) y se reporta como tal. **Hueco del arnés anotado:** `verdict_c4` exige ese `p` por `--p-rho`,
+así que el informe de nivel B debería guardarlo. No se cambia aquí para no tocar el arnés después de ver los
+datos.
 
-**Los cinco criterios, con los umbrales fijados antes de calcular:**
+**Los cinco criterios, con los umbrales fijados antes de calcular** (nivel B leído en la familia `NF4`, que
+es la única completa en los cuatro dominios):
 
 | criterio | veredicto | número |
 |---|---|---|
@@ -2758,21 +2775,20 @@ después de ver los datos.
 | C2 — el recorte alcanza la escala descrita | **`SI`** | máx. `0.7211` en `rpe1` (`≥ 0.65`) |
 | C3 — el error es asimétrico en RPE1, en el signo previsto | **`NO`** | mediana `+0.0014`, `q = 0.9051` |
 | C4 — el recorte explica las derrotas por diana en RPE1 | **`NO`** | `rho = +0.0289`, `p = 0.8614` |
-| C5 — el signo se replica en 3 de 4 dominios | `SI` | `3/3` positivos, pero **ver abajo** |
+| C5 — el signo se replica en 3 de 4 dominios | `SI` | `4/4` positivos, **dos de ellos ≈ 0** |
 
-**VEREDICTO CONJUNTO: `SUELO_DESCARTADO`** (`overall_verdict("NO", "NO", "NO")`). El suelo de expresión
-cero del decoder **no explica el fallo de RPE1**.
+**VEREDICTO CONJUNTO: `SUELO_DESCARTADO`** (`overall_verdict("NO", "NO", "NO")`). El suelo de expresión cero
+del decoder **no explica el fallo de RPE1**.
 
-**C5 es técnicamente `SI` y científicamente vacío, y así se reporta.** La regla prerregistrada mira solo el
-signo de la mediana, y las tres son positivas; pero dos de las tres (`+0.0168` y `+0.0014`) no se distinguen
-de cero (`q = 0.514` y `q = 0.905`), y falta `tahoe`, así que son `3/3` y no `3/4`. El signo se replica
-porque la asimetría de `k562` es real y las otras dos son ruido alrededor de cero, no porque el fenómeno se
-repita en tres dominios.
+**C5 se cumple por la letra de la regla y hay que leerlo con cuidado.** Los cuatro signos son positivos, pero
+solo dos sobreviven a la corrección (`k562` `q = 7.42e-9` y `tahoe` `q = 5.26e-9`); `hepg2` (`q = 0.457`) y
+`rpe1` (`q = 0.905`) no se distinguen de cero. El signo se replica porque dos dominios tienen asimetría real y
+los otros dos son ruido alrededor de cero, no porque el fenómeno se repita en los cuatro.
 
-**Lo que sí queda medido, y es un hallazgo propio:** la asimetría direccional existe y es grande **en el
-dominio donde el modelo gana** (`k562`, `+0.2324`, `q = 1.11e-8`) y **desaparece en el dominio donde pierde**
-(`rpe1`, `+0.0014`). Y el `rho` entre recorte y margen sale **positivo** en los tres dominios con verdad
-(`+0.4954`, `+0.4648`, `+0.0289`), es decir del signo contrario al que predice el mecanismo: las dianas con
-más genes recortados son las que mejor le salen al modelo, no las peores. El suelo es real y universal
-(`C2 = SI`), pero no es la palanca del fallo de RPE1, y la hipótesis externa que motivó este prerregistro
-queda **falsada en nuestros datos**.
+**Lo que sí queda medido, y es un hallazgo propio:** la asimetría direccional es grande **en los dos dominios
+donde el modelo rinde** (`k562` `+0.2324`, `tahoe` `+0.0950`, los dos con `q < 1e-8`) y **ausente en los dos
+donde no** (`hepg2` `+0.0168`, `rpe1` `+0.0014`). Y el `rho` entre recorte y margen sale **positivo en los
+cuatro dominios** (`+0.4954`, `+0.1454`, `+0.4648`, `+0.0289`), es decir del signo contrario al que predice el
+mecanismo: las dianas con más genes recortados son las que mejor le salen al modelo, no las peores. El suelo
+es real y universal (`C2 = SI`), pero no es la palanca del fallo de RPE1, y la hipótesis externa que motivó
+este prerregistro queda **falsada en nuestros datos**.
