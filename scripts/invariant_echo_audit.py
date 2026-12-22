@@ -95,8 +95,14 @@ SEED_PERM = 20261222
 # estaba definido por frecuencia de nombrado igual que `INV`, sino contra un nulo
 # de permutacion de etiquetas de celula. La escala del estadistico cambia, asi
 # que los umbrales tambien, y los dos se fijaron antes de calcular nada.
-C1_SI = 0.10  # mediana(frac_inv_c3 - nulo permutado) >= +0.10 y q < 0.05
-C1_NO = 0.03  # <= +0.03, o q >= 0.05
+#: Probabilidad de que un gen presente en `k` de las 6 replicas caiga en el brazo
+#: de consenso bajo una permutacion de etiquetas de celula, con 3 celulas x 2
+#: replicas. Son los 15 repartos distintos (90 con celulas etiquetadas), contados
+#: exactamente, no estimados: `P_BRAZO_POR_K[k]`. A partir de k = 5 vale 1, asi
+#: que el exceso sobre el nulo permutado es **identicamente cero por aritmetica**
+#: para esos genes, y el eco de Dong es por definicion k = 6. Por eso el criterio
+#: 1 no tiene umbrales: su techo no es empirico, es combinatorio (§32.5).
+P_BRAZO_POR_K: tuple[float, ...] = (0.0, 0.0, 0.0, 0.4, 0.8, 1.0, 1.0)
 C2_FRAC_SI = 2.0 / 3.0  # ganancia_excl >= 2/3 de la original y q < 0.05
 C2_FRAC_NO = 1.0 / 3.0  # <= 1/3 de la original, o q >= 0.05
 C4_SI = 0.65  # precision_flip_sin_inv >= 0.65 con q < 0.05
@@ -241,6 +247,75 @@ def perm_null_frac_inv(
     }
 
 
+def dispersion_por_gen(
+    replicas: Mapping[str, Sequence[tuple[int, frozenset[str]]]],
+    targets: Sequence[str],
+) -> dict[str, dict[str, float]]:
+    """Indice de dispersion de cada gen entre dianas, contra SU PROPIA marginal.
+
+    Tercera forma de definir `INV`, y la unica que no esta atada a la frecuencia
+    de nombrado (§32.7). Para cada gen se cuenta en cuantas replicas de cada
+    diana aparece, `k`, sobre `R` replicas. Bajo la hipotesis de que su presencia
+    NO depende de la entrada, `k` se reparte como una binomial `B(R, p)` con la
+    misma `p` en todas las dianas, asi que:
+
+    - un gen cuya presencia SI depende de la entrada (sale en unas dianas y en
+      otras no) queda **sobredispersado**: `phi >> 1`, por alta que sea su
+      marginal;
+    - un gen que el decoder emite pase lo que pase sale en todas las replicas de
+      todas las dianas, `k = R` siempre, varianza 0: `phi ~ 0`;
+    - un gen de fondo se reparte como la binomial: `phi ~ 1`.
+
+    Devuelve por gen: `p` (marginal), `phi`, `k_medio` y `n_targets`.
+    """
+    usables = [t for t in targets if t in replicas]
+    if not usables:
+        return {}
+    conteos: dict[str, list[int]] = defaultdict(list)
+    erres: list[int] = []
+    for t in usables:
+        filas = replicas[t]
+        erres.append(len(filas))
+        presentes: dict[str, int] = defaultdict(int)
+        for _celda, genes in filas:
+            for g in genes:
+                presentes[g] += 1
+        for g, k in presentes.items():
+            conteos[g].append(k)
+    n_t = len(usables)
+    r = int(np.median(erres)) if erres else 0
+    fuera: dict[str, dict[str, float]] = {}
+    for g, ks in conteos.items():
+        # Las dianas donde el gen no sale cuentan como k = 0: si no, se mide la
+        # dispersion solo donde el gen aparece, que es el error que hace parecer
+        # invariante a cualquier gen raro pero consistente.
+        vals = np.array(ks + [0] * (n_t - len(ks)), dtype=float)
+        p = float(vals.mean() / r) if r else 0.0
+        esperada = r * p * (1.0 - p)
+        var = float(vals.var(ddof=1)) if vals.size > 1 else 0.0
+        fuera[g] = {
+            "p": p,
+            "k_medio": float(vals.mean()),
+            "var": var,
+            "phi": float(var / esperada) if esperada > 0 else 0.0,
+            "n_targets": float(n_t),
+        }
+    return fuera
+
+
+def invariant_set_dispersion(
+    disp: Mapping[str, Mapping[str, float]],
+    p_min: float = 0.5,
+    phi_max: float = 0.5,
+) -> list[str]:
+    """`INV` por dispersion: marginal alta Y sin sobredispersion entre dianas.
+
+    `p_min` y `phi_max` se derivan del barrido de `calibracion`, no se eligen
+    despues de ver datos reales.
+    """
+    return sorted(g for g, d in disp.items() if d["p"] >= p_min and d["phi"] <= phi_max)
+
+
 def frac_in(genes: Sequence[str], inv: set[str]) -> float | None:
     """Fraccion de la lista que cae en `inv`; `None` si la lista esta vacia."""
     if not genes:
@@ -279,16 +354,21 @@ def sign_flip_precision(
 
 
 def verdict_c1(diff_median: float | None, q: float | None) -> dict[str, Any]:
-    """Criterio 1: el filtro enriquece el conjunto invariante."""
-    if diff_median is None or q is None:
-        return {"verdict": "SIN_DATOS", "median": diff_median, "q": q}
-    if (diff_median >= C1_SI or math.isclose(diff_median, C1_SI, rel_tol=1e-9)) and q < ALFA:
-        v = "SI"
-    elif diff_median <= C1_NO or math.isclose(diff_median, C1_NO, rel_tol=1e-9) or q >= ALFA:
-        v = "NO"
-    else:
-        v = "INDETERMINADO"
-    return {"verdict": v, "median": float(diff_median), "q": float(q)}
+    """Criterio 1: SUSPENDIDO como puerta el 2026-12-22 (§32.5). Solo descriptivo.
+
+    No devuelve SI/NO ni lleva umbrales, y no por un fallo empirico: el exceso
+    sobre el nulo de permutacion esta acotado por `P_BRAZO_POR_K`, que vale 1
+    para k >= 5, asi que un gen invariante (k = 6) aporta exactamente cero al
+    estadistico. Poner un umbral invitaria a leer mas tarde que el criterio
+    «fallo», cuando su techo es aritmetico. Se publica el numero medido y su
+    `q`, y la decision la toma el criterio 2.
+    """
+    return {
+        "verdict": "DESCRIPTIVO",
+        "median": None if diff_median is None else float(diff_median),
+        "q": None if q is None else float(q),
+        "nota": "suspendido como puerta (§32.5): techo combinatorio, no empirico",
+    }
 
 
 def verdict_c2(
@@ -598,7 +678,8 @@ def run_audit(args: argparse.Namespace) -> int:
         "salt_mitades": SALT_MITADES,
         "n_perm": args.n_perm,
         "seed_perm": SEED_PERM,
-        "umbrales_c1": {"si": C1_SI, "no": C1_NO},
+        "umbrales_c1": None,  # suspendido como puerta (§32.5)
+        "p_brazo_por_k": list(P_BRAZO_POR_K),
         "ganancia_original_declarada": args.gain_original,
         "n_dianas": len(por_diana),
         "direcciones": [{k: v for k, v in d.items() if k != "por_diana"} for d in direcciones],
@@ -807,7 +888,8 @@ def escenario_sintetico(
     eco_prob: float = 1.0,
     celdas: Sequence[int] = (0, 1, 2),
     por_celula: int = POR_CELULA,
-) -> tuple[dict[str, dict[str, int]], dict[str, list[tuple[int, frozenset[str]]]]]:
+    firma: int = 0,
+) -> tuple[dict[str, dict[str, int]], dict[str, list[tuple[int, frozenset[str]]]], list[str]]:
     """Mundo de juguete para calibrar los umbrales del criterio 1, sin GPU.
 
     `eco = 0` es el NULO PURO: nada depende de la entrada, cada gen tiene la
@@ -827,15 +909,20 @@ def escenario_sintetico(
     prop = prop / prop.sum()
     plantados = genes[:eco]
     signos: dict[str, dict[str, int]] = {}
+    reservados = set(plantados)
     replicas: dict[str, list[tuple[int, frozenset[str]]]] = {}
     for t in range(n_targets):
         target = f"T{t:04d}"
+        # Genes propios de esta diana: fuera del bloque del eco, y distintos en
+        # cada diana, asi que su presencia depende de la entrada por construccion.
+        ini = eco + t * firma
+        propios = [g for g in genes[ini : ini + firma] if g not in reservados] if firma else []
         filas: list[tuple[int, frozenset[str]]] = []
         for c in celdas:
             for _ in range(por_celula):
                 sorteo = rng.choice(n_genes, size=min(largo, n_genes), replace=False, p=prop)
                 puestos = {g for g in plantados if eco_prob >= 1.0 or rng.random() < eco_prob}
-                lista = puestos | {genes[i] for i in sorteo}
+                lista = puestos | set(propios) | {genes[i] for i in sorteo}
                 filas.append((c, frozenset(lista)))
         replicas[target] = filas
         votos: dict[str, list[int]] = defaultdict(list)
@@ -843,7 +930,7 @@ def escenario_sintetico(
             for g in lista:
                 votos[g].append(-1)
         signos[target] = _resolver_signos(votos)
-    return signos, replicas
+    return signos, replicas, plantados
 
 
 def run_calibracion(args: argparse.Namespace) -> int:
@@ -858,8 +945,15 @@ def run_calibracion(args: argparse.Namespace) -> int:
         for n_targets in args.n_targets:
             for forma in args.forma:
                 for eco in args.eco:
-                    signos, replicas = escenario_sintetico(
-                        n_genes, n_targets, args.largo, eco, forma, args.semilla, eco_prob=args.eco_prob
+                    signos, replicas, plantados = escenario_sintetico(
+                        n_genes,
+                        n_targets,
+                        args.largo,
+                        eco,
+                        forma,
+                        args.semilla,
+                        eco_prob=args.eco_prob,
+                        firma=args.firma,
                     )
                     mitad_a, mitad_b = split_halves(sorted(signos))
                     excesos: list[float] = []
@@ -873,6 +967,21 @@ def run_calibracion(args: argparse.Namespace) -> int:
                             nulo = perm_null_frac_inv(replicas[target], celdas, inv, n_perm=args.n_perm, target=target)
                             if f_obs is not None and nulo["median"] is not None:
                                 excesos.append(f_obs - nulo["median"])
+                    # Variante por dispersion (§32.7): se mide en el mismo
+                    # barrido y se le exige discriminar en LAS DOS direcciones.
+                    exc_disp: list[float] = []
+                    inv_disp_global: set[str] = set()
+                    for estimacion, puntuacion in ((mitad_a, mitad_b), (mitad_b, mitad_a)):
+                        disp = dispersion_por_gen(replicas, estimacion)
+                        inv_d = set(invariant_set_dispersion(disp, args.p_min, args.phi_max))
+                        inv_disp_global |= inv_d
+                        azar = chance_level(inv_d, n_genes) or 0.0
+                        for target in puntuacion:
+                            brazo = arm_consenso(replicas[target], celdas)
+                            f = frac_in(brazo, inv_d)
+                            if f is not None:
+                                exc_disp.append(f - azar)
+                    plant = set(plantados)
                     fila = {
                         "n_genes": n_genes,
                         "n_targets": n_targets,
@@ -882,12 +991,24 @@ def run_calibracion(args: argparse.Namespace) -> int:
                         "n_consenso_mediana": int(np.median(largos)) if largos else None,
                         "exceso": _med_iqr(excesos),
                         "p": rec.wilcoxon_signed_rank(excesos)["p"],
+                        "n_inv_dispersion": len(inv_disp_global),
+                        "precision_vs_plantado": (
+                            None if not inv_disp_global else len(inv_disp_global & plant) / len(inv_disp_global)
+                        ),
+                        "recall_vs_plantado": (None if not plant else len(inv_disp_global & plant) / len(plant)),
+                        "exceso_dispersion": _med_iqr(exc_disp),
+                        "p_dispersion": rec.wilcoxon_signed_rank(exc_disp)["p"],
                     }
                     filas_out.append(fila)
                     print(
                         f"n_genes={n_genes:>6} dianas={n_targets:>3} forma={forma:<9} eco={eco:>3} "
                         f"|consenso|={fila['n_consenso_mediana']:>5} "
-                        f"exceso={_fmt(fila['exceso']['median'], '+.4f')} p={_fmt(fila['p'], '.2e')}"
+                        f"perm={_fmt(fila['exceso']['median'], '+.4f')} p={_fmt(fila['p'], '.2e')} | "
+                        f"disp |INV|={fila['n_inv_dispersion']:>4} "
+                        f"prec={_fmt(fila['precision_vs_plantado'], '.2f')} "
+                        f"rec={_fmt(fila['recall_vs_plantado'], '.2f')} "
+                        f"exceso={_fmt(fila['exceso_dispersion']['median'], '+.4f')} "
+                        f"p={_fmt(fila['p_dispersion'], '.2e')}"
                     )
     nulos = [f["exceso"]["median"] for f in filas_out if f["eco_plantado"] == 0 and f["exceso"]["median"] is not None]
     ecos = [f["exceso"]["median"] for f in filas_out if f["eco_plantado"] > 0 and f["exceso"]["median"] is not None]
@@ -990,6 +1111,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     cal.add_argument("--n-perm", type=int, default=N_PERM)
     cal.add_argument("--semilla", type=int, default=SEED_PERM)
+    cal.add_argument("--firma", type=int, default=0, help="genes propios de cada diana (dependencia de la entrada)")
+    cal.add_argument("--p-min", type=float, default=0.5, help="marginal minima de INV por dispersion")
+    cal.add_argument("--phi-max", type=float, default=0.5, help="dispersion maxima de INV")
     cal.add_argument("--out", type=Path, required=True)
     cal.set_defaults(func=run_calibracion)
 

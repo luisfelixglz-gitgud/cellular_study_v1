@@ -18,6 +18,7 @@ Ademas se vigilan las dos decisiones de diseno que hacen honesto el resultado:
 
 from __future__ import annotations
 
+import itertools
 import json
 
 import numpy as np
@@ -33,8 +34,8 @@ from scripts import invariant_echo_audit as iea
 def test_constantes_prerregistradas_no_se_mueven():
     assert iea.F_INV == 0.90
     assert iea.TOP_INV == 1000
-    assert iea.C1_SI == 0.10
-    assert iea.C1_NO == 0.03
+    assert iea.P_BRAZO_POR_K == (0.0, 0.0, 0.0, 0.4, 0.8, 1.0, 1.0)
+    assert not hasattr(iea, "C1_SI") and not hasattr(iea, "C1_NO")
     assert iea.N_PERM == 200
     assert iea.SEED_PERM == 20261222
     assert iea.C2_FRAC_SI == pytest.approx(2 / 3)
@@ -165,15 +166,34 @@ def test_sign_flip_precision_descarta_verdad_de_signo_cero():
 # --------------------------------------------------------------------------
 
 
-def test_c1_umbrales_y_zona_indeterminada():
-    assert iea.verdict_c1(0.20, 0.01)["verdict"] == "SI"
-    assert iea.verdict_c1(iea.C1_SI, 0.01)["verdict"] == "SI"  # el umbral es ">="
-    assert iea.verdict_c1(0.02, 0.01)["verdict"] == "NO"
-    assert iea.verdict_c1(iea.C1_NO, 0.01)["verdict"] == "NO"
-    assert iea.verdict_c1(0.06, 0.01)["verdict"] == "INDETERMINADO"
-    # Sin significacion no hay SI, por grande que sea la mediana.
-    assert iea.verdict_c1(0.40, 0.20)["verdict"] == "NO"
-    assert iea.verdict_c1(None, 0.01)["verdict"] == "SIN_DATOS"
+def test_c1_no_emite_veredicto_y_no_tiene_umbrales():
+    """§32.5: suspendido como puerta; publica el numero, no una decision."""
+    for med, q in ((0.20, 0.01), (0.02, 0.01), (0.40, 0.20), (None, 0.01), (0.06, None)):
+        salida = iea.verdict_c1(med, q)
+        assert salida["verdict"] == "DESCRIPTIVO"
+        assert "suspendido" in salida["nota"]
+
+
+def test_el_techo_del_criterio_1_es_combinatorio_no_empirico():
+    """Los 15 repartos de 6 replicas en 3 celulas x 2, contados a mano.
+
+    Es la razon POR LA QUE se suspende el criterio 1, y sustituye al barrido de
+    `calibracion` como justificacion: con el generador i.i.d. el valor observado
+    es un sorteo del propio nulo, asi que ese barrido no podia probar nada.
+    """
+    repartos = set()
+    for a in itertools.combinations(range(6), 2):
+        resto = [r for r in range(6) if r not in a]
+        for b in itertools.combinations(resto, 2):
+            c = tuple(r for r in resto if r not in b)
+            repartos.add(tuple(sorted([a, b, tuple(sorted(c))])))
+    assert len(repartos) == 15
+    for k, esperada in enumerate(iea.P_BRAZO_POR_K):
+        presentes = set(range(k))
+        enteras = sum(1 for rep in repartos if all(any(r in presentes for r in par) for par in rep))
+        assert enteras / len(repartos) == pytest.approx(esperada), k
+    # k >= 5 => el gen esta en el brazo bajo TODAS las permutaciones => exceso 0.
+    assert iea.P_BRAZO_POR_K[5] == 1.0 and iea.P_BRAZO_POR_K[6] == 1.0
 
 
 # --------------------------------------------------------------------------
@@ -355,7 +375,9 @@ def test_pooled_flip_pesa_por_inversiones_y_la_mediana_no():
 
 
 def test_escenario_sintetico_nulo_puro_no_genera_exceso():
-    signos, replicas = iea.escenario_sintetico(n_genes=600, n_targets=12, largo=120, eco=0, forma="zipf", semilla=7)
+    signos, replicas, _plantados = iea.escenario_sintetico(
+        n_genes=600, n_targets=12, largo=120, eco=0, forma="zipf", semilla=7
+    )
     mitad_a, mitad_b = iea.split_halves(sorted(signos))
     inv = set(iea.invariant_set(signos, mitad_a)["umbral"])
     excesos = []

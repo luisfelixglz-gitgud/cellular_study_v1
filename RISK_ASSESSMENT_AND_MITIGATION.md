@@ -2631,7 +2631,7 @@ De ahí se sigue sin suponer nada:
 
 **Zona indeterminada declarada por adelantado:** cualquier valor entre los dos umbrales de una fila se
 reporta como **`INDETERMINADO`**, no se redondea hacia el resultado que convenga. Los umbrales viven como
-constantes del módulo (`C1_SI`, `C1_NO`, `C2_SI`, `C3_ALPHA`, `C4_SI`, `C4_NO`) y
+constantes del módulo (`C2_SI`, `C3_ALPHA`, `C4_SI`, `C4_NO`; el criterio 1 ya no lleva umbral, §32.5) y
 `tests/test_decoder_floor_audit.py` se pone rojo si alguien los mueve.
 
 **Veredicto conjunto:**
@@ -2741,7 +2741,7 @@ sin `INV`, `gain_sin_inv`, `flip_precision` sin `INV` sobre el consenso y sobre 
 
 **Zona indeterminada declarada por adelantado:** cualquier valor entre los dos umbrales de una fila se
 reporta como `INDETERMINADO` y no se redondea hacia lo que convenga. Los umbrales viven como constantes del
-módulo (`C1_SI`, `C1_NO`, `C2_FRAC_SI`, `C2_FRAC_NO`, `C4_SI`, `C4_NO`, `C5_MIN`, `C5_NO_EVAL`) y
+módulo (`C2_FRAC_SI`, `C2_FRAC_NO`, `C4_SI`, `C4_NO`, `C5_MIN`, `C5_NO_EVAL`; el criterio 1 ya no lleva umbral, §32.5) y
 `tests/test_invariant_echo_audit.py` se pone rojo si alguien las mueve.
 
 **Veredicto conjunto:**
@@ -2781,7 +2781,7 @@ frecuencia de nombrado, así que el criterio no separa «invariante a la entrada
 tiende a salir SÍ aunque la hipótesis sea falsa. La revisión independiente lo **midió** sobre el head
 `f487696`: en un mundo sintético donde nada depende de la entrada, el criterio 1 sale SÍ en **27 de 27**
 escenarios (2.000 / 8.000 / 18.238 genes nombrables × 20 / 40 / 95 dianas × tres formas de propensión), con
-medianas entre **+0.6024** y **+0.8335** contra un umbral de NO de `+0.05`. El propietario aprobó la
+medianas entre **+0.6024** y **+0.8335** contra el umbral de NO que entonces tenía, `+0.05`. El propietario aprobó la
 enmienda el 2026-12-22 («enmienda el criterio 1»).
 
 **Qué se permuta en el nulo, y qué queda fijo** (para poder auditarlo sin leer el código). Se permutan **las
@@ -2791,19 +2791,49 @@ réplicas aparece cada gen**. Lo único que se destruye es que dos réplicas com
 permutaciones, semilla `20261222` mezclada con el nombre de la diana (el resultado no depende del orden de
 recorrido).
 
-**Resultado medido del propio nulo, y por qué el criterio 1 deja de ser puerta.** El subcomando
-`invariant_echo_audit.py calibracion` planta escenarios y mide el estadístico. Medido el 2026-12-22, 12
-escenarios (8.000 y 18.238 genes × tres formas × eco plantado de 0 y 50 genes, 100 permutaciones, listas de
-consenso de 1 a 100 genes): el exceso sobre el nulo se queda en **|exceso| ≤ 0.0030 y ningún `p < 0.05`**,
-**tanto con eco plantado como sin él**. Repetido con el eco presente solo en una fracción de las réplicas
-(`--eco-prob` 1.0, 0.8 y 0.5): igual, `+0.0000` a `−0.0030`. La razón es estructural y se sigue del diseño:
-un gen invariante aparece en casi todas las réplicas, y con dos réplicas por célula **ninguna permutación
-puede sacarlo del brazo de consenso**, así que observado y nulo coinciden.
+**Por qué el criterio 1 deja de ser puerta: el techo es COMBINATORIO, no empírico.** Con 6 réplicas
+repartidas 2 por célula hay **15 repartos distintos** (90 con las células etiquetadas). Contados
+exactamente, no estimados, la probabilidad de que un gen presente en `k` réplicas caiga en el brazo de
+consenso bajo una permutación de etiquetas es `0, 0, 0, 2/5, 4/5, 1, 1` para `k = 0 … 6`
+(`P_BRAZO_POR_K` en `scripts/invariant_echo_audit.py`, congelado por
+`test_el_techo_del_criterio_1_es_combinatorio_no_empirico`). **A partir de `k = 5` vale 1**: el gen está en
+el brazo bajo todas las permutaciones, así que su aporte al exceso sobre el nulo es **idénticamente cero por
+aritmética**. Y el eco que describen Dong et al. es por definición `k = 6`. El estadístico solo tiene margen
+en `k = 3` y `k = 4`, que es justo donde el eco no vive. Por eso el criterio 1 **no lleva umbrales**: los
+`C1_SI`/`C1_NO` que tuvo brevemente eran inalcanzables por construcción y dejarlos invitaría a leer más
+tarde que el criterio «falló empíricamente», cuando su techo es aritmético.
 
-**Conclusión, y es la que importa:** el contraste crudo dice SÍ aunque la hipótesis sea falsa y el nulo
-permutado dirá NO aunque sea verdadera. El criterio 1 no se arregla moviendo umbrales. Por eso **se suspende
-como puerta** y pasa a reportarse como **descriptivo**: `frac_inv_c3`, `frac_inv_c1`, el exceso sobre el
-nulo y, siempre al lado, el azar `|INV| / |genes nombrables|`. El veredicto descansa en el **criterio 2**,
+**El barrido de `calibracion` NO prueba esto, y consta para que nadie lo cite como prueba.**
+`escenario_sintetico` planta el eco metiendo cada gen en cada réplica de forma independiente con
+probabilidad `eco_prob`, y eso es exactamente intercambiable entre réplicas: el valor observado es un sorteo
+del **propio** nulo, así que el exceso sale cero funcione o no el estadístico. El generador es inerte, no el
+estadístico. Medido por la revisión independiente con las mismas réplicas **colocadas para cubrir las tres
+células** (concordancia real entre células, que es el eje que importa): el exceso sube a **+0.585 en `k = 3`
+y +0.155 en `k = 4`**, y sigue siendo **cero en `k ≥ 5`** en los dos modos. Las variantes `--eco-prob` 0.8 y
+0.5 bajan el recuento de réplicas, no la concordancia entre células, así que en ese eje siguen siendo todo o
+nada. El barrido sirve, pues, para calibrar estadísticos que no permutan; para el criterio 1 la
+justificación es la combinatoria de arriba.
+
+**Segunda alternativa medida, y tampoco sirve como puerta.** Antes de dar el criterio por imposible se midió
+un contraste que no compara brazos: para cada gen, su patrón de presencia entre dianas contra un nulo
+**binomial con su propia tasa marginal** estimada fuera de muestra (`dispersion_por_gen` y
+`invariant_set_dispersion`, que quedan en el script como **descriptivos**). Un gen cuya presencia depende de
+la entrada queda sobredispersado (`phi >> 1`); uno que el decoder emite pase lo que pase queda en `phi ~ 0`.
+Discrimina bien en tasas medias —medido aquí: un gen de firma presente en **6 de 6** réplicas de **su** diana
+y ausente fuera da `phi = 2.08`, `p = 0.108`, y **no** entra en `INV`, que es exactamente separar «nombrado a
+menudo» de «invariante a la entrada»—, y la revisión independiente lo midió entre 0.2 y 0.8 de tasa con
+**89-100 % de aciertos y 5-13 % de falsos positivos**. Pero **se derrumba justo en el techo, que es donde
+vive el eco**: a tasa 0.95 queda en **56 % de potencia con 22 % de falsos positivos** y a 0.98 en **26 %
+contra 23 %**, indistinguible, porque un gen que sale siempre no tiene varianza que repartir; además el
+nominal del 5 % no se sostiene en los extremos estimando la marginal en una mitad finita. Solo sería puerta
+restringiéndolo de antemano a una **banda de tasa declarada**, y entonces respondería a una pregunta más
+estrecha que la de §32.
+
+**Conclusión, y es la que importa:** el contraste crudo dice SÍ aunque la hipótesis sea falsa; el nulo
+permutado no puede moverse donde el eco vive; y el contraste binomial pierde potencia precisamente ahí. El
+criterio 1 no se arregla moviendo umbrales, y queda **suspendido como puerta** y medido contra **dos**
+alternativas, no una. Pasa a reportarse como **descriptivo**: `frac_inv_c3`, `frac_inv_c1`, el exceso sobre
+el nulo y, siempre al lado, el azar `|INV| / |genes nombrables|`. El veredicto descansa en el **criterio 2**,
 que la revisión independiente midió **específico** (con ganancia genuina y sin eco, `gain_sin_inv / gain`
 sale 1.42–1.63: excluir `INV` incluso sube la ganancia, porque esos genes son relleno neutro en los dos
 brazos) y **sensible** (con un grupo fijo que explica toda la ganancia, `INV` capturó el 100 % del grupo
@@ -2833,13 +2863,25 @@ mediana, que es lo prerregistrado.
 
 ### 32.6 Lo que todavía no ha ejercitado nadie, y de qué está a la espera
 
-**El cálculo está a la espera de DATOS, no de GPU ni de permisos.** Medido en la máquina del propietario el
-2026-12-22: en su disco solo están la verdad de K562 (`K562_gwps_raw_bulk_01.h5ad`, 357 MB, en
-`runs/`) y, de lotes, `holdout` (4 JSON) y `holdout_k562_efecto25` (25 JSON), que es el lote viejo de otro
-contrato y por §4w no se mezcla. `holdout_k562_oficial` (61 dianas), los de HepG2 y RPE1 y los 95 de Tahoe
-están en Drive, y los `.h5ad` de HepG2 y RPE1 no están en el disco. Así que §32 se mergea y el `audit` de los
-cuatro dominios espera a que esos directorios bajen.
+**Qué está en el disco y qué no, separando lo que bloquea de lo que no.** Corrección de una nota anterior
+de esta misma sección, que miraba solo `data/`: los lotes **sí** están, en `runs/`. Medido en la máquina del
+propietario el 2026-12-22: `holdout_k562_cellidx_nf4` (61), `holdout_hepg2_cellidx_nf4` (35),
+`holdout_rpe1_cellidx_nf4` (39), `holdout_tahoe_a549_cellidx_nf4` (95),
+`holdout_tahoe_a549_cell0_m6_nf4` (95), `tahoe_smiles_canonical_n10_bf16` (10),
+`tahoe_smiles_randomized_n10_bf16` (10), `centinela_nf4` (1), `informes_nf4` (2), `smiles_panel_n10` (3).
+Los dos de Tahoe son los **brazos 3×2 y 1×6 del control de §25**, no dos lotes intercambiables: no van en el
+mismo informe. De verdad solo está `K562_gwps_raw_bulk_01.h5ad`; el barrido cubrió el disco entero y **no
+hay `.h5ad` de HepG2 ni de RPE1**.
 
+De ahí, qué se puede correr hoy y qué no:
+
+- **El criterio 1 descriptivo y el conjunto `INV` solo cuentan presencia de genes entre réplicas, así que no
+  necesitan verdad: se pueden correr ya en los cuatro dominios.**
+- **El criterio 2 compara acierto direccional con y sin `INV`, así que necesita verdad: hoy solo es
+  calculable en K562 y en lo que Tahoe use como verdad.** HepG2 y RPE1 quedan bloqueados hasta que bajen sus
+  `.h5ad`, y por §32.3 un dominio sin criterio 2 no entra en el criterio 3 (réplica entre dominios), que
+  seguirá dando `SIN_DATOS` mientras no haya tres.
+- El lote viejo `holdout_k562_efecto25` es de otro contrato y por §4w no se mezcla con ninguno de estos.
 
 `delta_con` pasa por el `ExpressionDecoder` y necesita `torch`, que no está ni en este contenedor ni en la
 CI. Los tests cubren las funciones puras; **el camino real del decoder en este script no lo ha ejercitado
