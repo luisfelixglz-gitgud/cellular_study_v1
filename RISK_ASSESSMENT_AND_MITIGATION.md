@@ -2489,3 +2489,105 @@ ambas precisiones (`bf16` en L4 sin offload y `NF4` en RTX 5070), manteniendo lo
     en consenso `3c`, `NF4` mantiene una ligera ventaja (`86.14 %` vs `84.96 %`, **`+1.78 pp`**, `64/95`, **`p = 1.42 × 10⁻⁶`**),
     acompañada explícitamente de una cobertura de consenso ligeramente más conservadora (mediana **`270` genes**
     retenidos en `NF4` vs **`303` genes** en `bf16`, trade-off precisión–cobertura).
+
+---
+
+> **§30 está reservada** para la corrección FDR de §28 y §29 (hallazgo 7 de la auditoría del PR #126),
+> ya calculada y pendiente de su propio PR. No se ocupa aquí para no renumerar después.
+
+---
+
+## 31. Prerregistro: ¿explica el suelo de expresión cero del decoder el fallo de RPE1? (2026-12-22)
+
+**Aprobado por el propietario el 2026-12-22 antes de calcular nada.** Motivado por un comentario público
+de un tercero cuyo artículo **no está publicado y no tiene DOI**, así que esa afirmación es `[hipotesis]`,
+no es citable y **no entra en el manuscrito**. Lo que sí es nuestro y verificable es el mecanismo: está en
+nuestro propio código.
+
+### 31.1 Mecanismo, leído del repositorio
+
+En `biolab/cellgemma.py` (`load_control_cell`) la línea base es
+
+```python
+np.maximum(0.0, ctrl_expr + mean_delta_global)
+```
+
+y la predicción final es `(baseline + residual) − ctrl_expr` (`scripts/truncation_sweep.py`, `delta_con`).
+De ahí se sigue sin suponer nada:
+
+- Donde `ctrl_expr + mean_delta_global < 0`, el `max(0, ·)` **recorta** y el prior global pierde su parte
+  negativa **exactamente en los genes de expresión de control baja**.
+- Con el recorte activo la predicción queda acotada por abajo en `residual − ctrl_expr`: no se puede
+  predecir una bajada mayor que el silenciamiento total, mientras que por arriba no hay tope. El recorte
+  es **asimétrico** entre genes al alza y a la baja.
+- **RPE1 es una línea sana no tumoral**, con otra distribución basal. Si el mecanismo es real, debería
+  recortar más que `k562`, `hepg2` o `tahoe`, y eso explicaría que pierda el criterio primario (`16/39`,
+  `−0.0158`, RISK §23).
+
+### 31.2 Qué se mide, y con qué (`scripts/decoder_floor_audit.py`)
+
+**Ningún nivel usa la GPU, ni logits, ni estados ocultos, ni genera nada nuevo.**
+
+- **Nivel A (propiedad del dataset).** Solo `controls_sample.json` y
+  `decoders/<dataset>/mean_delta_global.json`. Da `frac_clip` y `frac_neg_prior_clipped` (denominador
+  honesto: de las entradas que el prior quiere bajar, cuántas acaban en recorte duro), global y
+  restringido al conjunto de consenso. **El nivel A no tiene precisión**, y se declara en el informe en
+  vez de inventar un reparto: `ctrl_expr` y `mean_delta_global` son **entradas**, idénticas en `bf16` y en
+  `NF4`. La regla de §5.1 se aplica donde hay generación, que es el nivel B.
+- **Nivel B (asimetría del error).** Sobre los lotes **ya generados**. Separa la exactitud direccional
+  entre los genes que la verdad pone al alza y los que pone a la baja (`asimetria = err_down − err_up`),
+  y correlaciona el margen por diana con la fracción de genes recortados dentro del consenso de esa diana.
+  **Una precisión por corrida y por informe**; el script se niega a escribir dos precisiones en el mismo
+  `--out` y a emitir un veredicto que las mezcle.
+
+### 31.3 Criterios sí/no, fijados ANTES de calcular
+
+| # | Pregunta | **SÍ** | **NO** |
+|---|---|---|---|
+| 1 | ¿RPE1 recorta más que los demás? | `frac_clip(rpe1)` ≥ **1.5×** el máximo de `k562`/`hepg2`/`tahoe` | ≤ **1.1×** ese máximo |
+| 2 | ¿El recorte alcanza la escala descrita? | `frac_neg_prior_clipped` ≥ **0.65** en algún dataset | < 0.65 en los cuatro |
+| 3 | ¿El error es asimétrico alza/baja? | `asimetria > 0` y Wilcoxon `q < 0.05` tras BH **dentro de cada precisión** | `q ≥ 0.05`, o signo negativo |
+| 4 | ¿El recorte explica las derrotas por diana? | `rho_clip ≤ −0.30` con `p < 0.05` en RPE1 | `|rho_clip| ≤ 0.15`, o `p ≥ 0.05` |
+| 5 | ¿Replica en los otros dominios? | mismo signo en **3 de 4** datasets | signos mezclados |
+
+**Zona indeterminada declarada por adelantado:** cualquier valor entre los dos umbrales de una fila se
+reporta como **`INDETERMINADO`**, no se redondea hacia el resultado que convenga. Los umbrales viven como
+constantes del módulo (`C1_SI`, `C1_NO`, `C2_SI`, `C3_ALPHA`, `C4_SI`, `C4_NO`) y
+`tests/test_decoder_floor_audit.py` se pone rojo si alguien los mueve.
+
+**Veredicto conjunto:**
+
+- **`SUELO_EXPLICA_RPE1`** si 1 y 4 dan SÍ.
+- **`SUELO_CONTRIBUYE`** si 3 da SÍ pero 1 o 4 dan NO: hay asimetría real, pero no es lo que tumba RPE1.
+- **`SUELO_DESCARTADO`** si 1 y 4 dan NO. Entonces el fallo de RPE1 se mantiene como heterogeneidad real
+  entre dominios (IC de la tasa de victorias `[0.256, 0.579]`, Fisher contra K562 `p = 0.0131`).
+
+**Qué NO hace este prerregistro.** No corrige el suelo, no toca `delta_con`, no sube `DATASET_VERSION` y
+no regenera ningún lote. **Mide.** Si sale `SUELO_EXPLICA_RPE1`, corregirlo cambiaría todas las cifras
+publicadas: eso sería otra decisión y otro PR.
+
+### 31.4 Precondición medida antes de aprobar (descriptiva, NO es el criterio 1)
+
+Sobre `shared_data/{hepg2,rpe1}_controls_sample.json`, que son los únicos controles versionados en el
+repositorio (`main 63879d4`), con `18 238` genes y 3 células cada uno:
+
+| | `hepg2` | `rpe1` | ratio |
+|---|---|---|---|
+| mediana de `ctrl_expr` | `0.0000` | `0.0000` | — |
+| fracción con `ctrl_expr ≤ 0.1` | `0.8017` | `0.8367` | **1.044** |
+| fracción con `ctrl_expr ≤ 0.5` | `0.8156` | `0.8506` | **1.043** |
+
+Dos lecturas, y las dos van escritas aquí antes de ver ningún `frac_clip`:
+
+1. La precondición del mecanismo es **enorme en los dos**: en torno al **80 %** de los genes tienen
+   `ctrl_expr` exactamente `0`, así que para cualquiera de ellos con `mean_delta_global < 0` el recorte
+   está **garantizado**. Es verosímil que `frac_neg_prior_clipped` sea alta en todos los datasets, lo que
+   apuntaría a `SUELO_CONTRIBUYE` antes que a `SUELO_EXPLICA_RPE1`.
+2. La diferencia entre RPE1 y HepG2 es de **1.04×**, por **debajo** incluso del umbral de NO del criterio 1
+   (`1.1×`). Si el `frac_clip` con el prior sigue a la precondición, el criterio 1 saldrá NO o
+   INDETERMINADO.
+
+**Esto no cambia ningún criterio.** Se deja escrito porque medir una precondición y callarla hasta ver si
+favorece la hipótesis es justo lo que un prerregistro existe para impedir. Faltan `k562` y `tahoe`, cuyos
+controles no están versionados, y falta `mean_delta_global.json` en los cuatro: sin él no se puede
+calcular `frac_clip` ni, por tanto, el criterio 1.
