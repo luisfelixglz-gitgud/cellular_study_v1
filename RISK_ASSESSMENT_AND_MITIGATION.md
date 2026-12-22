@@ -2511,8 +2511,11 @@ contrastada contra `scipy.stats.false_discovery_control` en la auditoría del PR
 
 **Criterio de familia, fijado antes de calcular:**
 
-1. **Una familia por precisión.** Mezclar `bf16` y `NF4` rompe el invariante de `§5.1` y además contaría
-   dos veces la misma hipótesis biológica, inflando `m` al doble.
+1. **Una familia por precisión, para las pruebas que viven dentro de una precisión.** Mezclar `bf16` y
+   `NF4` rompe el invariante de `§5.1` y además contaría dos veces la misma hipótesis biológica, inflando
+   `m` al doble. Los contrastes **entre** precisiones prueban otra cosa —no cómo se comporta una precisión,
+   sino si las dos difieren—, así que forman la quinta familia (`m = 2`), que no es la de `bf16` ni la de
+   `NF4`.
 2. **La familia la definen las hipótesis distintas, no los `p` impresos.** Dos lecturas del mismo
    contraste (signos y Wilcoxon) cuentan una sola vez.
 3. **Los dos jaccard de `§29` quedan fuera:** `precision_jaccard_paired.py` ya los imprime como `q` de su

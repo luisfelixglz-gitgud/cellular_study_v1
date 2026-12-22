@@ -5,17 +5,24 @@ sobre la familia real de pruebas, mientras que `§23`/`§24` si aplican la corre
 
 Reglas que fija este script, y que el test blinda:
 
-1. **Una familia por precision.** Mezclar `bf16` y `NF4` en una sola familia rompe el invariante del
-   proyecto (`RISK §5.1`: los resultados de precisiones distintas nunca comparten informe ni fichero) y
-   ademas inflaria `m` al doble contando dos veces la misma hipotesis biologica.
+1. **Una familia por precision, para las pruebas que viven DENTRO de una precision.** Mezclar `bf16` y
+   `NF4` en una sola familia rompe el invariante del proyecto (`RISK §5.1`: los resultados de precisiones
+   distintas nunca comparten informe ni fichero) y ademas inflaria `m` al doble contando dos veces la misma
+   hipotesis biologica. Los contrastes ENTRE precisiones son otra hipotesis -no «como se comporta esta
+   precision» sino «difieren las dos»-, asi que forman una quinta familia aparte (`s29_cross`, `m = 2`),
+   que no es la de `bf16` ni la de `NF4`.
 2. **La familia se define por hipotesis distintas, no por `p` impresos.** Dos lecturas de la misma
    hipotesis (p. ej. signos y Wilcoxon del mismo contraste) cuentan una sola vez.
 3. **Los dos valores de jaccard de `§29` NO entran.** `precision_jaccard_paired.py` ya los imprime como
    `q` de su propia familia (`3.75e-8` y `0.0659`): volver a corregirlos seria corregir dos veces.
 
-Los `p` de entrada se transcriben de `RISK_ASSESSMENT_AND_MITIGATION.md` (`§28` y `§29`) y cada uno lleva
-anotada la linea de la que sale. La funcion `bh_fdr` es la del repositorio (`biolab/analytics.py`),
-contrastada contra `scipy.stats.false_discovery_control` en la auditoria del PR #126.
+Los `p` de entrada se transcriben de `RISK_ASSESSMENT_AND_MITIGATION.md`: los de `s28_*` del listado de
+resultados pareados de `§28` y los de `s29_*` de los dos primeros bloques de `§29` mas su comparacion
+`canonical` vs `original`. No se anota el numero de linea de cada uno a proposito: las lineas se mueven con
+cada edicion de `RISK` y una referencia caducada es peor que ninguna. Quien los verifique compara contra la
+seccion, y `tests/test_fdr_smiles_sections.py` fija el `q` resultante de cada uno. La funcion `bh_fdr` es la
+del repositorio (`biolab/analytics.py`), contrastada contra `scipy.stats.false_discovery_control` en la
+auditoria del PR #126.
 
 Uso:
     uv run python scripts/fdr_smiles_sections.py            # tabla legible
