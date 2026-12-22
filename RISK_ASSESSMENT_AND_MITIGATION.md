@@ -2762,7 +2762,15 @@ que solo acepta `depth` y `core_control_only` (`biolab/truth_bulk.py`). El `pseu
 
 **Una familia por precisión** (`RISK §5.1`, el mismo criterio de `§30`). La corrida externa calculó un único
 BH sobre los cuatro dominios **mezclando `bf16` y `NF4`**; esa `q` no es comparable con nada publicado en
-`RISK` y se descarta. Lo que sigue recalcula la corrección con la `bh_fdr` del repositorio, separada:
+`RISK` y se descarta. Lo que sigue recalcula la corrección con la `bh_fdr` del repositorio, separada.
+**Corrección registrada, no borrada:** quien hizo esa corrida la reconoció sin discutirla en cuanto se le
+señaló, y queda escrita aquí porque un error corregido a la primera es parte del historial del dato, no algo
+que se tape.
+
+Los números de las dos tablas siguientes se han recalculado de forma independiente con la `bh_fdr` y las
+funciones de veredicto del propio repositorio (`verdict_c1` a `verdict_c5`, `overall_verdict`), partiendo de
+los `p` crudos y las medianas reportadas: `C1 NO` (`ratio 0.9511826501223999`), `C2 SI`, `C3 NO`, `C4 NO`,
+`C5 SI` y `SUELO_DESCARTADO`, idénticos a lo que se afirma abajo.
 
 **Familia `NF4` (`m = 4`):**
 
