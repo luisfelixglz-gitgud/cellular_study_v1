@@ -1,0 +1,408 @@
+{
+  "curva": [
+    {
+      "n_genes": 2000,
+      "n_targets": 20,
+      "forma": "zipf",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 158,
+      "exceso": {
+        "n": 20,
+        "median": 0.0,
+        "q25": -0.016193725160697003,
+        "q75": 0.007405899664176568
+      },
+      "p": 0.7439495148870138,
+      "n_inv_dispersion": 16,
+      "precision_vs_plantado": 0.0,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.06722124756335282,
+        "q25": 0.057787901089196354,
+        "q75": 0.07211848143512724
+      },
+      "p_dispersion": 8.844915021211924e-05
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 20,
+      "forma": "zipf",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 158,
+      "exceso": {
+        "n": 20,
+        "median": 0.0013298329099510897,
+        "q25": -0.015091650150882957,
+        "q75": 0.011995249223039073
+      },
+      "p": 0.9679000486136345,
+      "n_inv_dispersion": 19,
+      "precision_vs_plantado": 0.5263157894736842,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.07917304614563883,
+        "q25": 0.068857374153665,
+        "q75": 0.08602442504616417
+      },
+      "p_dispersion": 1.9073486328125e-06
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 20,
+      "forma": "uniforme",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 83,
+      "exceso": {
+        "n": 20,
+        "median": 0.0,
+        "q25": -0.0004621185252740214,
+        "q75": 0.00028806977336389133
+      },
+      "p": 0.6378701798979457,
+      "n_inv_dispersion": 0,
+      "precision_vs_plantado": null,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p_dispersion": null
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 20,
+      "forma": "uniforme",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 93,
+      "exceso": {
+        "n": 20,
+        "median": 0.0,
+        "q25": -0.004428341384863116,
+        "q75": 0.008805617761204608
+      },
+      "p": 0.9433920568226559,
+      "n_inv_dispersion": 10,
+      "precision_vs_plantado": 1.0,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.1025268817204301,
+        "q25": 0.09889819587628866,
+        "q75": 0.10642322097378276
+      },
+      "p_dispersion": 8.769942375590239e-05
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 40,
+      "forma": "zipf",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 159,
+      "exceso": {
+        "n": 40,
+        "median": 0.0,
+        "q25": -0.011224933196254033,
+        "q75": 0.010114153915277813
+      },
+      "p": 0.8034197910260048,
+      "n_inv_dispersion": 11,
+      "precision_vs_plantado": 0.0,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.048731822070145425,
+        "q25": 0.043459252157238726,
+        "q75": 0.0555896074077812
+      },
+      "p_dispersion": 3.556786934502587e-08
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 40,
+      "forma": "zipf",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 159,
+      "exceso": {
+        "n": 40,
+        "median": 0.0007527926177756106,
+        "q25": -0.011175255787071015,
+        "q75": 0.012773226873851712
+      },
+      "p": 0.8904209152438732,
+      "n_inv_dispersion": 12,
+      "precision_vs_plantado": 0.8333333333333334,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.06179937826820933,
+        "q25": 0.05671242331288344,
+        "q75": 0.06282298136645963
+      },
+      "p_dispersion": 3.5392104923095166e-08
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 40,
+      "forma": "uniforme",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 83,
+      "exceso": {
+        "n": 40,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p": 0.8870649234635408,
+      "n_inv_dispersion": 0,
+      "precision_vs_plantado": null,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p_dispersion": null
+    },
+    {
+      "n_genes": 2000,
+      "n_targets": 40,
+      "forma": "uniforme",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 93,
+      "exceso": {
+        "n": 40,
+        "median": -0.0005482456140350825,
+        "q25": -0.005558300395256913,
+        "q75": 0.0027189067299423844
+      },
+      "p": 0.22479555660594464,
+      "n_inv_dispersion": 10,
+      "precision_vs_plantado": 1.0,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.1025268817204301,
+        "q25": 0.09889819587628866,
+        "q75": 0.10800529510525636
+      },
+      "p_dispersion": 3.515478214167717e-08
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 20,
+      "forma": "zipf",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 98,
+      "exceso": {
+        "n": 20,
+        "median": 0.00045355587808418307,
+        "q25": -0.01413346861345649,
+        "q75": 0.010422693026379673
+      },
+      "p": 0.7959872153886274,
+      "n_inv_dispersion": 10,
+      "precision_vs_plantado": 0.0,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.0574454185520362,
+        "q25": 0.04922743983957219,
+        "q75": 0.07154476397178512
+      },
+      "p_dispersion": 8.819870204194477e-05
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 20,
+      "forma": "zipf",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 98,
+      "exceso": {
+        "n": 20,
+        "median": 0.0,
+        "q25": -0.017527326119427214,
+        "q75": 0.007284252434979502
+      },
+      "p": 0.981116590883351,
+      "n_inv_dispersion": 15,
+      "precision_vs_plantado": 0.6666666666666666,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.11726306240928883,
+        "q25": 0.1078045343137255,
+        "q75": 0.13297599023331524
+      },
+      "p_dispersion": 8.8323858630813e-05
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 20,
+      "forma": "uniforme",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 44,
+      "exceso": {
+        "n": 20,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p": null,
+      "n_inv_dispersion": 0,
+      "precision_vs_plantado": null,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p_dispersion": null
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 20,
+      "forma": "uniforme",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 54,
+      "exceso": {
+        "n": 20,
+        "median": 0.0,
+        "q25": -0.0034940600978337066,
+        "q75": 0.003432364281420873
+      },
+      "p": 0.8013004570259259,
+      "n_inv_dispersion": 10,
+      "precision_vs_plantado": 1.0,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 20,
+        "median": 0.18393518518518517,
+        "q25": 0.18309343434343434,
+        "q75": 0.19105769230769232
+      },
+      "p_dispersion": 8.222946701510733e-05
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 40,
+      "forma": "zipf",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 101,
+      "exceso": {
+        "n": 40,
+        "median": 0.0018735859728506998,
+        "q25": -0.007854050711193564,
+        "q75": 0.01727547432023213
+      },
+      "p": 0.27069234351074556,
+      "n_inv_dispersion": 5,
+      "precision_vs_plantado": 0.0,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.03852531886541024,
+        "q25": 0.03706114605171209,
+        "q75": 0.04031632653061224
+      },
+      "p_dispersion": 3.5104997102006475e-08
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 40,
+      "forma": "zipf",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 101,
+      "exceso": {
+        "n": 40,
+        "median": 0.0010716169267489806,
+        "q25": -0.007854050711193564,
+        "q75": 0.014588802513559776
+      },
+      "p": 0.3717929849795193,
+      "n_inv_dispersion": 11,
+      "precision_vs_plantado": 0.9090909090909091,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.10079081632653061,
+        "q25": 0.09560399551904405,
+        "q75": 0.10427139754726622
+      },
+      "p_dispersion": 3.545479057258573e-08
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 40,
+      "forma": "uniforme",
+      "eco_plantado": 0,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 43,
+      "exceso": {
+        "n": 40,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p": null,
+      "n_inv_dispersion": 0,
+      "precision_vs_plantado": null,
+      "recall_vs_plantado": null,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.0,
+        "q25": 0.0,
+        "q75": 0.0
+      },
+      "p_dispersion": null
+    },
+    {
+      "n_genes": 8000,
+      "n_targets": 40,
+      "forma": "uniforme",
+      "eco_plantado": 10,
+      "eco_prob": 1.0,
+      "n_consenso_mediana": 53,
+      "exceso": {
+        "n": 40,
+        "median": 0.0,
+        "q25": -0.0034940600978337066,
+        "q75": 0.003527656829543639
+      },
+      "p": 0.8370275207738181,
+      "n_inv_dispersion": 10,
+      "precision_vs_plantado": 1.0,
+      "recall_vs_plantado": 1.0,
+      "exceso_dispersion": {
+        "n": 40,
+        "median": 0.18742924528301888,
+        "q25": 0.18309343434343434,
+        "q75": 0.19105769230769232
+      },
+      "p_dispersion": 3.2032710547059055e-08
+    }
+  ],
+  "resumen": {
+    "max_exceso_nulo_puro": 0.0018735859728506998,
+    "min_exceso_con_eco": -0.0005482456140350825
+  }
+}
