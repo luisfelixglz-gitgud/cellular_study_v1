@@ -56,13 +56,15 @@ docs = [
 # registra en el informe. Fuera de `default-groups`: ningun test la importa y
 # son ~100 MB que la CI no necesita descargar en cada job.
 #
-# PROCEDENCIA, y leasela entera antes de citarla: el propietario declaro
-# `rdkit 2026.09.3` el 2026-12-22, que coincide con lo que resuelve este lock.
-# PERO lo midio desde `C:\WINDOWS\system32`, fuera del proyecto, y `uv` le
-# aviso de que `--group chem` no tiene efecto ahi. Asi que ese numero es el
-# RDKit GLOBAL de su maquina, NO se ha comprobado que sea el del entorno que
-# genero los lotes de §28-§29, y queda como version DECLARADA, no verificada.
-# Para cerrarlo hay que repetir el comando desde el clon del repositorio.
+# PROCEDENCIA VERIFICADA (2026-12-22): medido desde el clon del repositorio,
+# `uv run python` y `.venv\Scripts\python` dan los dos **rdkit 2026.09.3**, que
+# es lo que resuelve este lock. Esa es, por tanto, la version del entorno que
+# genero los lotes de §28-§29.
+#
+# Y deja a la vista el agujero que este grupo cierra: RDKit YA estaba en el
+# `.venv` sin estar en `uv.lock`, asi que hasta ahora la version que decidia el
+# SMILES canonico dependia de un `pip install` manual que no constaba en ningun
+# sitio. Un clon limpio no la reproducia.
 chem = [
     "rdkit>=2024.3",
 ]
