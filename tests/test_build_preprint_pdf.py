@@ -69,6 +69,66 @@ def test_subvinetas_con_tres_espacios_se_promueven(tmp_path: Path) -> None:
     assert _top_level_items(_render(tmp_path, cuatro), "<ol>") == 3
 
 
+def _nested_items(html: str, marker: str) -> int:
+    """Cuenta los <li> de la lista que cuelga DENTRO del <li> que contiene `marker`.
+
+    Devuelve 0 cuando esa vinieta se cierra sin lista propia, que es justo el
+    sintoma de que sus sub-vinietas se promovieron a hermanas suyas.
+    """
+    start = html.index(marker)
+    ul = html.find("<ul>", start)
+    closes = html.find("</li>", start)
+    if ul == -1 or (closes != -1 and closes < ul):
+        return 0
+    depth, i, count = 0, ul, 0
+    while i < len(html):
+        if html.startswith("<ol>", i) or html.startswith("<ul>", i):
+            depth += 1
+            i += 4
+            continue
+        if html.startswith("</ol>", i) or html.startswith("</ul>", i):
+            depth -= 1
+            i += 5
+            if depth == 0:
+                break
+            continue
+        if html.startswith("<li>", i) and depth == 1:
+            count += 1
+        i += 1
+    return count
+
+
+# El segundo nivel necesita 8 espacios, no 6: la prueba de los tres hallazgos de
+# arriba solo mira el <ol>, asi que pasa en verde mientras las sub-sub-vinietas
+# del §3.11 y del §3.10 se aplanan. Medido en el head del PR #127 del 2026-12-21:
+# los tres resultados del barrido salian como hermanos de "Initial n = 10
+# control" y la vinieta "Full-scale" quedaba como encabezado vacio.
+NESTED_BULLETS = (
+    ("Full-scale <code>n = 95</code> canonical sweep", 3),  # §3.11: bf16, NF4, autoconsistencia
+    ("Three facts bound how much weight", 3),  # §3.10: marginales, 57/94, cobertura
+    ("Paired <code>mean-shift</code> benchmark", 2),  # §3.10: 3x2 y 1x6
+)
+
+
+@pytest.mark.parametrize(("marker", "expected"), NESTED_BULLETS)
+def test_las_subvinetas_anidadas_no_se_aplanan(marker: str, expected: int) -> None:
+    """Cada vinieta que termina en dos puntos tiene que conservar su propia lista."""
+    html = bp.render_html(DRAFT, REPO_ROOT, "T")
+    assert marker in html, f"cambio el texto de la vinieta: {marker}"
+    assert _nested_items(html, marker) == expected
+
+
+def test_el_segundo_nivel_con_seis_espacios_se_aplana(tmp_path: Path) -> None:
+    """El fallo del segundo nivel existe de verdad: con 6 espacios la sub-lista desaparece."""
+    base = "1. uno\n2. dos\n3. tres\n    - sub a\n    - sub b:\n{}- hoja 1\n{}- hoja 2\n"
+    seis = base.format(" " * 6, " " * 6)
+    ocho = base.format(" " * 8, " " * 8)
+    assert _nested_items(_render(tmp_path, seis), "sub b:") == 0
+    assert _nested_items(_render(tmp_path, ocho), "sub b:") == 2
+    # Y el nivel de arriba sigue intacto en ambos casos: el fallo es solo del segundo.
+    assert _top_level_items(_render(tmp_path, ocho), "<ol>") == 3
+
+
 def test_las_figuras_se_incrustan_en_base64(tmp_path: Path) -> None:
     """Un PDF que enlaza las PNG en vez de incrustarlas sale sin figuras fuera del repo."""
     html = bp.render_html(DRAFT, REPO_ROOT, "T")

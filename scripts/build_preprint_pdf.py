@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import mimetypes
 import pathlib
 import re
@@ -105,7 +106,12 @@ def render_html(md_path: pathlib.Path, repo_root: pathlib.Path, title: str, prov
             return match.group(0)
         mime = mimetypes.guess_type(str(img_path))[0] or "image/png"
         b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
-        return f'<figure><img src="data:{mime};base64,{b64}" alt="{alt}" /><figcaption>{alt}</figcaption></figure>'
+        # Un pie con comillas, & o < romperia el atributo alt y, con el, la figura.
+        safe_alt = html.escape(alt, quote=True)
+        return (
+            f'<figure><img src="data:{mime};base64,{b64}" alt="{safe_alt}" />'
+            f"<figcaption>{safe_alt}</figcaption></figure>"
+        )
 
     text = re.sub(r"!\[([^\]]*)\]\(([^)]+\.png)\)", embed_img, text)
     body = markdown.markdown(text, extensions=["tables", "fenced_code"])
@@ -147,11 +153,12 @@ def main() -> int:
     # haber escrito nada, y ademas su version entra en la procedencia.
     chrome = find_chrome()
     provenance = "" if args.no_provenance else build_provenance(repo_root, chrome)
-    html = render_html(md_path, repo_root, args.title, provenance)
+    # `html` es el modulo importado arriba: el documento va en otra variable.
+    document = render_html(md_path, repo_root, args.title, provenance)
 
     def print_pdf(html_path: pathlib.Path) -> None:
         """Un solo sitio para el comando de Chrome: los dos caminos solo cambian donde vive el HTML."""
-        html_path.write_text(html, encoding="utf-8")
+        html_path.write_text(document, encoding="utf-8")
         subprocess.run(
             [
                 chrome,
@@ -172,6 +179,12 @@ def main() -> int:
     else:
         with tempfile.TemporaryDirectory() as tmp:
             print_pdf(pathlib.Path(tmp) / "preprint.html")
+
+    # Chromium puede salir con codigo 0 sin escribir el PDF (perfil bloqueado,
+    # sandbox, disco lleno). Sin esto el fallo sale como un FileNotFoundError de
+    # .stat() y no dice que fue Chromium: regla de la casa, fallo ruidoso.
+    if not out_pdf.exists():
+        raise SystemExit(f"{chrome} salio sin error pero no escribio {out_pdf}.")
 
     print(f"Wrote {out_pdf} ({out_pdf.stat().st_size} bytes)")
     return 0
