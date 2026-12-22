@@ -2733,8 +2733,8 @@ sin `INV`, `gain_sin_inv`, `flip_precision` sin `INV` sobre el consenso y sobre 
 
 | # | Pregunta | **SÍ** | **NO** |
 |---|---|---|---|
-| 1 | ¿El filtro enriquece el conjunto invariante? | mediana(`frac_inv_c3 − frac_inv_c1`) ≥ **+0.15** y `q < 0.05` | ≤ **+0.05**, o `q ≥ 0.05` |
-| 2 | ¿Sobrevive la ganancia al excluirlo? | `gain_sin_inv` ≥ **2/3** de la original **y** `q < 0.05` | ≤ **1/3** de la original, o `q ≥ 0.05` |
+| 1 | ¿El filtro enriquece el conjunto invariante? | **SUSPENDIDO como puerta el 2026-12-22, ver §32.5.** Se reporta descriptivo, con su nivel de azar | — |
+| 2 | ¿Sobrevive la ganancia al excluirlo? | `gain_sin_inv` ≥ **2/3** de la **ganancia medida en la misma mitad** (no el `+5.22`/`+9.41` de §18/§24, que son sobre todas las dianas) **y** `q < 0.05` | ≤ **1/3** de esa misma ganancia, o `q ≥ 0.05` |
 | 3 | ¿Replica entre dominios? | mismo lado del criterio 2 en **3 de 4** (`k562`, `hepg2`, `rpe1`, `tahoe`) | lados mezclados |
 | 4 | ¿Aguanta la señal específica del modelo? | `flip_precision` sin `INV` ≥ **0.65** con `q < 0.05` | < **0.55**, o `q ≥ 0.05` |
 | 5 | ¿Queda lista suficiente para juzgar? | mediana `n_c3_sin_inv` ≥ **30** genes | < **15** → el criterio 2 sale **`NO_EVALUABLE`** |
@@ -2746,14 +2746,21 @@ módulo (`C1_SI`, `C1_NO`, `C2_FRAC_SI`, `C2_FRAC_NO`, `C4_SI`, `C4_NO`, `C5_MIN
 
 **Veredicto conjunto:**
 
-- **`CONSENSO_ES_ECO`** — criterio 1 SÍ y criterio 2 NO. La ganancia del filtro es, en lo esencial,
+- **`CONSENSO_ES_ECO`** — criterio 2 NO. La ganancia del filtro es, en lo esencial,
   enriquecimiento del conjunto invariante. **Entonces cambia el titular del preprint:** §3.3 y §3.9 se
   reescriben y el abstract deja de poder decir que el filtro separa señal de ruido.
-- **`CONSENSO_PARCIALMENTE_ECO`** — criterios 1 y 2 ambos SÍ, o cualquiera indeterminado. Se publica con la
+- **`CONSENSO_PARCIALMENTE_ECO`** — criterio 2 INDETERMINADO. Se publica con la
   fracción invariante declarada por dominio y con la ganancia excluyéndola **al lado** de la original,
   nunca solo la original.
-- **`CONSENSO_INDEPENDIENTE`** — criterio 1 NO. El filtro no enriquece `INV` más que una sola célula y la
-  objeción no aplica a nuestro diseño: una línea en el manuscrito, con cita, y se acabó.
+- **`CONSENSO_INDEPENDIENTE`** — criterio 2 SÍ. La ganancia sobrevive a excluir `INV` y la objeción no
+  aplica a nuestro diseño: una línea en el manuscrito, con cita, y se acabó.
+- **`INDETERMINADO_LISTA_CORTA`** — criterio 5 por debajo de `C5_NO_EVAL`. **No es exculpación:** la
+  evidencia más fuerte de eco es justo la que acorta la lista, porque al excluir `INV` el brazo de consenso
+  se queda sin genes que puntuar. Umbral de longitud **declarado por dominio antes de correr**: el candidato
+  a no llegar es **Tahoe**, cuyos fármacos dan listas de ~100 genes (memoria del 15-dic), frente a las
+  medianas de 125 (K562), 321 (RPE1) y 275 (HepG2). Si un dominio no llega, se reporta `NO_EVALUABLE` para
+  ese dominio, se da el descenso de la ganancia como dato bruto sin veredicto, y **no** se promedia con los
+  dominios que sí llegan.
 
 El criterio 4 no decide por sí solo: matiza. Si sale SÍ junto con `CONSENSO_ES_ECO`, la lectura es que el
 filtro es mal instrumento pero la señal de las inversiones de signo (§20) es real, y pasa a ser el resultado
@@ -2764,3 +2771,61 @@ portante del manuscrito en lugar del filtro.
 No corrige nada, no toca `biolab/cellgemma.py` ni `delta_con`, no sube `DATASET_VERSION`, no regenera ningún
 lote y no usa GPU. **Mide.** Si sale `CONSENSO_ES_ECO`, corregir el diseño sería otra decisión y otro PR.
 Ninguna cifra del manuscrito se toca hasta que haya veredicto.
+
+### 32.5 Enmienda del criterio 1 (2026-12-22, ANTES de calcular nada sobre datos reales)
+
+**Qué pasó, en orden, y por qué consta aquí.** El criterio 1 se escribió como mediana de
+`frac_inv_c3 − frac_inv_c1`. Releyendo el propio código antes de correr nada se vio que ese contraste está
+sesgado por construcción: el brazo de consenso, el brazo `c1` y el propio `INV` se definen **todos** por
+frecuencia de nombrado, así que el criterio no separa «invariante a la entrada» de «nombrado a menudo» y
+tiende a salir SÍ aunque la hipótesis sea falsa. La revisión independiente lo **midió** sobre el head
+`f487696`: en un mundo sintético donde nada depende de la entrada, el criterio 1 sale SÍ en **27 de 27**
+escenarios (2.000 / 8.000 / 18.238 genes nombrables × 20 / 40 / 95 dianas × tres formas de propensión), con
+medianas entre **+0.6024** y **+0.8335** contra un umbral de NO de `+0.05`. El propietario aprobó la
+enmienda el 2026-12-22 («enmienda el criterio 1»).
+
+**Qué se permuta en el nulo, y qué queda fijo** (para poder auditarlo sin leer el código). Se permutan **las
+etiquetas de célula entre las réplicas de una misma diana**. Queda fijo: la lista de genes de cada réplica,
+entera e intacta; cuántas réplicas hay; cuántas réplicas lleva cada célula; y por tanto **en cuántas
+réplicas aparece cada gen**. Lo único que se destruye es que dos réplicas compartan célula. 200
+permutaciones, semilla `20261222` mezclada con el nombre de la diana (el resultado no depende del orden de
+recorrido).
+
+**Resultado medido del propio nulo, y por qué el criterio 1 deja de ser puerta.** El subcomando
+`invariant_echo_audit.py calibracion` planta escenarios y mide el estadístico. Medido el 2026-12-22, 12
+escenarios (8.000 y 18.238 genes × tres formas × eco plantado de 0 y 50 genes, 100 permutaciones, listas de
+consenso de 1 a 100 genes): el exceso sobre el nulo se queda en **|exceso| ≤ 0.0030 y ningún `p < 0.05`**,
+**tanto con eco plantado como sin él**. Repetido con el eco presente solo en una fracción de las réplicas
+(`--eco-prob` 1.0, 0.8 y 0.5): igual, `+0.0000` a `−0.0030`. La razón es estructural y se sigue del diseño:
+un gen invariante aparece en casi todas las réplicas, y con dos réplicas por célula **ninguna permutación
+puede sacarlo del brazo de consenso**, así que observado y nulo coinciden.
+
+**Conclusión, y es la que importa:** el contraste crudo dice SÍ aunque la hipótesis sea falsa y el nulo
+permutado dirá NO aunque sea verdadera. El criterio 1 no se arregla moviendo umbrales. Por eso **se suspende
+como puerta** y pasa a reportarse como **descriptivo**: `frac_inv_c3`, `frac_inv_c1`, el exceso sobre el
+nulo y, siempre al lado, el azar `|INV| / |genes nombrables|`. El veredicto descansa en el **criterio 2**,
+que la revisión independiente midió **específico** (con ganancia genuina y sin eco, `gain_sin_inv / gain`
+sale 1.42–1.63: excluir `INV` incluso sube la ganancia, porque esos genes son relleno neutro en los dos
+brazos) y **sensible** (con un grupo fijo que explica toda la ganancia, `INV` capturó el 100 % del grupo
+plantado y el cociente se hundió a 0.023). Los criterios 3, 4 y 5 siguen como estaban.
+
+**Transparencia de cobertura en el criterio 2.** Excluir `INV` no quita el mismo número de genes a los dos
+brazos, así que el informe resume `n_c3_sin_inv` **y** `n_c1_sin_inv`, y ningún `gain_sin_inv` se lee sin
+esos dos conteos delante.
+
+**Limitación del criterio 4, declarada.** La precisión de inversiones se resume como **mediana por diana**,
+sin pesar por inversiones por diana, así que una diana con 2 inversiones pesa igual que una con 40. Es la
+limitación 8 del manuscrito otra vez. El informe da al lado la versión agrupada
+(`flip_pooled_c3_sin_inv`, todas las inversiones en un solo denominador), y el criterio sigue usando la
+mediana, que es lo prerregistrado.
+
+### 32.6 Lo que todavía no ha ejercitado nadie
+
+`delta_con` pasa por el `ExpressionDecoder` y necesita `torch`, que no está ni en este contenedor ni en la
+CI. Los tests cubren las funciones puras; **el camino real del decoder en este script no lo ha ejercitado
+nadie**, así que la primera corrida real es también su primera prueba. Sin `torch` el script **falla
+ruidosamente** (`EXIT_ENV`) y no hay surrogate ni camino alternativo, por la regla cero.
+
+Un apunte de redacción de §32.2, corregido aquí: `assert_homogeneous` vigila que **el lote** (`--run-dir`)
+sea de una sola precisión. Para que la promesa del informe sea literal, el script además **se niega a
+sobrescribir un `--out` que ya contenga un informe de otra precisión**.

@@ -33,8 +33,10 @@ from scripts import invariant_echo_audit as iea
 def test_constantes_prerregistradas_no_se_mueven():
     assert iea.F_INV == 0.90
     assert iea.TOP_INV == 1000
-    assert iea.C1_SI == 0.15
-    assert iea.C1_NO == 0.05
+    assert iea.C1_SI == 0.10
+    assert iea.C1_NO == 0.03
+    assert iea.N_PERM == 200
+    assert iea.SEED_PERM == 20261222
     assert iea.C2_FRAC_SI == pytest.approx(2 / 3)
     assert iea.C2_FRAC_NO == pytest.approx(1 / 3)
     assert iea.C4_SI == 0.65
@@ -166,9 +168,9 @@ def test_sign_flip_precision_descarta_verdad_de_signo_cero():
 def test_c1_umbrales_y_zona_indeterminada():
     assert iea.verdict_c1(0.20, 0.01)["verdict"] == "SI"
     assert iea.verdict_c1(iea.C1_SI, 0.01)["verdict"] == "SI"  # el umbral es ">="
-    assert iea.verdict_c1(0.04, 0.01)["verdict"] == "NO"
+    assert iea.verdict_c1(0.02, 0.01)["verdict"] == "NO"
     assert iea.verdict_c1(iea.C1_NO, 0.01)["verdict"] == "NO"
-    assert iea.verdict_c1(0.10, 0.01)["verdict"] == "INDETERMINADO"
+    assert iea.verdict_c1(0.06, 0.01)["verdict"] == "INDETERMINADO"
     # Sin significacion no hay SI, por grande que sea la mediana.
     assert iea.verdict_c1(0.40, 0.20)["verdict"] == "NO"
     assert iea.verdict_c1(None, 0.01)["verdict"] == "SIN_DATOS"
@@ -233,18 +235,27 @@ def test_c5_lista_suficiente():
 def test_c3_exige_tres_de_cuatro_dominios_del_mismo_lado():
     assert iea.verdict_c3({"k562": "SI", "hepg2": "SI", "rpe1": "SI", "tahoe": "NO"})["verdict"] == "SI"
     assert iea.verdict_c3({"k562": "SI", "hepg2": "SI", "rpe1": "NO", "tahoe": "NO"})["verdict"] == "NO"
-    # Los INDETERMINADO no cuentan como lado.
-    assert iea.verdict_c3({"k562": "SI", "hepg2": "SI", "rpe1": "INDETERMINADO"})["verdict"] == "NO"
+    # Con menos de tres dominios es SIN_DATOS, nunca NO: decir "lados mezclados"
+    # teniendo dos dominios seria llamar resultado a no tener datos.
+    assert iea.verdict_c3({"k562": "SI", "hepg2": "SI", "rpe1": "INDETERMINADO"})["verdict"] == "SIN_DATOS"
+    assert iea.verdict_c3({"k562": "SI", "hepg2": "SI"})["verdict"] == "SIN_DATOS"
     assert iea.verdict_c3({"k562": "SI"})["verdict"] == "SIN_DATOS"
 
 
-def test_veredicto_conjunto_tal_como_quedo_escrito():
-    assert iea.overall_verdict("NO", "SI") == "CONSENSO_INDEPENDIENTE"
-    assert iea.overall_verdict("NO", "NO") == "CONSENSO_INDEPENDIENTE"
-    assert iea.overall_verdict("SI", "NO") == "CONSENSO_ES_ECO"
-    assert iea.overall_verdict("SI", "SI") == "CONSENSO_PARCIALMENTE_ECO"
-    assert iea.overall_verdict("INDETERMINADO", "NO_EVALUABLE") == "CONSENSO_PARCIALMENTE_ECO"
-    assert iea.overall_verdict("SIN_DATOS", "SIN_DATOS") == "INDETERMINADO"
+def test_veredicto_descansa_en_el_criterio_2_y_no_en_el_1():
+    """§32.5: el criterio 1 quedo SUSPENDIDO como puerta, medido en `calibracion`."""
+    for c1 in ("SI", "NO", "INDETERMINADO", "SIN_DATOS"):
+        assert iea.overall_verdict(c1, "SI") == "CONSENSO_INDEPENDIENTE"
+        assert iea.overall_verdict(c1, "NO") == "CONSENSO_ES_ECO"
+        assert iea.overall_verdict(c1, "INDETERMINADO") == "CONSENSO_PARCIALMENTE_ECO"
+        assert iea.overall_verdict(c1, "SIN_DATOS") == "INDETERMINADO"
+
+
+def test_lista_corta_no_se_lee_como_exculpacion():
+    # La evidencia mas fuerte de eco es la que acorta la lista, asi que
+    # NO_EVALUABLE manda sobre todo lo demas y nunca sale PARCIALMENTE.
+    for c1 in ("SI", "NO", "INDETERMINADO", "SIN_DATOS"):
+        assert iea.overall_verdict(c1, "NO_EVALUABLE") == "INDETERMINADO_LISTA_CORTA"
 
 
 # --------------------------------------------------------------------------
@@ -263,3 +274,96 @@ def test_el_veredicto_se_niega_a_mezclar_precisiones(tmp_path):
     )
     assert iea.run_verdict(args) == iea.EXIT_FAIL
     assert not (tmp_path / "out.json").exists()
+
+
+# --------------------------------------------------------------------------
+# Brazo de consenso y nulo de permutacion (enmienda §32.5)
+# --------------------------------------------------------------------------
+
+
+def test_arm_consenso_exige_una_replica_de_cada_celula():
+    reps = [
+        (0, frozenset({"A", "B"})),
+        (0, frozenset({"A"})),
+        (1, frozenset({"A", "C"})),
+        (2, frozenset({"A", "B"})),
+    ]
+    # A esta en las tres celulas; B falta en la 1; C solo en la 1.
+    assert iea.arm_consenso(reps, [0, 1, 2]) == ["A"]
+
+
+def test_arm_consenso_vacio_si_falta_una_celula_entera():
+    reps = [(0, frozenset({"A"})), (1, frozenset({"A"}))]
+    assert iea.arm_consenso(reps, [0, 1, 2]) == []
+
+
+def test_perm_null_es_determinista_para_la_misma_diana():
+    reps = [(c, frozenset({f"G{i}", "INV1"})) for i, c in enumerate([0, 0, 1, 1, 2, 2])]
+    a = iea.perm_null_frac_inv(reps, [0, 1, 2], {"INV1"}, n_perm=25, target="T1")
+    b = iea.perm_null_frac_inv(reps, [0, 1, 2], {"INV1"}, n_perm=25, target="T1")
+    assert a == b
+    # Y distinta diana, distinta semilla efectiva: no se reutiliza el mismo sorteo.
+    c = iea.perm_null_frac_inv(reps, [0, 1, 2], {"INV1"}, n_perm=25, target="T2")
+    assert c["n_perm_utiles"] == 25
+
+
+def test_perm_null_no_puede_mover_un_gen_que_esta_en_todas_las_replicas():
+    """El hallazgo que SUSPENDIO el criterio 1, congelado como test.
+
+    Un gen invariante aparece en todas las replicas, asi que ninguna permutacion
+    de etiquetas lo saca del brazo de consenso: observado y nulo coinciden y el
+    exceso es 0 aunque el eco sea real. Por eso el criterio 1 no es puerta.
+    """
+    reps = [(c, frozenset({f"G{i}", "INV1"})) for i, c in enumerate([0, 0, 1, 1, 2, 2])]
+    inv = {"INV1"}
+    obs = iea.frac_in(iea.arm_consenso(reps, [0, 1, 2]), inv)
+    nulo = iea.perm_null_frac_inv(reps, [0, 1, 2], inv, n_perm=50, target="T1")
+    assert obs == pytest.approx(1.0)
+    assert nulo["median"] == pytest.approx(1.0)
+    assert obs - nulo["median"] == pytest.approx(0.0)
+
+
+def test_perm_null_conserva_el_numero_de_replicas_de_cada_celula():
+    reps = [(0, frozenset({"A"})), (0, frozenset({"B"})), (1, frozenset({"A"})), (2, frozenset({"A"}))]
+    # Con 4 replicas y etiquetas [0,0,1,2], cualquier permutacion deja una celula
+    # con dos replicas y dos celulas con una: el nulo no inventa cobertura.
+    out = iea.perm_null_frac_inv(reps, [0, 1, 2], {"A"}, n_perm=30, target="T")
+    # Las permutaciones que dejan el brazo vacio no tienen fraccion que medir y
+    # se descartan; el informe lleva el conteo, porque sesga el nulo hacia arriba.
+    assert 0 < out["n_perm_utiles"] <= 30
+    assert out["n_perm_utiles"] + out["n_perm_vacias"] == 30
+
+
+# --------------------------------------------------------------------------
+# Precision de inversiones agrupada (limitacion 8, declarada)
+# --------------------------------------------------------------------------
+
+
+def test_pooled_flip_pesa_por_inversiones_y_la_mediana_no():
+    filas = [
+        {"flip_precision_c3_sin_inv": 1.0, "n_flips_c3_sin_inv": 2},
+        {"flip_precision_c3_sin_inv": 0.5, "n_flips_c3_sin_inv": 40},
+    ]
+    # Mediana por diana = 0.75; agrupada = (2 + 20) / 42.
+    assert iea._pooled_flip(filas, "c3_sin_inv") == pytest.approx(22 / 42)
+    assert iea._pooled_flip([], "c3_sin_inv") is None
+
+
+# --------------------------------------------------------------------------
+# Calibracion sintetica: el nulo puro no debe dar exceso
+# --------------------------------------------------------------------------
+
+
+def test_escenario_sintetico_nulo_puro_no_genera_exceso():
+    signos, replicas = iea.escenario_sintetico(n_genes=600, n_targets=12, largo=120, eco=0, forma="zipf", semilla=7)
+    mitad_a, mitad_b = iea.split_halves(sorted(signos))
+    inv = set(iea.invariant_set(signos, mitad_a)["umbral"])
+    excesos = []
+    for target in mitad_b:
+        brazo = iea.arm_consenso(replicas[target], [0, 1, 2])
+        f = iea.frac_in(brazo, inv)
+        nulo = iea.perm_null_frac_inv(replicas[target], [0, 1, 2], inv, n_perm=40, target=target)
+        if f is not None and nulo["median"] is not None:
+            excesos.append(f - nulo["median"])
+    assert excesos, "el escenario sintetico no produjo ninguna diana puntuable"
+    assert abs(float(np.median(excesos))) < 0.05

@@ -67,6 +67,7 @@ from scripts.named_genes_accuracy import sign_accuracy  # noqa: E402
 
 EXIT_OK = 0
 EXIT_FAIL = 2
+EXIT_ENV = 3
 
 # --------------------------------------------------------------------------
 # Constantes PRERREGISTRADAS (RISK §32). Moverlas pone rojo
@@ -84,8 +85,18 @@ POR_CELULA = 2
 #: Top-N por consistencia de nombrado, homologo de `top50_named` (RISK §20).
 TOP_NAMED = 50
 
-C1_SI = 0.15  # mediana(frac_inv_consenso - frac_inv_1celula) >= +0.15 y q < 0.05
-C1_NO = 0.05  # <= +0.05, o q >= 0.05
+#: Permutaciones del nulo de etiquetas de celula del criterio 1 (enmienda §32.5).
+N_PERM = 200
+#: Semilla del nulo. Fija y mezclada con el nombre de la diana, asi que el
+#: resultado no depende del orden en que se recorran las dianas.
+SEED_PERM = 20261222
+
+# Criterio 1 ENMENDADO (§32.5): el contraste ya no es contra el brazo `c1`, que
+# estaba definido por frecuencia de nombrado igual que `INV`, sino contra un nulo
+# de permutacion de etiquetas de celula. La escala del estadistico cambia, asi
+# que los umbrales tambien, y los dos se fijaron antes de calcular nada.
+C1_SI = 0.10  # mediana(frac_inv_c3 - nulo permutado) >= +0.10 y q < 0.05
+C1_NO = 0.03  # <= +0.03, o q >= 0.05
 C2_FRAC_SI = 2.0 / 3.0  # ganancia_excl >= 2/3 de la original y q < 0.05
 C2_FRAC_NO = 1.0 / 3.0  # <= 1/3 de la original, o q >= 0.05
 C4_SI = 0.65  # precision_flip_sin_inv >= 0.65 con q < 0.05
@@ -164,6 +175,65 @@ def invariant_set(
         "freq": freq,
         "n_umbral": len(umbral),
         "n_top": len(top),
+    }
+
+
+def arm_consenso(replicas: Sequence[tuple[int, frozenset[str]]], celdas: Sequence[int]) -> list[str]:
+    """Genes nombrados en al menos una replica de CADA celula (el brazo de consenso)."""
+    por_celula: dict[int, set[str]] = {c: set() for c in celdas}
+    for celda, genes in replicas:
+        por_celula.setdefault(celda, set()).update(genes)
+    presentes = [s for c, s in por_celula.items() if c in set(celdas)]
+    if not presentes:
+        return []
+    return sorted(set.intersection(*presentes)) if len(presentes) == len(celdas) else []
+
+
+def perm_null_frac_inv(
+    replicas: Sequence[tuple[int, frozenset[str]]],
+    celdas: Sequence[int],
+    inv: set[str],
+    n_perm: int = N_PERM,
+    semilla: int = SEED_PERM,
+    target: str = "",
+) -> dict[str, Any]:
+    """Nulo del criterio 1: se permutan las ETIQUETAS DE CELULA entre replicas.
+
+    Lo que queda FIJO, y por eso el nulo controla la frecuencia de nombrado:
+    la lista de genes de cada replica, intacta y entera; cuantas replicas hay;
+    cuantas replicas lleva cada celula; y por tanto en cuantas replicas aparece
+    cada gen. Lo UNICO que se destruye es que dos replicas compartan celula.
+
+    Si la fraccion invariante del brazo de consenso observado no supera a la del
+    nulo, el filtro no aporta nada que no se siga de nombrar mucho un gen, y el
+    criterio 1 sale NO. Ese era el sesgo del contraste original contra el brazo
+    `c1` (enmienda 32.5): los dos brazos y el propio `INV` se definen por
+    frecuencia de nombrado, asi que el criterio salia SI casi por construccion.
+    """
+    etiquetas = [c for c, _ in replicas]
+    listas = [g for _, g in replicas]
+    mezcla = int.from_bytes(hashlib.sha256(target.encode()).digest()[:4], "big") if target else 0
+    rng = np.random.default_rng(semilla ^ mezcla)
+    fracs: list[float] = []
+    for _ in range(int(n_perm)):
+        perm = list(rng.permutation(etiquetas))
+        brazo = arm_consenso(list(zip(perm, listas, strict=True)), celdas)
+        f = frac_in(brazo, inv)
+        if f is not None:
+            fracs.append(f)
+    vacias = int(n_perm) - len(fracs)
+    if not fracs:
+        return {"median": None, "n_perm_utiles": 0, "n_perm_vacias": vacias}
+    return {
+        "median": float(np.median(fracs)),
+        "q25": float(np.percentile(fracs, 25)),
+        "q75": float(np.percentile(fracs, 75)),
+        "n_perm_utiles": len(fracs),
+        # Una permutacion que deja el brazo VACIO no tiene fraccion que medir y
+        # se descarta. Eso selecciona permutaciones con brazo no vacio y empuja
+        # el nulo hacia arriba, asi que el conteo va en el informe. Es otra razon
+        # por la que el criterio 1 se reporta descriptivo y no decide (§32.5).
+        "n_perm_vacias": vacias,
     }
 
 
@@ -291,7 +361,10 @@ def verdict_c5(n_retenidos_median: float | None) -> dict[str, Any]:
 def verdict_c3(signos_c2: Mapping[str, str]) -> dict[str, Any]:
     """Criterio 3: el criterio 2 replica en 3 de 4 dominios."""
     vals = [v for v in signos_c2.values() if v in {"SI", "NO"}]
-    if len(vals) < 2:
+    # Con menos de tres dominios no se puede decir "3 de 4": decir NO ahi seria
+    # llamar "lados mezclados" a no tener datos. Hoy solo `hepg2` y `rpe1` tienen
+    # controles versionados, asi que este caso es el probable, no el raro.
+    if len(vals) < 3:
         return {"verdict": "SIN_DATOS", "n_dominios": len(vals)}
     si = sum(1 for v in vals if v == "SI")
     no = sum(1 for v in vals if v == "NO")
@@ -304,14 +377,33 @@ def verdict_c3(signos_c2: Mapping[str, str]) -> dict[str, Any]:
 
 
 def overall_verdict(c1: str, c2: str) -> str:
-    """Veredicto conjunto, tal como quedo prerregistrado en RISK §32."""
-    if c1 == "NO":
-        return "CONSENSO_INDEPENDIENTE"
-    if c1 == "SI" and c2 == "NO":
+    """Veredicto conjunto (RISK §32.5, enmienda del 2026-12-22).
+
+    **El criterio 1 ya NO es puerta, y eso esta medido, no opinado.** El contraste
+    original (consenso contra el brazo `c1`) sale SI hasta en un mundo donde nada
+    depende de la entrada, porque los dos brazos y el propio `INV` se definen por
+    frecuencia de nombrado. Su sustituto, el nulo de permutacion de etiquetas de
+    celula, tiene el defecto simetrico: un gen invariante aparece en casi todas
+    las replicas, asi que ninguna permutacion lo saca del brazo de consenso y el
+    exceso es ~0 tambien cuando el eco existe de verdad (subcomando
+    `calibracion`). Uno siempre dice SI y el otro siempre dira NO.
+
+    Asi que el veredicto descansa en el criterio 2, que la revision independiente
+    midio especifico y sensible, y el criterio 1 se reporta como DESCRIPTIVO,
+    siempre con su nivel de azar `|INV|/|nombrables|` al lado. `c1` entra en la
+    firma para que quede en el informe, pero no cambia el resultado.
+    """
+    del c1  # descriptivo: no decide (§32.5)
+    if c2 == "NO_EVALUABLE":
+        # La evidencia mas fuerte de eco es justo la que acorta la lista: con un
+        # eco fuerte, excluir `INV` deja el brazo de consenso sin genes que
+        # puntuar. Eso no se lee como exculpacion.
+        return "INDETERMINADO_LISTA_CORTA"
+    if c2 == "NO":
         return "CONSENSO_ES_ECO"
-    if c1 == "SI" and c2 == "SI":
-        return "CONSENSO_PARCIALMENTE_ECO"
-    if c1 == "SI" or c2 in {"INDETERMINADO", "NO_EVALUABLE"}:
+    if c2 == "SI":
+        return "CONSENSO_INDEPENDIENTE"
+    if c2 == "INDETERMINADO":
         return "CONSENSO_PARCIALMENTE_ECO"
     return "INDETERMINADO"
 
@@ -341,15 +433,36 @@ def _resolver_signos(acc: Mapping[str, list[int]]) -> dict[str, int]:
 
 
 def run_audit(args: argparse.Namespace) -> int:
+    # Fallo ruidoso (regla cero): `delta_con` pasa por el ExpressionDecoder, que
+    # necesita torch. Sin torch no hay surrogate ni camino alternativo: se para.
+    # Este tramo NO lo ejercita ningun test (la CI no tiene torch), asi que la
+    # primera corrida real es tambien su primera prueba. Escrito en RISK §32.6.
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        print("FALLO: este script decodifica de verdad y necesita torch. No hay surrogate (regla cero).")
+        return EXIT_ENV
+
     from biolab import cellgemma as cg
     from biolab.config import load_settings
     from biolab.truth_bulk import read_truth
     from scripts import truncation_sweep as ts
 
+    # `assert_homogeneous` vigila que el LOTE sea de una sola precision.
     prec = rd.assert_homogeneous(sorted(args.run_dir.glob("*.json")), _load_json)["precision"]
     if args.precision is not None and args.precision != prec:
         print(f"FALLO: --precision {args.precision!r} no coincide con el lote ({prec!r})")
         return EXIT_FAIL
+    # Y esto vigila el INFORME: sobrescribir un informe de otra precision con el
+    # mismo `--out` es justo lo que RISK §5.1 prohibe.
+    if args.out.exists():
+        try:
+            previo = _load_json(args.out).get("precision")
+        except (ValueError, OSError):
+            previo = None
+        if previo is not None and previo != prec:
+            print(f"FALLO: {args.out} ya tiene un informe en {previo!r} y este lote es {prec!r} (RISK §5.1)")
+            return EXIT_FAIL
 
     crudas = replicas_por_diana(args.run_dir)
     bulk = read_truth(args.truth_bulk, wanted=set(crudas), pseudobulk=args.pseudobulk)
@@ -384,15 +497,18 @@ def run_audit(args: argparse.Namespace) -> int:
         gene_reps: dict[str, int] = defaultdict(int)
         votos: dict[str, list[int]] = defaultdict(list)
         deltas = []
+        replicas: list[tuple[int, frozenset[str]]] = []
         for f in eq_filas:
             c = f["celda"]
             up, down = cg.parse_output_sentence(f["prefijo"], gene_to_idx)
             up_t, down_t = ts.truncar(up, down, TOPE)
             up_v = [g for g in up_t if g in verdad]
             down_v = [g for g in down_t if g in verdad]
-            for g in set(up_v) | set(down_v):
+            nombrados = set(up_v) | set(down_v)
+            for g in nombrados:
                 gene_cells[g].add(c)
                 gene_reps[g] += 1
+            replicas.append((c, frozenset(nombrados)))
             _signo_mayoritario(up_v, down_v, votos)
             deltas.append(ts.delta_con(up_t, down_t, controles[c], decoder, CONVENCION))
         if not deltas:
@@ -401,6 +517,7 @@ def run_audit(args: argparse.Namespace) -> int:
         por_diana[target] = {
             "d_mod": np.mean(np.vstack(deltas), axis=0),
             "verdad": verdad,
+            "replicas": replicas,
             "c3": sorted(g for g, cs in gene_cells.items() if len(cs) == len(celdas)),
             "c1": sorted(g for g, cs in gene_cells.items() if len(cs) == 1),
             "top_named": [g for g, _ in sorted(gene_reps.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_NAMED]],
@@ -420,7 +537,9 @@ def run_audit(args: argparse.Namespace) -> int:
         filas: list[dict[str, Any]] = []
         for target in puntuacion:
             d = por_diana[target]
-            filas.append(_metricas_diana(d, inv, gene_to_idx, ms_mean))
+            filas.append(
+                _metricas_diana(d, inv, gene_to_idx, ms_mean, celdas=celdas, target=target, n_perm=args.n_perm)
+            )
         direcciones.append(
             {
                 "direccion": nombre,
@@ -449,6 +568,9 @@ def run_audit(args: argparse.Namespace) -> int:
         "f_inv": args.f_inv,
         "top_inv": args.top_inv,
         "salt_mitades": SALT_MITADES,
+        "n_perm": args.n_perm,
+        "seed_perm": SEED_PERM,
+        "umbrales_c1": {"si": C1_SI, "no": C1_NO},
         "ganancia_original_declarada": args.gain_original,
         "n_dianas": len(por_diana),
         "direcciones": [{k: v for k, v in d.items() if k != "por_diana"} for d in direcciones],
@@ -467,6 +589,9 @@ def _metricas_diana(
     inv: set[str],
     gene_to_idx: Mapping[str, int],
     ms_mean: np.ndarray,
+    celdas: Sequence[int] = (),
+    target: str = "",
+    n_perm: int = N_PERM,
 ) -> dict[str, Any]:
     verdad, d_mod = d["verdad"], d["d_mod"]
 
@@ -492,17 +617,28 @@ def _metricas_diana(
     acc_c3_sin, acc_c1_sin = _acc(c3_sin), _acc(c1_sin)
     flip_c3_sin, n_flip_c3 = _flip(c3_sin)
     flip_top_sin, n_flip_top = _flip(top_sin)
+    nulo = (
+        perm_null_frac_inv(d["replicas"], celdas, inv, n_perm=n_perm, target=target)
+        if d.get("replicas") and celdas
+        else {"median": None, "n_perm_utiles": 0, "n_perm_vacias": 0}
+    )
+    f_c3 = frac_in(c3, inv)
+    f_c1 = frac_in(c1, inv)
     return {
         "n_c3": len(c3),
         "n_c1": len(c1),
+        "frac_inv_c3_null": nulo["median"],
+        "n_perm_utiles": nulo["n_perm_utiles"],
+        "n_perm_vacias": nulo.get("n_perm_vacias"),
+        "exceso_frac_inv": None if (f_c3 is None or nulo["median"] is None) else f_c3 - nulo["median"],
         "n_c3_sin_inv": len(c3_sin),
         "n_c1_sin_inv": len(c1_sin),
         "n_top_named_sin_inv": len(top_sin),
-        "frac_inv_c3": frac_in(c3, inv),
-        "frac_inv_c1": frac_in(c1, inv),
-        "diff_frac_inv": None
-        if (frac_in(c3, inv) is None or frac_in(c1, inv) is None)
-        else frac_in(c3, inv) - frac_in(c1, inv),
+        "frac_inv_c3": f_c3,
+        "frac_inv_c1": f_c1,
+        # Secundario y declarado: era el contraste del criterio 1 ANTES de la
+        # enmienda §32.5. Se reporta, pero ya no decide nada.
+        "diff_frac_inv": None if (f_c3 is None or f_c1 is None) else f_c3 - f_c1,
         "acc_c3": acc_c3,
         "acc_c1": acc_c1,
         "gain": None if (acc_c3 is None or acc_c1 is None) else acc_c3 - acc_c1,
@@ -525,6 +661,7 @@ def _resumen_direccion(filas: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     gains_sin = [v for v in col("gain_sin_inv") if v is not None]
     flips_c3 = [v for v in col("flip_precision_c3_sin_inv") if v is not None]
     flips_top = [v for v in col("flip_precision_top_named_sin_inv") if v is not None]
+    exceso = [v for v in col("exceso_frac_inv") if v is not None]
     return {
         "diff_frac_inv": _med_iqr(diffs),
         "p_diff_frac_inv": rec.wilcoxon_signed_rank(diffs)["p"],
@@ -536,9 +673,35 @@ def _resumen_direccion(filas: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "flip_precision_top_named_sin_inv": _med_iqr(flips_top),
         "p_flip_top": rec.wilcoxon_signed_rank([v - 0.5 for v in flips_top])["p"],
         "n_c3_sin_inv": _med_iqr(col("n_c3_sin_inv")),
+        # Se resumen LOS DOS brazos: excluir INV quita mas genes al de consenso
+        # que al de una celula, asi que `gain_sin_inv` se lee con los dos
+        # conteos delante o se esta comparando sobre conjuntos distintos.
+        "n_c1_sin_inv": _med_iqr(col("n_c1_sin_inv")),
+        "n_c3": _med_iqr(col("n_c3")),
+        "n_c1": _med_iqr(col("n_c1")),
         "frac_inv_c3": _med_iqr([v for v in col("frac_inv_c3") if v is not None]),
         "frac_inv_c1": _med_iqr([v for v in col("frac_inv_c1") if v is not None]),
+        "frac_inv_c3_null": _med_iqr([v for v in col("frac_inv_c3_null") if v is not None]),
+        "exceso_frac_inv": _med_iqr(exceso),
+        "p_exceso_frac_inv": rec.wilcoxon_signed_rank(exceso)["p"],
+        "flip_pooled_c3_sin_inv": _pooled_flip(filas, "c3_sin_inv"),
+        "flip_pooled_top_sin_inv": _pooled_flip(filas, "top_named_sin_inv"),
     }
+
+
+def _pooled_flip(filas: Sequence[Mapping[str, Any]], sufijo: str) -> float | None:
+    """Precision de inversiones agrupando TODAS las inversiones, sin pesar igual
+    a una diana con 2 inversiones y a otra con 40 (limitacion 8 del manuscrito).
+    El criterio 4 usa la mediana por diana; esto va al lado, declarado."""
+    aciertos = 0.0
+    total = 0
+    for f in filas:
+        prec, n = f.get(f"flip_precision_{sufijo}"), f.get(f"n_flips_{sufijo}", 0)
+        if prec is None or not n:
+            continue
+        aciertos += float(prec) * int(n)
+        total += int(n)
+    return None if total == 0 else float(aciertos / total)
 
 
 def _mediana_direcciones(direcciones: Sequence[Mapping[str, Any]], campo: str, sub: str = "median") -> float | None:
@@ -564,18 +727,19 @@ def _signo_discrepa(direcciones: Sequence[Mapping[str, Any]], campo: str) -> boo
 def _combinar_direcciones(direcciones: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Las dos direcciones en una, con BH sobre la familia real de este informe."""
     ps = [
-        _peor_p(direcciones, "p_diff_frac_inv"),
+        _peor_p(direcciones, "p_exceso_frac_inv"),
         _peor_p(direcciones, "p_gain_sin_inv"),
         _peor_p(direcciones, "p_flip_c3"),
         _peor_p(direcciones, "p_flip_top"),
     ]
     qs = bh_fdr(list(ps))
     diff_med = _mediana_direcciones(direcciones, "diff_frac_inv")
+    exceso_med = _mediana_direcciones(direcciones, "exceso_frac_inv")
     gain_med = _mediana_direcciones(direcciones, "gain")
     gain_sin_med = _mediana_direcciones(direcciones, "gain_sin_inv")
     n_ret = _mediana_direcciones(direcciones, "n_c3_sin_inv")
     flip_c3 = _mediana_direcciones(direcciones, "flip_precision_c3_sin_inv")
-    c1 = verdict_c1(diff_med, qs[0])
+    c1 = verdict_c1(exceso_med, qs[0])
     c2 = verdict_c2(gain_sin_med, gain_med, qs[1], n_ret)
     c4 = verdict_c4(flip_c3, qs[2])
     c5 = verdict_c5(n_ret)
@@ -585,14 +749,122 @@ def _combinar_direcciones(direcciones: Sequence[Mapping[str, Any]]) -> dict[str,
             "c2_supervivencia": c2,
             "c4_inversiones": c4,
             "c5_lista_suficiente": c5,
-            "q_bh": {"diff_frac_inv": qs[0], "gain_sin_inv": qs[1], "flip_c3": qs[2], "flip_top": qs[3]},
+            "q_bh": {"exceso_frac_inv": qs[0], "gain_sin_inv": qs[1], "flip_c3": qs[2], "flip_top": qs[3]},
+            "diff_frac_inv_crudo_secundario": diff_med,
             "signo_discrepa_entre_mitades": {
-                "diff_frac_inv": _signo_discrepa(direcciones, "diff_frac_inv"),
+                "exceso_frac_inv": _signo_discrepa(direcciones, "exceso_frac_inv"),
                 "gain_sin_inv": _signo_discrepa(direcciones, "gain_sin_inv"),
             },
         },
         "veredicto": overall_verdict(c1["verdict"], c2["verdict"]),
     }
+
+
+def escenario_sintetico(
+    n_genes: int,
+    n_targets: int,
+    largo: int,
+    eco: int,
+    forma: str,
+    semilla: int,
+    eco_prob: float = 1.0,
+    celdas: Sequence[int] = (0, 1, 2),
+    por_celula: int = POR_CELULA,
+) -> tuple[dict[str, dict[str, int]], dict[str, list[tuple[int, frozenset[str]]]]]:
+    """Mundo de juguete para calibrar los umbrales del criterio 1, sin GPU.
+
+    `eco = 0` es el NULO PURO: nada depende de la entrada, cada gen tiene la
+    misma propension en todas las dianas y las celulas no significan nada. Ahi el
+    exceso sobre el nulo permutado tiene que ser ~0; si no lo es, el estadistico
+    esta roto. `eco > 0` planta ese numero de genes en TODAS las replicas de
+    todas las dianas, que es el eco que describen Dong et al.
+    """
+    rng = np.random.default_rng(semilla)
+    genes = [f"G{i:05d}" for i in range(n_genes)]
+    if forma == "uniforme":
+        prop = np.ones(n_genes)
+    elif forma == "zipf":
+        prop = 1.0 / (np.arange(1, n_genes + 1) ** 0.8)
+    else:  # "lognormal"
+        prop = rng.lognormal(0.0, 1.0, n_genes)
+    prop = prop / prop.sum()
+    plantados = genes[:eco]
+    signos: dict[str, dict[str, int]] = {}
+    replicas: dict[str, list[tuple[int, frozenset[str]]]] = {}
+    for t in range(n_targets):
+        target = f"T{t:04d}"
+        filas: list[tuple[int, frozenset[str]]] = []
+        for c in celdas:
+            for _ in range(por_celula):
+                sorteo = rng.choice(n_genes, size=min(largo, n_genes), replace=False, p=prop)
+                puestos = {g for g in plantados if eco_prob >= 1.0 or rng.random() < eco_prob}
+                lista = puestos | {genes[i] for i in sorteo}
+                filas.append((c, frozenset(lista)))
+        replicas[target] = filas
+        votos: dict[str, list[int]] = defaultdict(list)
+        for _c, lista in filas:
+            for g in lista:
+                votos[g].append(-1)
+        signos[target] = _resolver_signos(votos)
+    return signos, replicas
+
+
+def run_calibracion(args: argparse.Namespace) -> int:
+    """Deriva los umbrales del criterio 1 sobre varios escenarios plantados.
+
+    Imprime y guarda la curva. NO fija nada: los umbrales de un prerregistro los
+    aprueba el propietario, y esta curva es la evidencia con la que decide.
+    """
+    celdas = (0, 1, 2)
+    filas_out: list[dict[str, Any]] = []
+    for n_genes in args.n_genes:
+        for n_targets in args.n_targets:
+            for forma in args.forma:
+                for eco in args.eco:
+                    signos, replicas = escenario_sintetico(
+                        n_genes, n_targets, args.largo, eco, forma, args.semilla, eco_prob=args.eco_prob
+                    )
+                    mitad_a, mitad_b = split_halves(sorted(signos))
+                    excesos: list[float] = []
+                    largos: list[int] = []
+                    for estimacion, puntuacion in ((mitad_a, mitad_b), (mitad_b, mitad_a)):
+                        inv = set(invariant_set(signos, estimacion)["umbral"])
+                        for target in puntuacion:
+                            brazo = arm_consenso(replicas[target], celdas)
+                            largos.append(len(brazo))
+                            f_obs = frac_in(brazo, inv)
+                            nulo = perm_null_frac_inv(replicas[target], celdas, inv, n_perm=args.n_perm, target=target)
+                            if f_obs is not None and nulo["median"] is not None:
+                                excesos.append(f_obs - nulo["median"])
+                    fila = {
+                        "n_genes": n_genes,
+                        "n_targets": n_targets,
+                        "forma": forma,
+                        "eco_plantado": eco,
+                        "eco_prob": args.eco_prob,
+                        "n_consenso_mediana": int(np.median(largos)) if largos else None,
+                        "exceso": _med_iqr(excesos),
+                        "p": rec.wilcoxon_signed_rank(excesos)["p"],
+                    }
+                    filas_out.append(fila)
+                    print(
+                        f"n_genes={n_genes:>6} dianas={n_targets:>3} forma={forma:<9} eco={eco:>3} "
+                        f"|consenso|={fila['n_consenso_mediana']:>5} "
+                        f"exceso={_fmt(fila['exceso']['median'], '+.4f')} p={_fmt(fila['p'], '.2e')}"
+                    )
+    nulos = [f["exceso"]["median"] for f in filas_out if f["eco_plantado"] == 0 and f["exceso"]["median"] is not None]
+    ecos = [f["exceso"]["median"] for f in filas_out if f["eco_plantado"] > 0 and f["exceso"]["median"] is not None]
+    resumen = {
+        "max_exceso_nulo_puro": float(max(nulos)) if nulos else None,
+        "min_exceso_con_eco": float(min(ecos)) if ecos else None,
+    }
+    print(
+        f"[curva] nulo puro max={_fmt(resumen['max_exceso_nulo_puro'], '+.4f')} "
+        f"| con eco min={_fmt(resumen['min_exceso_con_eco'], '+.4f')}"
+    )
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps({"curva": filas_out, "resumen": resumen}, indent=2) + "\n", encoding="utf-8")
+    return EXIT_OK
 
 
 def run_verdict(args: argparse.Namespace) -> int:
@@ -655,6 +927,7 @@ def _build_parser() -> argparse.ArgumentParser:
     a.add_argument("--por-celula", type=int, default=POR_CELULA)
     a.add_argument("--precision", default=None, help="si se da, debe coincidir con la del lote")
     a.add_argument("--variante", choices=("umbral", "top"), default="umbral")
+    a.add_argument("--n-perm", type=int, default=N_PERM, help="permutaciones del nulo del criterio 1")
     a.add_argument("--f-inv", type=float, default=F_INV)
     a.add_argument("--top-inv", type=int, default=TOP_INV)
     a.add_argument(
@@ -665,6 +938,23 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     a.add_argument("--out", type=Path, required=True)
     a.set_defaults(func=run_audit)
+
+    cal = sub.add_parser("calibracion", help="deriva los umbrales del criterio 1 sobre escenarios plantados")
+    cal.add_argument("--n-genes", type=int, nargs="+", default=[2000, 8000, 18238])
+    cal.add_argument("--n-targets", type=int, nargs="+", default=[20, 40, 95])
+    cal.add_argument("--forma", nargs="+", default=["uniforme", "zipf", "lognormal"])
+    cal.add_argument("--eco", type=int, nargs="+", default=[0, 10, 50])
+    cal.add_argument("--largo", type=int, default=400)
+    cal.add_argument(
+        "--eco-prob",
+        type=float,
+        default=1.0,
+        help="probabilidad de que cada replica nombre un gen del eco (1.0 = siempre)",
+    )
+    cal.add_argument("--n-perm", type=int, default=N_PERM)
+    cal.add_argument("--semilla", type=int, default=SEED_PERM)
+    cal.add_argument("--out", type=Path, required=True)
+    cal.set_defaults(func=run_calibracion)
 
     v = sub.add_parser("veredicto", help="criterio 3 sobre informes ya escritos")
     v.add_argument("--informe", type=Path, nargs="+", required=True)

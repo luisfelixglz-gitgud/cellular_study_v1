@@ -563,6 +563,9 @@ hacer, por coste:
 - [x] **Prerregistro escrito y aprobado antes de calcular** (`RISK §32`), con los cinco criterios, sus
       zonas indeterminadas y la estimación **fuera de muestra** por hash de la diana.
 - [x] `scripts/invariant_echo_audit.py` (`audit` y `veredicto`) y `tests/test_invariant_echo_audit.py`.
+- [x] **Criterio 1 enmendado y luego SUSPENDIDO como puerta** (`RISK §32.5`), medido con el subcomando
+      `calibracion`: el contraste crudo sale SÍ aunque la hipótesis sea falsa y el nulo de permutación sale
+      NO aunque sea verdadera. El veredicto descansa en el criterio 2.
 - [ ] **Correr `audit`** en los cuatro dominios, **una precisión por informe** (`RISK §5.1`): `k562`,
       `hepg2`, `rpe1` y `tahoe`, sobre los lotes ya generados. Cero GPU.
 - [ ] **Correr `veredicto`** sobre los informes de una misma precisión para cerrar el criterio 3.
