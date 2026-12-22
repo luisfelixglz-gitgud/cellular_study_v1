@@ -2670,3 +2670,97 @@ Dos lecturas, y las dos van escritas aquí antes de ver ningún `frac_clip`:
 favorece la hipótesis es justo lo que un prerregistro existe para impedir. Faltan `k562` y `tahoe`, cuyos
 controles no están versionados, y falta `mean_delta_global.json` en los cuatro: sin él no se puede
 calcular `frac_clip` ni, por tanto, el criterio 1.
+
+## 32. Prerregistro: ¿el filtro de consenso enriquece el conjunto invariante a la entrada? (2026-12-22)
+
+**Aprobado por el propietario el 2026-12-22 antes de calcular nada** («aprobado sigue con lo necesario»).
+Script: `scripts/invariant_echo_audit.py`. Tests de los umbrales: `tests/test_invariant_echo_audit.py`.
+
+**Esto NO es §31, y la diferencia importa.** El suelo del decoder (§31) es un recorte a cero,
+`max(0, ctrl_expr + mean_delta_global)`, que castiga a los genes de expresión basal baja y pone en duda el
+**fallo de RPE1**. El eco invariante (esta sección) es un **conjunto fijo de genes** que el modelo nombra
+casi con independencia de la entrada y que, por aparecer en las listas de las tres células control,
+**sobrevive por construcción a la intersección**: pone en duda la **ganancia del filtro de consenso**
+(`+5.22 pp` en K562, RISK §18; `+9.41 pp` en Tahoe `NF4`, RISK §24). Son dos hipótesis distintas y ninguna
+condiciona a la otra. Lo que en el hilo se llamó «nivel C» de §31 **no existe**: §31 define A y B.
+
+### 32.1 La hipótesis ajena, y la parte que es nuestra
+
+Dong et al. (`10.64898/2026.12.07.771870`, 9-dic-2026, abstract verificado contra la API de bioRxiv) miden
+sobre el brazo químico de CellGemma que una **mediana del 58 %** de cada conjunto predicho a la baja —y el
+**76 %** bajo un segundo decoder— pertenece a un **grupo fijo de 1.000 genes** que el decoder predice que
+bajan sea cual sea la entrada, contra un azar del **5,1 %**; y que lo que parecía conocimiento se disuelve
+al cambiar de decoder. Eso es `[hipotesis]` sobre código ajeno. Lo que se mide aquí es nuestro: nuestras
+listas, nuestra verdad, nuestros lotes.
+
+Dos lecturas enfrentadas de `+5.22 pp` y `+9.41 pp`, y esta sección existe para separarlas:
+
+- **H0 (la nuestra, §18/§22):** el filtro cancela ruido de muestreo a `T = 0.7`.
+- **H1 (la de Dong aplicada a nosotros):** el filtro enriquece el conjunto invariante a la entrada y la
+  ganancia es un eco, no una cancelación.
+
+A favor de H0 juega §20: donde el modelo **contradice** al prior acierta el `73.21 %` (`36/56`,
+`q = 0.0033`). Un eco del **prior** no explica eso; un eco del **decoder** podría, porque el conjunto
+invariante no tiene por qué coincidir con el prior. De ahí el criterio 4.
+
+### 32.2 Qué se mide, y con qué
+
+**Cero GPU:** ni logits, ni estados ocultos, ni generación nueva. Se reutilizan los prefijos ya guardados y
+el decoder, que es un MLP de CPU. **Una precisión por corrida y por informe (§5.1):** el script se niega a
+mezclar `bf16` y `NF4` en el mismo `--out`, y `veredicto` falla si los informes no son de la misma precisión.
+
+**Estimación fuera de muestra, para evitar la circularidad.** Estimar `INV` en los mismos lotes que luego se
+puntúan garantiza el resultado que uno quiera. Por eso:
+
+1. Las dianas se parten en dos mitades por **hash del nombre** (`half_of`, sal `biolab-eco-invariante-v1`,
+   misma idea que `dataset.assign_split`: invariante al orden).
+2. `INV` se estima **solo en una mitad**: genes nombrados con el **mismo signo** en ≥ `F_INV = 0.90` de las
+   dianas de esa mitad (variante `umbral`), o el **top-1.000 por frecuencia entre dianas** (variante `top`,
+   homóloga del grupo fijo de Dong).
+3. Todas las métricas se calculan **en la otra mitad**, y luego se intercambian. Se reporta la mediana de
+   las dos direcciones, el **p menos favorable** de las dos, y si los signos discrepan entre mitades.
+4. **Denominador honesto:** junto a cada fracción va el azar `|INV| / |genes nombrables|` del dominio.
+5. El denominador de `INV` es el **número de dianas de la mitad de estimación**, no el número de dianas en
+   que el gen aparece: la afirmación es «sale pase lo que pase con la entrada», no «tiene signo estable
+   cuando sale».
+
+Métricas por diana: `frac_inv_c3` y `frac_inv_c1`, `acc` del brazo de consenso y del de una célula con y
+sin `INV`, `gain_sin_inv`, `flip_precision` sin `INV` sobre el consenso y sobre el `top50_named`, y
+`n_c3_sin_inv`. Estadística del repositorio: Wilcoxon pareado, BH sobre la familia real de este informe
+(cuatro pruebas), medianas e IQR, y `None` donde no hay dato.
+
+### 32.3 Criterios sí/no, fijados ANTES de calcular
+
+| # | Pregunta | **SÍ** | **NO** |
+|---|---|---|---|
+| 1 | ¿El filtro enriquece el conjunto invariante? | mediana(`frac_inv_c3 − frac_inv_c1`) ≥ **+0.15** y `q < 0.05` | ≤ **+0.05**, o `q ≥ 0.05` |
+| 2 | ¿Sobrevive la ganancia al excluirlo? | `gain_sin_inv` ≥ **2/3** de la original **y** `q < 0.05` | ≤ **1/3** de la original, o `q ≥ 0.05` |
+| 3 | ¿Replica entre dominios? | mismo lado del criterio 2 en **3 de 4** (`k562`, `hepg2`, `rpe1`, `tahoe`) | lados mezclados |
+| 4 | ¿Aguanta la señal específica del modelo? | `flip_precision` sin `INV` ≥ **0.65** con `q < 0.05` | < **0.55**, o `q ≥ 0.05` |
+| 5 | ¿Queda lista suficiente para juzgar? | mediana `n_c3_sin_inv` ≥ **30** genes | < **15** → el criterio 2 sale **`NO_EVALUABLE`** |
+
+**Zona indeterminada declarada por adelantado:** cualquier valor entre los dos umbrales de una fila se
+reporta como `INDETERMINADO` y no se redondea hacia lo que convenga. Los umbrales viven como constantes del
+módulo (`C1_SI`, `C1_NO`, `C2_FRAC_SI`, `C2_FRAC_NO`, `C4_SI`, `C4_NO`, `C5_MIN`, `C5_NO_EVAL`) y
+`tests/test_invariant_echo_audit.py` se pone rojo si alguien las mueve.
+
+**Veredicto conjunto:**
+
+- **`CONSENSO_ES_ECO`** — criterio 1 SÍ y criterio 2 NO. La ganancia del filtro es, en lo esencial,
+  enriquecimiento del conjunto invariante. **Entonces cambia el titular del preprint:** §3.3 y §3.9 se
+  reescriben y el abstract deja de poder decir que el filtro separa señal de ruido.
+- **`CONSENSO_PARCIALMENTE_ECO`** — criterios 1 y 2 ambos SÍ, o cualquiera indeterminado. Se publica con la
+  fracción invariante declarada por dominio y con la ganancia excluyéndola **al lado** de la original,
+  nunca solo la original.
+- **`CONSENSO_INDEPENDIENTE`** — criterio 1 NO. El filtro no enriquece `INV` más que una sola célula y la
+  objeción no aplica a nuestro diseño: una línea en el manuscrito, con cita, y se acabó.
+
+El criterio 4 no decide por sí solo: matiza. Si sale SÍ junto con `CONSENSO_ES_ECO`, la lectura es que el
+filtro es mal instrumento pero la señal de las inversiones de signo (§20) es real, y pasa a ser el resultado
+portante del manuscrito en lugar del filtro.
+
+### 32.4 Qué NO hace este prerregistro
+
+No corrige nada, no toca `biolab/cellgemma.py` ni `delta_con`, no sube `DATASET_VERSION`, no regenera ningún
+lote y no usa GPU. **Mide.** Si sale `CONSENSO_ES_ECO`, corregir el diseño sería otra decisión y otro PR.
+Ninguna cifra del manuscrito se toca hasta que haya veredicto.

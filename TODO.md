@@ -557,3 +557,15 @@ hacer, por coste:
       K562 con 150–200 dianas aleatorias estratificadas del split oficial de 838 para cerrar
       cualquier objeción de sesgo de intersección.
 
+
+## Eco invariante del filtro de consenso (RISK §32, 2026-12-22)
+
+- [x] **Prerregistro escrito y aprobado antes de calcular** (`RISK §32`), con los cinco criterios, sus
+      zonas indeterminadas y la estimación **fuera de muestra** por hash de la diana.
+- [x] `scripts/invariant_echo_audit.py` (`audit` y `veredicto`) y `tests/test_invariant_echo_audit.py`.
+- [ ] **Correr `audit`** en los cuatro dominios, **una precisión por informe** (`RISK §5.1`): `k562`,
+      `hepg2`, `rpe1` y `tahoe`, sobre los lotes ya generados. Cero GPU.
+- [ ] **Correr `veredicto`** sobre los informes de una misma precisión para cerrar el criterio 3.
+- [ ] Según el veredicto: si sale `CONSENSO_ES_ECO` o `CONSENSO_PARCIALMENTE_ECO`, abrir **otro PR** con
+      la limitación nueva y la reescritura de §3.3/§3.9 del manuscrito. Hasta entonces no se toca
+      `docs/preprint/PREPRINT_DRAFT.md`.
