@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 
 import numpy as np
 import pytest
@@ -175,7 +176,12 @@ def test_c1_no_emite_veredicto_y_no_tiene_umbrales():
 
 
 def test_el_techo_del_criterio_1_es_combinatorio_no_empirico():
-    """Los 15 repartos de 6 replicas en 3 celulas x 2, contados a mano.
+    """Los repartos de 6 replicas en 3 celulas x 2, contados por los dos caminos.
+
+    El nulo permuta ETIQUETAS de celula, que son distinguibles, asi que el numero
+    que le corresponde es 6!/(2!2!2!) = 90. Las 15 son las particiones en tres
+    parejas sin etiquetar (90/3!). Las probabilidades coinciden porque etiquetar
+    no cambia si un gen cubre las tres celulas: aqui se comprueban las dos.
 
     Es la razon POR LA QUE se suspende el criterio 1, y sustituye al barrido de
     `calibracion` como justificacion: con el generador i.i.d. el valor observado
@@ -187,11 +193,18 @@ def test_el_techo_del_criterio_1_es_combinatorio_no_empirico():
         for b in itertools.combinations(resto, 2):
             c = tuple(r for r in resto if r not in b)
             repartos.add(tuple(sorted([a, b, tuple(sorted(c))])))
-    assert len(repartos) == 15
-    for k, esperada in enumerate(iea.P_BRAZO_POR_K):
-        presentes = set(range(k))
-        enteras = sum(1 for rep in repartos if all(any(r in presentes for r in par) for par in rep))
-        assert enteras / len(repartos) == pytest.approx(esperada), k
+    assert len(repartos) == 15  # particiones SIN etiquetar
+    etiquetados = [rep for part in repartos for rep in itertools.permutations(part)]
+    assert len(etiquetados) == 90  # 15 * 3!, que es 6!/(2!*2!*2!)
+    assert len(etiquetados) == math.factorial(6) // (2**3)
+    for conjunto in (repartos, etiquetados):
+        for k, esperada in enumerate(iea.P_BRAZO_POR_K):
+            presentes = set(range(k))
+            enteras = sum(1 for rep in conjunto if all(any(r in presentes for r in par) for par in rep))
+            assert enteras / len(conjunto) == pytest.approx(esperada), (k, len(conjunto))
+    # Y sin enumerar: C(6,3)=20, de las que 2*2*2=8 tocan las tres parejas.
+    assert 8 / math.comb(6, 3) == pytest.approx(iea.P_BRAZO_POR_K[3])
+    assert (math.comb(6, 4) - 3) / math.comb(6, 4) == pytest.approx(iea.P_BRAZO_POR_K[4])
     # k >= 5 => el gen esta en el brazo bajo TODAS las permutaciones => exceso 0.
     assert iea.P_BRAZO_POR_K[5] == 1.0 and iea.P_BRAZO_POR_K[6] == 1.0
 

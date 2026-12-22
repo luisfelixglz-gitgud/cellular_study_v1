@@ -2791,12 +2791,19 @@ réplicas aparece cada gen**. Lo único que se destruye es que dos réplicas com
 permutaciones, semilla `20261222` mezclada con el nombre de la diana (el resultado no depende del orden de
 recorrido).
 
-**Por qué el criterio 1 deja de ser puerta: el techo es COMBINATORIO, no empírico.** Con 6 réplicas
-repartidas 2 por célula hay **15 repartos distintos** (90 con las células etiquetadas). Contados
-exactamente, no estimados, la probabilidad de que un gen presente en `k` réplicas caiga en el brazo de
+**Por qué el criterio 1 deja de ser puerta: el techo es COMBINATORIO, no empírico.** El nulo permuta **etiquetas de célula**, y `c0`, `c1` y `c2` son controles
+concretos, no intercambiables, así que el número de repartos que le corresponde es
+`6! / (2! · 2! · 2!) = `**`90`**: las 6 ranuras de réplica entre tres células distinguibles, dos en cada una.
+(Las **15** que aparecen si se cuentan las particiones en tres parejas **sin etiquetar** son esas mismas 90
+divididas por `3!`; etiquetar no cambia si un gen cubre las tres células, así que las probabilidades son las
+mismas por los dos caminos. Un revisor que recalcule obtendrá 90.) Contadas exactamente, no estimadas, la
+probabilidad de que un gen presente en `k` réplicas caiga en el brazo de
 consenso bajo una permutación de etiquetas es `0, 0, 0, 2/5, 4/5, 1, 1` para `k = 0 … 6`
 (`P_BRAZO_POR_K` en `scripts/invariant_echo_audit.py`, congelado por
-`test_el_techo_del_criterio_1_es_combinatorio_no_empirico`). **A partir de `k = 5` vale 1**: el gen está en
+`test_el_techo_del_criterio_1_es_combinatorio_no_empirico`, que las recuenta por los dos caminos). Se
+comprueban también a mano, sin enumerar: con `k = 3`, de las `C(6,3) = 20` formas de elegir qué tres réplicas
+nombran el gen, las que tocan las tres parejas son `2 · 2 · 2 = 8`, y `8/20 = 0.40`; con `k = 4`, de las
+`C(6,4) = 15` hay 3 que dejan una pareja entera vacía, y `12/15 = 0.80`. **A partir de `k = 5` vale 1**: el gen está en
 el brazo bajo todas las permutaciones, así que su aporte al exceso sobre el nulo es **idénticamente cero por
 aritmética**. Y el eco que describen Dong et al. es por definición `k = 6`. El estadístico solo tiene margen
 en `k = 3` y `k = 4`, que es justo donde el eco no vive. Por eso el criterio 1 **no lleva umbrales**: los

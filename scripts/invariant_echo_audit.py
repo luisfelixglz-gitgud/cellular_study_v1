@@ -97,7 +97,9 @@ SEED_PERM = 20261222
 # que los umbrales tambien, y los dos se fijaron antes de calcular nada.
 #: Probabilidad de que un gen presente en `k` de las 6 replicas caiga en el brazo
 #: de consenso bajo una permutacion de etiquetas de celula, con 3 celulas x 2
-#: replicas. Son los 15 repartos distintos (90 con celulas etiquetadas), contados
+#: replicas. El nulo permuta ETIQUETAS de celula, que son distinguibles, asi que
+#: los repartos son 6!/(2!*2!*2!) = 90 (las 15 particiones sin etiquetar son esas
+#: mismas 90 entre 3!, y dan las mismas probabilidades). Contadas
 #: exactamente, no estimados: `P_BRAZO_POR_K[k]`. A partir de k = 5 vale 1, asi
 #: que el exceso sobre el nulo permutado es **identicamente cero por aritmetica**
 #: para esos genes, y el eco de Dong es por definicion k = 6. Por eso el criterio
