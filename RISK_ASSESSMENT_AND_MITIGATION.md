@@ -2261,13 +2261,26 @@ Convención: `TOPE = 400`, `CONVENCION = "cero_por_lista"`, equilibrado a `2` r�
   `intra_nf4 = 0.3742`, `inter = 0.3681` (`q = 0.827`, NS).
 - **Limitación declarada:** igual que en HepG2, `replogle22_rpe1_preprocessed.h5ad` viene en `log1p`
   (media de `log1p`).
-- **Reproducibilidad de estas cifras, cerrada el 2026-12-22 (hallazgo A5 de la auditoría del PR #126):**
-  los seis scripts que tenían `k562` cableado en `cg.load_decoder` y `cg.load_control_cell`
-  (`sign_flip_eval`, `named_genes_accuracy`, `module_response_eval`, `source_phrase_effect`, `deg_r2`,
-  `calibrate_precision`) aceptan ya `--dataset` (por defecto `k562`, así que ningún comando anterior cambia
-  de resultado) y `--controls-json`. Hasta entonces, un revisor que clonara `main` y los apuntara a un lote
-  de HepG2 o RPE1 no obtenía un número peor: obtenía **otro** número, decodificado con el decoder y las
-  células de K562.
+- **Reproducibilidad de estas cifras: la vía queda abierta, no cerrada (2026-12-22, hallazgo A5 de la
+  auditoría del PR #126).** Los seis scripts que tenían `k562` cableado en `cg.load_decoder` y
+  `cg.load_control_cell` (`sign_flip_eval`, `named_genes_accuracy`, `module_response_eval`,
+  `source_phrase_effect`, `deg_r2`, `calibrate_precision`) aceptan ya `--dataset` (por defecto `k562`, así
+  que ningún comando anterior cambia de resultado) y `--controls-json`. Hasta entonces, un revisor que
+  clonara `main` y los apuntara a un lote de HepG2 o RPE1 no obtenía un número peor: obtenía **otro**
+  número, decodificado con el decoder y las células de K562.
+- **Lo que sigue abierto es el lado de la verdad.** Cuatro de esos seis siguen leyendo la verdad con
+  `read_bulk_truth` (`sign_flip_eval:156`, `named_genes_accuracy:148`, `module_response_eval:181`,
+  `source_phrase_effect:145`), que asume el pseudobulk de cuentas crudas de K562: una fila por diana, los
+  controles reconocibles en `obs_names` y la columna `var["gene_name"]`. Sobre
+  `nadig24_hepg2_preprocessed.h5ad` y `replogle22_rpe1_preprocessed.h5ad` falla con `TruthBulkError` por dos
+  vías independientes —la diana vive en `obs["gene"]`, así que no encuentra ninguna fila `non-targeting`
+  (`truth_bulk.py:107`), y RPE1 no trae `var["gene_name"]` (`truth_bulk.py:97`)—, que es la deuda de
+  contrato `read_bulk_truth` vs `read_truth`. Es decir: el lado del decoder ya es correcto, pero los dos
+  scripts que están detrás de las precisiones de sign-flip y de Top-50 todavía **no corren de punta a punta**
+  en estos dos tejidos.
+- **Nadie ha vuelto a correr HepG2 ni RPE1 con estos seis scripts**, así que el `83.1 %` y el `94.2 %` de
+  esta sección **siguen sin reconfirmar** desde el repositorio: proceden de la evaluación descrita en
+  `§23`, no de una corrida posterior a este parche.
 - **La garantía que fallaba:** `tests/test_architecture_invariants.py` vigilaba una lista blanca de tres
   ficheros que dejaba fuera justo a esos seis, así que el test estaba en verde mientras el problema existía.
   Ahora vigila `scripts/` entero y un test comprueba que la cobertura no se quede corta al añadir scripts.
