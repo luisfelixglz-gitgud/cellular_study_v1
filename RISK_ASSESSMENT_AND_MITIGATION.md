@@ -3043,7 +3043,8 @@ propietario el 2026-12-22: `holdout_k562_cellidx_nf4` (61), `holdout_hepg2_celli
 `tahoe_smiles_randomized_n10_bf16` (10), `centinela_nf4` (1), `informes_nf4` (2), `smiles_panel_n10` (3).
 Los dos de Tahoe son los **brazos 3×2 y 1×6 del control de §25**, no dos lotes intercambiables: no van en el
 mismo informe. Y el brazo **1×6 no se audita en §32** en absoluto: es una sola célula con seis réplicas, así
-que no existe el consenso de tres células cuyo enriquecimiento mide este prerregistro. De verdad solo está `K562_gwps_raw_bulk_01.h5ad`; el barrido cubrió el disco entero y **no
+que no existe el consenso de tres células cuyo enriquecimiento mide este prerregistro. De verdad solo está
+`K562_gwps_raw_bulk_01.h5ad`; el barrido cubrió el disco entero y **no
 hay `.h5ad` de HepG2 ni de RPE1**.
 
 De ahí, qué se puede correr hoy y qué no:
@@ -3054,13 +3055,19 @@ De ahí, qué se puede correr hoy y qué no:
   propietario eso deja solo K562 y lo que Tahoe use como verdad; pero las verdades de HepG2 y RPE1 **sí
   existen** en el `scratch/` del otro agente, y son **las mismas con las que se corrió §31**, así que el
   criterio 2 es calculable en los **cuatro** dominios y el criterio 3 (réplica entre dominios) puede
-  cerrarse. Dos condiciones para que esa vuelta valga lo mismo que la de §31, y sin ellas el resultado no
-  entra aquí: (1) se corre con el script versionado **desde un commit publicado** y se registra el
-  `git rev-parse HEAD`, como se hizo con §31 desde `1f31f88`; (2) se comprueba que los SHA-256 de los dos
-  `.h5ad` coinciden con los de la tabla de §31.6
-  (`nadig24_hepg2_preprocessed.h5ad` → `402fa3df…b0d2bf`, `replogle22_rpe1_preprocessed.h5ad` →
-  `e0f901b1…f8c6cd`) **antes** de usarlos. Si no coinciden es otra verdad y no se mezcla con §31, por igual
-  que se llame el fichero.
+  cerrarse. Lo que está bloqueado, dicho con todas las letras, es la **reproducción local** desde el disco
+  del propietario, **no la medición**. **Tres** condiciones para que esa vuelta valga lo mismo que la de
+  §31, y sin ellas el resultado no entra aquí:
+  1. Se corre con el script versionado **desde un commit publicado** y se registra el `git rev-parse HEAD`,
+     como se hizo con §31 desde `1f31f88`. Con commit es reproducible; sin commit no lo es.
+  2. Se comprueba que los SHA-256 de los dos `.h5ad` coinciden con los de la tabla de §31.6
+     (`nadig24_hepg2_preprocessed.h5ad` → `402fa3df…b0d2bf`, `replogle22_rpe1_preprocessed.h5ad` →
+     `e0f901b1…f8c6cd`) **antes** de usarlos. Si no coinciden es otra verdad y no se mezcla con §31, por
+     igual que se llame el fichero.
+  3. **Un informe por precisión**, nunca `bf16` y `NF4` en el mismo `--out` (`RISK §5.1`). Consta aquí y no
+     solo en §32.2 porque es justo donde se coló el error en §31: la corrida externa calculó un solo BH
+     mezclando precisiones y hubo que rehacerlo. Una condición que no está donde se lee antes de lanzar no
+     existe.
 - El lote viejo `holdout_k562_efecto25` es de otro contrato y por §4w no se mezcla con ninguno de estos.
 
 `delta_con` pasa por el `ExpressionDecoder` y necesita `torch`, que no está ni en este contenedor ni en la
