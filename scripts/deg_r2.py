@@ -240,6 +240,14 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Restringir el control a filas marcadas con core_control=True.",
     )
+    p.add_argument("--dataset", default="k562", help="dataset del decoder y de las celulas control")
+    p.add_argument(
+        "--controls-json",
+        type=Path,
+        default=None,
+        help="fichero local de celulas control (p. ej. shared_data/hepg2_controls_sample.json); "
+        "por defecto se baja controls_sample.json del hub",
+    )
     p.add_argument(
         "--out",
         type=Path,
@@ -269,9 +277,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     st = load_settings()
-    controls = cg.load_hub_json("controls_sample.json", st.model_id)
-    decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
-    control = cg.load_control_cell("k562", 0, controls, mean_deltas)
+    controls = (
+        json.loads(args.controls_json.read_text(encoding="utf-8-sig"))
+        if args.controls_json is not None
+        else cg.load_hub_json("controls_sample.json", st.model_id)
+    )
+    decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
+    control = cg.load_control_cell(args.dataset, 0, controls, mean_deltas)
     md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
     ms_vec = rec.mean_shift_delta(md, control.ctrl_expr)
     ms_delta = dict(zip(control.genes, (float(x) for x in ms_vec), strict=True))
@@ -298,6 +310,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = summarize_deg_r2(by_target)
     report = {
         "metric": "deg_r2_absolute_log1p",
+        "dataset": args.dataset,
         "k": args.k,
         "depth": bulk.depth,
         "n_control_rows": bulk.n_control_rows,

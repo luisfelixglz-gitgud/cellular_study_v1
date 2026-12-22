@@ -162,6 +162,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--truth-bulk", type=Path, required=True, help="Ruta a K562_gwps_raw_bulk_01.h5ad.")
     p.add_argument("--permutations", type=int, default=DEFAULT_PERMUTATIONS)
     p.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    p.add_argument("--dataset", default="k562", help="dataset del decoder y de las celulas control")
+    p.add_argument(
+        "--controls-json",
+        type=Path,
+        default=None,
+        help="fichero local de celulas control (p. ej. shared_data/hepg2_controls_sample.json); "
+        "por defecto se baja controls_sample.json del hub",
+    )
     p.add_argument("--out", type=Path, required=True, help="Ruta del JSON de salida.")
     return p
 
@@ -180,9 +188,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     bulk = read_bulk_truth(args.truth_bulk, wanted=set(crudas))
 
     st = load_settings()
-    controls = cg.load_hub_json("controls_sample.json", st.model_id)
-    decoder, mean_deltas = cg.load_decoder("k562", st.model_id)
-    control = cg.load_control_cell("k562", 0, controls, mean_deltas)
+    controls = (
+        json.loads(args.controls_json.read_text(encoding="utf-8-sig"))
+        if args.controls_json is not None
+        else cg.load_hub_json("controls_sample.json", st.model_id)
+    )
+    decoder, mean_deltas = cg.load_decoder(args.dataset, st.model_id)
+    control = cg.load_control_cell(args.dataset, 0, controls, mean_deltas)
     gene_to_idx = {g: i for i, g in enumerate(control.genes)}
     md = np.array([float(mean_deltas[g]) for g in control.genes], dtype=float)
     ms_vec = rec.mean_shift_delta(md, control.ctrl_expr)
@@ -236,6 +248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = {
         "preregistration": "RISK §16",
         "precision": prec,
+        "dataset": args.dataset,
         "tope": TOPE,
         "convencion": CONVENCION,
         "modules": {
