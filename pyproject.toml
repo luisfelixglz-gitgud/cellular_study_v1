@@ -50,6 +50,24 @@ hub = [
 docs = [
     "markdown>=3.6",
 ]
+# scripts/smiles_invariance_control.py: SMILES canonicos/aleatorizados de
+# RISK §28-§29. El import es perezoso y falla ruidosamente, pero la version de
+# RDKit CAMBIA el SMILES canonico, asi que queda fijada en uv.lock y se
+# registra en el informe. Fuera de `default-groups`: ningun test la importa y
+# son ~100 MB que la CI no necesita descargar en cada job.
+#
+# PROCEDENCIA VERIFICADA (2026-12-22): medido desde el clon del repositorio,
+# `uv run python` y `.venv\Scripts\python` dan los dos **rdkit 2026.09.3**, que
+# es lo que resuelve este lock. Esa es, por tanto, la version del entorno que
+# genero los lotes de §28-§29.
+#
+# Y deja a la vista el agujero que este grupo cierra: RDKit YA estaba en el
+# `.venv` sin estar en `uv.lock`, asi que hasta ahora la version que decidia el
+# SMILES canonico dependia de un `pip install` manual que no constaba en ningun
+# sitio. Un clon limpio no la reproducia.
+chem = [
+    "rdkit>=2024.3",
+]
 
 [tool.uv]
 # El repo no se distribuye como paquete: uv solo gestiona el entorno.
