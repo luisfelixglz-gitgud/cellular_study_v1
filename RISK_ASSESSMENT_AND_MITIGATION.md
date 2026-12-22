@@ -2670,3 +2670,53 @@ Dos lecturas, y las dos van escritas aquí antes de ver ningún `frac_clip`:
 favorece la hipótesis es justo lo que un prerregistro existe para impedir. Faltan `k562` y `tahoe`, cuyos
 controles no están versionados, y falta `mean_delta_global.json` en los cuatro: sin él no se puede
 calcular `frac_clip` ni, por tanto, el criterio 1.
+
+### §31.5 — RESULTADO del nivel A (2026-12-22, CPU, cero GPU)
+
+Corrido en la máquina del propietario (`main` = `1f31f88`), cuatro corridas de
+`scripts/decoder_floor_audit.py level-a`, una por dataset, exit `0` en las cuatro. Entradas:
+`mean_delta_global.json` de cada dataset bajado del hub con `cellgemma.load_hub_json` (sin cargar pesos ni
+`torch`), células control de `shared_data/{hepg2,rpe1}_controls_sample.json` y, para `k562` y `tahoe`, del
+`controls_sample.json` del hub, que es el único que trae esos dos. Salidas en
+`data/reports/_floor_level_a_{k562,hepg2,rpe1,tahoe}.json` (no versionadas: `data/` está en `.gitignore`).
+
+Medianas sobre células (`k562` y `tahoe` tienen 100 células; `hepg2` y `rpe1`, 3):
+
+| dataset | `n_genes` | `n_neg_prior` | `frac_clip` | `frac_neg_prior_clipped` |
+|---|---|---|---|---|
+| `k562` | `18238` | `4241` | `0.096885623423621` | `0.41664701721292147` |
+| `hepg2` | `18238` | `5455` | `0.195964469788354` | `0.6551787351054079` |
+| `rpe1` | `18238` | `6328` | `0.2501919070073473` | `0.7210809102402023` |
+| `tahoe` | `19720` | `8774` | `0.26303245436105477` | `0.5911784818782767` |
+
+**Criterio 1: `NO`.** `ratio = frac_clip(rpe1) / max(otros) = 0.2502 / 0.2630 =` **`0.9511826501223999`**, por
+debajo del umbral de NO (`C1_NO = 1.1`). RPE1 no recorta más que todos los demás.
+
+**Criterio 2: `SI`.** El máximo de `frac_neg_prior_clipped` es `rpe1` con `0.7211`, por encima de
+`C2_SI = 0.65`. Pero `hepg2` también lo cruza (`0.6552`): el fenómeno es grande y **no es específico de
+RPE1**. Cae dentro del rango `65–91 %` de la afirmación externa que motivó este prerregistro.
+
+**Objeción de comparabilidad de paneles, y por qué no cambia el criterio.** `tahoe` tiene `19720` genes
+frente a los `18238` de los otros tres, otro panel y otra escala (`p90` de `ctrl_expr` `0.198` frente a
+`0.63–0.77`; `frac ≤ 0.5` de `0.979`), así que su `frac_clip` alto sale de que casi toda la masa está
+pegada a cero y no de un prior más negativo. La objeción es correcta, pero **corregirla no salva la
+hipótesis**: restringido a los tres datasets que comparten el panel de `18238` genes, el ratio
+`rpe1 / hepg2` es **`1.2767207610520424`**, que cae en la zona de indeterminación prerregistrada
+(`1.1 < ratio < 1.5`). Con `tahoe` dentro sale `NO`; con `tahoe` fuera sale `INDETERMINADO`; **por ningún
+camino sale `SI`**. El criterio se deja como estaba: cambiar el denominador después de ver los datos sería
+post-hoc (`§6.4`) y además no cambiaría la dirección de la respuesta.
+
+**Señal real, pero pequeña**, en los tres datasets del mismo panel: el orden es el que predice el mecanismo
+(`rpe1 0.2502 > hepg2 0.1960 > k562 0.0969`; `rpe1/k562 = 2.5823429541595924`), y las tres células de
+`rpe1` recortan más que las tres de `hepg2` sin solape (mínimo de `rpe1` `0.2080` contra máximo de `hepg2`
+`0.2067`). Con `3` contra `3` el `p` bilateral mínimo posible de un Mann-Whitney es `0.10`, así que esa
+separación **no puede ser significativa por construcción** y se reporta como observación, no como prueba.
+
+**Corrección de la precondición de `§31.4`:** allí se escribió, antes de medir, que el ratio `rpe1/hepg2`
+sería `1.044` a partir de la fracción de genes con `ctrl_expr` casi cero. El `frac_clip` real da `1.277`.
+La precondición era un proxy flojo y **subestimaba** el efecto; la lectura cualitativa (`SUELO_CONTRIBUYE`
+antes que `SUELO_EXPLICA_RPE1`) sí se sostiene.
+
+**Estado del veredicto conjunto: pendiente.** `overall_verdict` necesita los criterios 3 y 4, que son el
+nivel B sobre los lotes ya generados. Con el nivel A solo, `SUELO_EXPLICA_RPE1` queda **descartado** (exige
+`C1 = SI`), y lo compatible con lo medido es `SUELO_CONTRIBUYE`.
