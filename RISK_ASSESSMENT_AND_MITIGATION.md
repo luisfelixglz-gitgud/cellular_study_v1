@@ -2720,3 +2720,59 @@ antes que `SUELO_EXPLICA_RPE1`) sí se sostiene.
 **Estado del veredicto conjunto: pendiente.** `overall_verdict` necesita los criterios 3 y 4, que son el
 nivel B sobre los lotes ya generados. Con el nivel A solo, `SUELO_EXPLICA_RPE1` queda **descartado** (exige
 `C1 = SI`), y lo compatible con lo medido es `SUELO_CONTRIBUYE`.
+
+### §31.6 — RESULTADO del nivel B y VEREDICTO CONJUNTO (2026-12-22, CPU, cero GPU)
+
+**Procedencia, declarada antes que los números, porque no es uniforme.** `k562` se corrió en la máquina del
+propietario sobre el clon `D:\AI\stuffforai\cellular_study_v1` con `main` = `1f31f88`, el mismo commit
+verificado para el nivel A. `hepg2` y `rpe1` se corrieron **fuera**, en el entorno de Antigravity, sobre su
+propio clon y su propio `scratch`: **el commit de esa corrida no consta, ni el SHA-256 de los dos `.h5ad` de
+verdad** (`nadig24_hepg2_preprocessed.h5ad`, `4.5 GB`; `replogle22_rpe1_preprocessed.h5ad`, `6.6 GB`).
+Es la misma clase de hueco que `AUDIT §A16`: cifras correctas sin procedencia verificable. Quedan escritas
+como **corrida externa sin commit registrado** hasta que se aporte el commit y los hashes. `tahoe` no se
+corrió: su verdad no está en el disco del propietario.
+
+**Dato de contrato, no anécdota:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
+`--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única. El operador de
+pseudobulk cambia la verdad contra la que se mide (asimetría de construcción ya declarada en `§22`), así que
+la bandera forma parte del número y no de la invocación.
+
+Todos los lotes en `NF4` (`RISK §5.1`: una precisión por corrida; `bf16` no se tocó).
+
+| dataset | `n` dianas | asimetría mediana (`err_down − err_up`) | Wilcoxon `p` crudo | `q_BH` (m = 3) | `rho` recorte vs margen | `p` del `rho` |
+|---|---|---|---|---|---|---|
+| `k562` | `61` | **`+0.2324`** | `3.711019274862948e-09` | **`1.1133057824588843e-08`** | `+0.4953725832918428` | `4.93e-05` |
+| `hepg2` | `35` | `+0.0168` | `0.3429` | `0.51435` | `+0.4648` | `0.0049` |
+| `rpe1` | `39` | `+0.0014` | `0.9051` | `0.9051` | `+0.0289` | `0.8614` |
+
+El `p` del Spearman no lo guarda `level-b` (solo `rho` y `n`): se calcula aparte con la aproximación `t`
+(`df = n − 2`) y se reporta como tal. **Hueco del arnés anotado:** `verdict_c4` exige ese `p` por
+`--p-rho`, así que el informe de nivel B debería guardarlo. No se cambia aquí para no tocar el arnés
+después de ver los datos.
+
+**Los cinco criterios, con los umbrales fijados antes de calcular:**
+
+| criterio | veredicto | número |
+|---|---|---|
+| C1 — RPE1 recorta más que los demás | **`NO`** | ratio `0.9512` (`< 1.1`) |
+| C2 — el recorte alcanza la escala descrita | **`SI`** | máx. `0.7211` en `rpe1` (`≥ 0.65`) |
+| C3 — el error es asimétrico en RPE1, en el signo previsto | **`NO`** | mediana `+0.0014`, `q = 0.9051` |
+| C4 — el recorte explica las derrotas por diana en RPE1 | **`NO`** | `rho = +0.0289`, `p = 0.8614` |
+| C5 — el signo se replica en 3 de 4 dominios | `SI` | `3/3` positivos, pero **ver abajo** |
+
+**VEREDICTO CONJUNTO: `SUELO_DESCARTADO`** (`overall_verdict("NO", "NO", "NO")`). El suelo de expresión
+cero del decoder **no explica el fallo de RPE1**.
+
+**C5 es técnicamente `SI` y científicamente vacío, y así se reporta.** La regla prerregistrada mira solo el
+signo de la mediana, y las tres son positivas; pero dos de las tres (`+0.0168` y `+0.0014`) no se distinguen
+de cero (`q = 0.514` y `q = 0.905`), y falta `tahoe`, así que son `3/3` y no `3/4`. El signo se replica
+porque la asimetría de `k562` es real y las otras dos son ruido alrededor de cero, no porque el fenómeno se
+repita en tres dominios.
+
+**Lo que sí queda medido, y es un hallazgo propio:** la asimetría direccional existe y es grande **en el
+dominio donde el modelo gana** (`k562`, `+0.2324`, `q = 1.11e-8`) y **desaparece en el dominio donde pierde**
+(`rpe1`, `+0.0014`). Y el `rho` entre recorte y margen sale **positivo** en los tres dominios con verdad
+(`+0.4954`, `+0.4648`, `+0.0289`), es decir del signo contrario al que predice el mecanismo: las dianas con
+más genes recortados son las que mejor le salen al modelo, no las peores. El suelo es real y universal
+(`C2 = SI`), pero no es la palanca del fallo de RPE1, y la hipótesis externa que motivó este prerregistro
+queda **falsada en nuestros datos**.
