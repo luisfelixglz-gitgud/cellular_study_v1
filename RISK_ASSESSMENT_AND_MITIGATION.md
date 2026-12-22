@@ -2261,6 +2261,16 @@ Convención: `TOPE = 400`, `CONVENCION = "cero_por_lista"`, equilibrado a `2` r�
   `intra_nf4 = 0.3742`, `inter = 0.3681` (`q = 0.827`, NS).
 - **Limitación declarada:** igual que en HepG2, `replogle22_rpe1_preprocessed.h5ad` viene en `log1p`
   (media de `log1p`).
+- **Reproducibilidad de estas cifras, cerrada el 2026-12-22 (hallazgo A5 de la auditoría del PR #126):**
+  los seis scripts que tenían `k562` cableado en `cg.load_decoder` y `cg.load_control_cell`
+  (`sign_flip_eval`, `named_genes_accuracy`, `module_response_eval`, `source_phrase_effect`, `deg_r2`,
+  `calibrate_precision`) aceptan ya `--dataset` (por defecto `k562`, así que ningún comando anterior cambia
+  de resultado) y `--controls-json`. Hasta entonces, un revisor que clonara `main` y los apuntara a un lote
+  de HepG2 o RPE1 no obtenía un número peor: obtenía **otro** número, decodificado con el decoder y las
+  células de K562.
+- **La garantía que fallaba:** `tests/test_architecture_invariants.py` vigilaba una lista blanca de tres
+  ficheros que dejaba fuera justo a esos seis, así que el test estaba en verde mientras el problema existía.
+  Ahora vigila `scripts/` entero y un test comprueba que la cobertura no se quede corta al añadir scripts.
 
 ---
 
