@@ -2794,9 +2794,10 @@ recorrido).
 **Por qué el criterio 1 deja de ser puerta: el techo es COMBINATORIO, no empírico.** El nulo permuta **etiquetas de célula**, y `c0`, `c1` y `c2` son controles
 concretos, no intercambiables, así que el número de repartos que le corresponde es
 `6! / (2! · 2! · 2!) = `**`90`**: las 6 ranuras de réplica entre tres células distinguibles, dos en cada una.
-(Las **15** que aparecen si se cuentan las particiones en tres parejas **sin etiquetar** son esas mismas 90
-divididas por `3!`; etiquetar no cambia si un gen cubre las tres células, así que las probabilidades son las
-mismas por los dos caminos. Un revisor que recalcule obtendrá 90.) Contadas exactamente, no estimadas, la
+Los repartos **sin etiquetar** —las particiones de las 6 réplicas en tres parejas— son **15**, y los
+etiquetados son `15 × 3! = 90`. La probabilidad es **invariante al etiquetado**: cada partición sin etiquetar
+da `3!` etiquetadas y las seis coinciden en si el gen toca las tres parejas, así que sale la misma por
+cualquiera de los dos caminos, y el test la **deriva** por los dos en vez de copiarla. Contadas exactamente, no estimadas, la
 probabilidad de que un gen presente en `k` réplicas caiga en el brazo de
 consenso bajo una permutación de etiquetas es `0, 0, 0, 2/5, 4/5, 1, 1` para `k = 0 … 6`
 (`P_BRAZO_POR_K` en `scripts/invariant_echo_audit.py`, congelado por
