@@ -2748,10 +2748,23 @@ están en el disco del propietario (solo `K562_gwps_raw_bulk_01.h5ad` lo está),
 recalculado de forma independiente: fijan la procedencia para que una corrida futura compruebe si usó los
 mismos ficheros, que es para lo que sirve un hash, pero no son una verificación. Y la corrida salió del
 `.venv` de ese entorno, **no de `uv.lock`**, así que no hay garantía de que las versiones de `numpy`, `scipy`,
-`anndata` y `h5py` coincidan con las del lock. **Versiones aportadas por esa corrida:** `python 3.12.16`,
-`numpy 2.5.5`, `scipy 1.18.1`, `anndata 0.13.5`, `h5py 3.16.0`, `pandas 3.1.2`, `pyarrow 26.0.1`. Quedan
-registradas como **declaradas**: nadie ha comprobado que coincidan con las que resuelve `uv.lock`, y ese
-contraste es lo único que falta para que esta corrida sea reproducible de punta a punta.
+`anndata` y `h5py` coincidan con las del lock.
+
+**Ese contraste ya está hecho, y sale limpio.** La revisión independiente de este PR comparó las versiones
+aportadas por la corrida externa contra las que resuelve `uv.lock`, y **las seis coinciden**:
+
+| paquete | corrida externa | `uv.lock` |
+|---|---|---|
+| `numpy` | `2.5.5` | `2.5.5` |
+| `scipy` | `1.18.1` | `1.18.1` |
+| `anndata` | `0.13.5` | `0.13.5` |
+| `h5py` | `3.16.0` | `3.16.0` |
+| `pandas` | `3.1.2` | `3.1.2` |
+| `pyarrow` | `26.0.1` | `26.0.1` |
+
+y su `python 3.12.16` cae dentro de `requires-python = ">=3.12,<3.14"` (`pyproject.toml`). O sea que la
+corrida salió de un `.venv`, pero ese `.venv` tenía las versiones del lock: **la corrida es reproducible desde
+`uv.lock`**. Lo único que sigue siendo autorreportado son los `SHA-256`.
 
 **Dato de contrato:** los dos primeros intentos sobre `hepg2` y `rpe1` **fallaron** hasta añadir
 `--pseudobulk mean_of_log`, que es el operador nativo de esos `.h5ad` de célula única y cambia la verdad
