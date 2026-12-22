@@ -55,6 +55,14 @@ docs = [
 # RDKit CAMBIA el SMILES canonico, asi que queda fijada en uv.lock y se
 # registra en el informe. Fuera de `default-groups`: ningun test la importa y
 # son ~100 MB que la CI no necesita descargar en cada job.
+#
+# PROCEDENCIA, y leasela entera antes de citarla: el propietario declaro
+# `rdkit 2026.09.3` el 2026-12-22, que coincide con lo que resuelve este lock.
+# PERO lo midio desde `C:\WINDOWS\system32`, fuera del proyecto, y `uv` le
+# aviso de que `--group chem` no tiene efecto ahi. Asi que ese numero es el
+# RDKit GLOBAL de su maquina, NO se ha comprobado que sea el del entorno que
+# genero los lotes de §28-§29, y queda como version DECLARADA, no verificada.
+# Para cerrarlo hay que repetir el comando desde el clon del repositorio.
 chem = [
     "rdkit>=2024.3",
 ]
