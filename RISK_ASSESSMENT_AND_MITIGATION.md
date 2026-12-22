@@ -2458,6 +2458,9 @@ de átomos permutado), en lotes separados (`6/6` réplicas útiles por fármaco,
   también mejora significativamente (`+5.49 pp`, `p = 1.09e-6` en `bf16`; `+6.71 pp`,
   `p = 7.00e-8` en `NF4`). Por tanto, el término «exclusivamente» de la conclusión piloto
   `n = 10` queda superado: el efecto ocurre en `1c` y se amplifica bajo consenso `3c`.
+- **`q_BH` de esta sección: `RISK §30`.** Los `p` de arriba son crudos; los `q` de la familia (una por
+  precisión, `m = 5`) están en `§30`. Ninguno cambia de veredicto, pero `3c randomized` vs `original` en
+  `bf16` queda **dentro por poco** (`q = 0.0455`).
 
 ---
 
@@ -2489,11 +2492,64 @@ ambas precisiones (`bf16` en L4 sin offload y `NF4` en RTX 5070), manteniendo lo
     en consenso `3c`, `NF4` mantiene una ligera ventaja (`86.14 %` vs `84.96 %`, **`+1.78 pp`**, `64/95`, **`p = 1.42 × 10⁻⁶`**),
     acompañada explícitamente de una cobertura de consenso ligeramente más conservadora (mediana **`270` genes**
     retenidos en `NF4` vs **`303` genes** en `bf16`, trade-off precisión–cobertura).
+- **`q_BH` de esta sección: `RISK §30`.** Los `p` de arriba son crudos; los `q` (familias de `m = 4` por
+  precisión más la cruzada de `m = 2`) están en `§30` y ningún veredicto cambia. Los dos valores de
+  jaccard (`3.75 × 10⁻⁸` y `0.0659`) **ya son `q`** de su propia familia y no se vuelven a corregir.
 
 ---
 
-> **§30 está reservada** para la corrección FDR de §28 y §29 (hallazgo 7 de la auditoría del PR #126),
-> ya calculada y pendiente de su propio PR. No se ocupa aquí para no renumerar después.
+## 30. Corrección FDR de `§28` y `§29` (hallazgo 7 de la auditoría del PR #126, 2026-12-22)
+
+`§28` y `§29` reportaban `p` crudos sin `q_BH` sobre la familia real de pruebas, mientras que `§23` y
+`§24` sí aplican la corrección. Esta sección la aplica, **sin tocar ningún `p` ni ninguna cifra medida de
+esas dos secciones**: solo añade el `q` que les faltaba.
+
+Reproducible con `uv run python scripts/fdr_smiles_sections.py` (tabla) o `--json`; los `q` están fijados
+en `tests/test_fdr_smiles_sections.py`. La función es la del repositorio, `biolab/analytics.py:bh_fdr`,
+contrastada contra `scipy.stats.false_discovery_control` en la auditoría del PR #126 (discrepancia máxima
+`5.6e-17` sobre 500 vectores).
+
+**Criterio de familia, fijado antes de calcular:**
+
+1. **Una familia por precisión, para las pruebas que viven dentro de una precisión.** Mezclar `bf16` y
+   `NF4` rompe el invariante de `§5.1` y además contaría dos veces la misma hipótesis biológica, inflando
+   `m` al doble. Los contrastes **entre** precisiones prueban otra cosa —no cómo se comporta una precisión,
+   sino si las dos difieren—, así que forman la quinta familia (`m = 2`), que no es la de `bf16` ni la de
+   `NF4`.
+2. **La familia la definen las hipótesis distintas, no los `p` impresos.** Dos lecturas del mismo
+   contraste (signos y Wilcoxon) cuentan una sola vez.
+3. **Los dos jaccard de `§29` quedan fuera:** `precision_jaccard_paired.py` ya los imprime como `q` de su
+   propia familia (`3.75 × 10⁻⁸` y `0.0659`). Volver a corregirlos sería corregir dos veces.
+
+| Familia | `m` | Hipótesis | `p` | `q_BH` | α = 0.05 |
+|---|---|---|---|---|---|
+| `§28` `bf16` | 5 | `3c canonical` vs `original` | `0.0020` | **`0.0100`** | sig. |
+| | | `3c canonical` vs `mean-shift` | `0.0098` | **`0.0245`** | sig. |
+| | | `1c canonical` vs `original` | `0.6250` | `0.6250` | NS |
+| | | `3c randomized` vs `original` | `0.0273` | **`0.0455`** | sig., **dentro por poco** |
+| | | `1c randomized` vs `original` | `0.0645` | `0.0806` | NS |
+| `§28` `NF4` | 5 | `3c canonical` vs `original` | `0.0020` | **`0.0100`** | sig. |
+| | | `3c canonical` vs `mean-shift` | `0.0137` | **`0.0228`** | sig. |
+| | | `1c canonical` vs `original` | `0.4922` | `0.4922` | NS |
+| | | `3c randomized` vs `original` | `0.0098` | **`0.0228`** | sig. |
+| | | `1c randomized` vs `original` | `0.1934` | `0.2418` | NS |
+| `§29` `bf16` | 4 | `3c` vs `1c` | `6.16 × 10⁻⁹` | **`2.46 × 10⁻⁸`** | sig. |
+| | | `3c` vs `mean-shift` | `1.02 × 10⁻⁷` | **`2.04 × 10⁻⁷`** | sig. |
+| | | `3c canonical` vs `original` | `4.39 × 10⁻⁷` | **`5.85 × 10⁻⁷`** | sig. |
+| | | `1c canonical` vs `original` | `1.09 × 10⁻⁶` | **`1.09 × 10⁻⁶`** | sig. |
+| `§29` `NF4` | 4 | `3c` vs `1c` | `1.27 × 10⁻¹¹` | **`2.54 × 10⁻¹¹`** | sig. |
+| | | `3c` vs `mean-shift` | `3.69 × 10⁻¹²` | **`1.48 × 10⁻¹¹`** | sig. |
+| | | `3c canonical` vs `original` | `3.48 × 10⁻⁶` | **`3.48 × 10⁻⁶`** | sig. |
+| | | `1c canonical` vs `original` | `7.00 × 10⁻⁸` | **`9.33 × 10⁻⁸`** | sig. |
+| `§29` cruzada | 2 | `1c` `NF4` vs `bf16` (exactitud) | `0.0745` | `0.0745` | NS |
+| | | `3c` `NF4` vs `bf16` (exactitud) | `1.42 × 10⁻⁶` | **`2.84 × 10⁻⁶`** | sig. |
+
+**Conclusión: ningún veredicto de `§28` ni de `§29` cambia.** Las ocho pruebas de `§29` por precisión
+siguen significativas por tres a once órdenes de magnitud, y las cuatro `NS` de `§28` lo eran ya antes de
+corregir. El único valor que se acerca al umbral es **`§28` `bf16`, `3c randomized` vs `original`:
+`q = 0.0455`, dentro por poco**; cualquier lectura que se apoye solo en ese contraste tiene que decirlo.
+El brazo homólogo en `NF4` (`q = 0.0228`) es holgado, así que la conclusión conjunta de `§28` —que el
+modelo no es invariante a la representación SMILES— no depende de ese valor límite.
 
 ---
 
