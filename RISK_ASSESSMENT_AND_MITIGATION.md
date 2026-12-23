@@ -3250,32 +3250,36 @@ El nivel A (`§31.5`, propiedad de las entradas, sin precisión) no cambia: `C1 
 | **`hepg2_union80_nf4`** | **80** | **`+0.0006`** | `[-0.1297, +0.0712]` | `0.5032` | — | `0.6709` | `+0.3505` | `0.0014` |
 | **`rpe1_union80_nf4`** | **80** | **`+0.0000`** | `[-0.0657, +0.0436]` | `0.9010` | — | `0.9010` | `+0.1312` | `0.2459` |
 
-\* Lote bruto `k562_nf4` y JSONs de nivel A residen en la máquina del propietario (`§31.5–§31.6`), no en el entorno de esta auditoría. **Veredicto en ambas familias (`inter` y `union80`): `SUELO_DESCARTADO`**. Todos los `rho(recorte, margen)` medidos tanto en `bf16` como en `NF4` son **positivos** (signo opuesto al predicho por la hipótesis de que el suelo explica el fallo de `RPE1`).
+\* Lote bruto `k562_nf4` y JSONs de nivel A residen en la máquina del propietario (`§31.5–§31.6`), no en el entorno de esta auditoría. **Veredicto en ambas familias `NF4` (`inter` y `union80`): `SUELO_DESCARTADO`**. **Nota de reconciliación (`§31.3` vs código y `§31.6`):** `§31.6` reportó originalmente un solo dominio `bf16` (`k562`, sin corrección); la familia `bf16 m = 3` de arriba se añade en `v1.4` al completar `HepG2`/`RPE1` `bf16`. En esa familia, `rpe1_inter39_bf16` da `+0.0263` (`q = 0.0374`), de modo que `C3 = SI`; la tabla en prosa de `§31.3` asignaría `SUELO_CONTRIBUYE`, mientras que `scripts/decoder_floor_audit.py:274–282` evalúa `C1 = NO ∧ C4 = NO` *antes* que `C3` y devuelve `SUELO_DESCARTADO`. En `NF4` (`inter39` y `union80`), `C3 = NO` y ambas reglas coinciden en `SUELO_DESCARTADO`. Todos los `rho(recorte, margen)` medidos tanto en `bf16` como en `NF4` son **positivos** (signo opuesto al predicho por la hipótesis de que el suelo explica el fallo de `RPE1`).
 
-### 35.2 Resultados de `RISK §32` (eco invariante): `umbral ≥ 90 %` y diagnóstico `top-1000`
+### 35.2 Resultados de `RISK §32` / `§32.7` (eco invariante): segunda corrida tras PR #141 (`4d79fc2`)
 
-Evaluados con `scripts/invariant_echo_audit.py` (separando estrictamente `bf16` y `NF4`; `q4` legado vs `q3` activo tras la corrección del PR #137 que excluye `C1` suspendido de la familia activa):
+Tras el arreglo de `scripts/invariant_echo_audit.py` en el **PR #141 (`4d79fc2`, `§32.7`)** —sin mover ningún umbral de `SI`/`NO`, añadiendo la puerta `SIN_DATOS` (`p_gain >= 0.05`, crudo, mitad menos favorable), dejando `q >= 0.05` en `INDETERMINADO`, y conectando `q_bh_activas` (`q3`) a `C2` y `C4`—, se re-ejecutaron los **16 informes** en CPU (separando estrictamente `bf16` y `NF4`). **Ninguna fila devuelve ya `CONSENSO_ES_ECO`.** Las cohortes **prerregistradas (`§32.3`: `k562`, `hepg2 inter35`, `rpe1 inter39`, `tahoe`)** mandan en el titular; `union80` (`A–C`) es sensibilidad post-hoc.
 
-| Informe | `n` | Prec. | Modo | Veredicto | `c2` (`ratio`) | `g_excl / g_orig` | `q4` (leg.) | `q3` (act.) | `c5` med (`<15%`) | `dir0` solape (azar) |
-| :--- | ---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `k562_bf16_umbral` | 61 | `bf16` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.913`) | `+0.0475 / +0.0520` | `0.0478` | **`0.0359`** | `121.8` (`0.0%`) | `0.80%` (`0.01%`) |
-| `hepg2_inter35_nf4_umbral` | 35 | `nf4` | `umbral` | `CONSENSO_ES_ECO` | `NO` (`1.050`) | `+0.0502 / +0.0478` | `0.4749` | `0.4749` | `142.0` (`0.0%`) | `13.58%` (`0.31%`) |
-| `rpe1_inter39_nf4_umbral` | 39 | `nf4` | `umbral` | `CONSENSO_ES_ECO` | `NO` (`0.994`) | `+0.0542 / +0.0545` | `0.5946` | `0.6620` | `203.5` (`0.0%`) | `4.55%` (`0.32%`) |
-| `tahoe_nf4_umbral` | 95 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.985`) | `+0.0947 / +0.0962` | `0.0028` | **`0.0021`** | `235.0` (`0.0%`) | `0.40%` (`0.00%`) |
-| `hepg2_inter35_bf16_umbral` | 35 | `bf16` | `umbral` | `CONSENSO_ES_ECO` | `NO` (`0.894`) | `+0.0422 / +0.0472` | `0.5432` | `0.5822` | `159.8` (`0.0%`) | `5.37%` (`0.23%`) |
-| `rpe1_inter39_bf16_umbral` | 39 | `bf16` | `umbral` | `CONSENSO_ES_ECO` | `NO` (`0.930`) | `+0.0247 / +0.0265` | `0.8677` | `0.8755` | `205.5` (`0.0%`) | `2.76%` (`0.18%`) |
-| **`hepg2_union80_nf4_umbral`** | **80** | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.975`) | `+0.0603 / +0.0619` | `0.0189` | **`0.0141`** | `141.5` (`0.0%`) | `22.03%` (`0.51%`) |
-| **`rpe1_union80_nf4_umbral`** | **80** | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.945`) | `+0.0794 / +0.0840` | `2.415e-4` | **`1.811e-4`** | `160.5` (`0.0%`) | `17.78%` (`0.50%`) |
-| `k562_bf16_top1000` | 61 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0464 / +0.0520` | `0.4694` | `0.5281` | `16.8` (`49.3%`) | `91.80%` (`12.13%`) |
-| `hepg2_inter35_nf4_top1000` | 35 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0133 / +0.0478` | `0.4788` | `0.5387` | `17.2` (`40.8%`) | `90.38%` (`10.39%`) |
-| `rpe1_inter39_nf4_top1000` | 39 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0039 / +0.0545` | `0.3736` | `0.3736` | `33.0` (`48.3%`) | `64.98%` (`11.43%`) |
-| `tahoe_nf4_top1000` | 95 | `nf4` | `top` | **`CONSENSO_ES_ECO`** | `NO` (`0.648`) | `+0.0623 / +0.0962` | `0.3201` | `0.2401` | `63.0` (`7.3%`) | `70.54%` (`3.57%`) |
-| `hepg2_inter35_bf16_top1000` | 35 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0509 / +0.0472` | `0.8983` | `0.8873` | `20.8` (`39.2%`) | `82.55%` (`10.39%`) |
-| `rpe1_inter39_bf16_top1000` | 39 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0198 / +0.0265` | `0.7337` | `0.7337` | `35.8` (`43.2%`) | `66.82%` (`11.43%`) |
-| **`hepg2_union80_nf4_top1000`** | **80** | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `-0.0033 / +0.0619` | `0.9678` | `0.9678` | **`6.0` (`67.4%`)** | **`94.92%`** (`10.39%) |
-| **`rpe1_union80_nf4_top1000`** | **80** | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0918 / +0.0840` | `0.3439` | `0.2579` | **`3.0` (`76.3%`)** | **`98.87%`** (`11.43%) |
+| Rol | Informe (PR #141) | `n` | Prec. | Modo | Veredicto | `c2` (`ratio`) | `g_excl / g_orig` | `q4` / **`q3` (act.)** | `c5` med (`<15%`) | `dir0 / dir1` solape (azar) |
+| :--- | :--- | ---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Prereg.** | `k562_bf16_umbral` | 61 | `bf16` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.913`) | `+0.0475 / +0.0520` | `0.0478` / **`0.0359`** | `121.8` (`0.0%`) | `0.80% / 1.37%` (`0.01%`) |
+| **Prereg.** | `tahoe_nf4_umbral` | 95 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.985`) | `+0.0947 / +0.0962` | `0.0028` / **`0.0021`** | `235.0` (`0.0%`) | `0.40% / 1.11%` (`0.00%`) |
+| **Prereg.** | `hepg2_inter35_nf4_umbral` | 35 | `nf4` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.5958`) | `+0.0502 / +0.0478` | `0.4749` / `0.4749` | `142.0` (`0.0%`) | `13.58% / 1.46%` (`0.31%`) |
+| **Prereg.** | `rpe1_inter39_nf4_umbral` | 39 | `nf4` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.4180`) | `+0.0542 / +0.0545` | `0.5946` / `0.6620` | `203.5` (`0.0%`) | `4.55% / 0.00%` (`0.32%`) |
+| **Prereg.** | `hepg2_inter35_bf16_umbral` | 35 | `bf16` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.3300`) | `+0.0422 / +0.0472` | `0.5432` / `0.5822` | `159.8` (`0.0%`) | `5.37% / 2.32%` (`0.23%`) |
+| **Prereg.** | `rpe1_inter39_bf16_umbral` | 39 | `bf16` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.6507`) | `+0.0247 / +0.0265` | `0.8677` / `0.8755` | `205.5` (`0.0%`) | `2.76% / 0.00%` (`0.18%`) |
+| *Sensit. (`A–C`)* | `hepg2_union80_nf4_umbral` | 80 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.975`) | `+0.0603 / +0.0619` | `0.0189` / **`0.0141`** | `141.5` (`0.0%`) | `22.03% / 5.74%` (`0.51%`) |
+| *Sensit. (`A–C`)* | `rpe1_union80_nf4_umbral` | 80 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.945`) | `+0.0794 / +0.0840` | `2.415e-4` / **`1.811e-4`** | `160.5` (`0.0%`) | `17.78% / 31.22%` (`0.50%`) |
+| **Prereg.** | `tahoe_nf4_top1000` | 95 | `nf4` | `top` | **`CONSENSO_PARCIALMENTE_ECO`** | `INDETERMINADO` (`0.648`) | `+0.0623 / +0.0962` | `0.3201` / `0.2401` | `63.0` (`7.3%`) | `70.54% / 71.00%` (`3.57%`) |
+| **Prereg.** | `k562_bf16_top1000` | 61 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0464 / +0.0520` | `0.4694` / `0.5281` | `16.8` (`49.3%`) | `91.80% / 78.81%` (`12.13%`) |
+| **Prereg.** | `hepg2_inter35_nf4_top1000` | 35 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0133 / +0.0478` | `0.4788` / `0.5387` | `17.2` (`40.8%`) | `90.38% / 79.84%` (`10.39%`) |
+| **Prereg.** | `rpe1_inter39_nf4_top1000` | 39 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0039 / +0.0545` | `0.3736` / `0.3736` | `33.0` (`48.3%`) | `64.98% / 95.65%` (`11.43%`) |
+| **Prereg.** | `hepg2_inter35_bf16_top1000` | 35 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0509 / +0.0472` | `0.8983` / `0.8873` | `20.8` (`39.2%`) | `82.55% / 76.79%` (`10.39%`) |
+| **Prereg.** | `rpe1_inter39_bf16_top1000` | 39 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0198 / +0.0265` | `0.7337` / `0.7337` | `35.8` (`43.2%`) | `66.82% / 94.51%` (`11.43%`) |
+| *Sensit. (`A–C`)* | `hepg2_union80_nf4_top1000` | 80 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `-0.0033 / +0.0619` | `0.9678` / `0.9678` | **`6.0` (`67.4%`)** | **`94.92% / 95.61%`** (`10.39%`) |
+| *Sensit. (`A–C`)* | `rpe1_union80_nf4_top1000` | 80 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0918 / +0.0840` | `0.3439` / `0.2579` | **`3.0` (`76.3%`)** | **`98.87% / 98.75%`** (`11.43%`) |
 
-**Solapes en ambas direcciones (`0→1` / `1→0`) del diagnóstico `top-1000`:** `hepg2_union80_nf4`: **`94.92 %` / `95.61 %`** (mediana `6.0` genes restantes, `61.54 %` / `73.17 %` `< 15`); `rpe1_union80_nf4`: **`98.87 %` / `98.75 %`** (mediana `3.0` genes restantes, `79.49 %` / `73.17 %` `< 15`); `tahoe_nf4`: **`70.54 %` / `71.00 %`** (`58.0` / `68.0` genes restantes, `7.14 %` / `7.55 %` `< 15`).
+**Criterio 3 de replicación (`invariant_echo_audit.py veredicto`, sin mezclar precisiones, `RISK §5.1`):**
+- Prerregistrado `bf16` (`umbral`, `m = 3`: `k562`, `hepg2_inter35`, `rpe1_inter39`): **`C3 = SIN_DATOS`** (`n_dominios = 1`).
+- Prerregistrado `NF4` (`umbral`, `m = 3`: `hepg2_inter35`, `rpe1_inter39`, `tahoe`): **`C3 = SIN_DATOS`** (`n_dominios = 1`). *(Mezclar `k562_bf16` con `NF4` aborta con `rc = 2`.)*
+- Sensibilidad `NF4` (`umbral`, `m = 3`: `hepg2_union80`, `rpe1_union80`, `tahoe`): **`C3 = SI` (`3/3`, `0` `NO`)** (solo expansión `A–C` post-hoc).
+- Diagnóstico `top-1000` (`bf16` y `NF4` separados): **`C3 = SIN_DATOS`** (`n_dominios = 0`).
 
 **Diagnóstico de composición del `top-1000` (`diag_*.json`):**
 
@@ -3286,11 +3290,11 @@ Evaluados con `scripts/invariant_echo_audit.py` (separando estrictamente `bf16` 
 | `diag_rpe1_nf4` | 39 | `0.128` | `703` | `696` | `491` | `1.000` | `0.944` |
 | `diag_tahoe_nf4` | 95 | `0.189` | `432` | `441` | `417` | `0.955` | `0.835` |
 
-**Interpretación obligatoria:** bajo **`umbral ≥ 90 %`**, las cuatro cohortes con potencia suficiente (`k562 bf16`, `tahoe nf4`, `hepg2 union80 nf4`, `rpe1 union80 nf4`) devuelven **`CONSENSO_INDEPENDIENTE`** (`ratio = 0.913–0.985`, `q_activas = 0.00018–0.0359`). Las cuatro mitades pequeñas (`n = 35/39`) devuelven `CONSENSO_ES_ECO` únicamente por `q >= 0.05` pese a `ratio = 0.894–1.050`. En cambio, bajo **`top-1000`**, `tahoe_nf4_top1000` devuelve **`CONSENSO_ES_ECO`** y `k562`/`hepg2`/`rpe1` devuelven **`INDETERMINADO_LISTA_CORTA`** (`98.8 %–98.9 %` de solape en `RPE1 union80`, dejando mediana `3.0` genes). **Por tanto, el eco en lista ancha NO queda descartado.** `tahoe_bf16` (`n = 95`) aún no se ha ejecutado en `§31` nivel B ni en `§32`.
+**Nota histórica:** la primera corrida pre-PR #141 devolvió `CONSENSO_ES_ECO` en las cuatro mitades `inter35`/`inter39` (ratios `0.894–1.050`) y en `tahoe_nf4_top1000` (`0.648`); queda registrada en `§32.7` y sustituida aquí por la segunda corrida sobre `4d79fc2`. **Por tanto, el disparador de reescritura de `§32.3` no se activa, pero el eco en lista ancha (`top-1000`) NO queda descartado.** `tahoe_bf16` (`n = 95`) aún no se ha ejecutado en `§31` nivel B ni en `§32`.
 
 ### 35.3 Denominadores de inversiones de signo (`flips per target`, `§A11`)
 
-**Aclaración técnica:** `torch 2.15.0+cpu` **sí** está instalado en el `.venv` de auditoría. El bloqueo de `scripts/sign_flip_eval.py:156` (y `scripts/named_genes_accuracy.py:148`, `module_response_eval.py:181`, `source_phrase_effect.py:145`) no es `torch`, sino la deuda `read_bulk_truth()` vs `read_truth()` documentada en `§23.2`. Los denominadores de `HepG2` y `RPE1` se calcularon en CPU con `biolab.truth_bulk.read_truth(..., pseudobulk="mean_of_log")` y las métricas exactas de `sign_flip` sobre réplicas balanceadas `3×2 cellidx` (no existe lote fijo de 1 célula para `HepG2`/`RPE1`).
+**Aclaración técnica:** `torch 2.15.0+cpu` estaba instalado localmente en el `.venv` de auditoría (**no** en `pyproject.toml` ni en `uv.lock`; la pila GPU/PyTorch vive en `requirements-gpu.txt`). El bloqueo de `scripts/sign_flip_eval.py:156` —uno de **diez** scripts que aún llaman a `read_bulk_truth()`, **nueve** aceptando `--dataset`: `confirm_truncation`, `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`, `named_genes_accuracy`, `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`, `truncation_sweep`, más `select_effect_targets`— es la deuda `read_bulk_truth()` vs `read_truth()` (`§23.2`). Los denominadores de `HepG2` y `RPE1` se calcularon en CPU con `biolab.truth_bulk.read_truth(..., pseudobulk="mean_of_log")` y las métricas exactas de `sign_flip` sobre réplicas balanceadas `3×2 cellidx` (no existe lote fijo de 1 célula para `HepG2`/`RPE1`).
 
 | Cohorte y subconjunto | Con flips / total (`0`) | Flips totales (`corr.`, agrupado) | Flips/diana med [IQR] (`mín–máx`) | `flip_prec` med | `W/L` | `p` (`q_BH`) |
 | :--- | :---: | :---: | :---: | ---: | :---: | :---: |
@@ -3316,7 +3320,7 @@ Esto confirma la sospecha de `AUDIT §A11` y de la Limitación 8: los `100.00 %`
 
 - **Adenda de corrección de `§28` (2026-12-23, preservando el texto histórico):** se ratifica que la expresión «exclusivamente en sinergia con el filtro de consenso de 3 células» escrita en la conclusión piloto `n = 10` (`§28`, línea 2478, ya acotada en `v1.3` en las líneas 2480–2487) queda **falsada al escalar a `n = 95` (`§29`)**: el brazo crudo `1c` también mejora de forma significativa con SMILES canónicos RDKit (`+5.49 pp`, `p = 1.087e-6` en `bf16`; `+6.71 pp`, `p = 6.995e-8` en `NF4`). El piloto histórico se conserva íntegro para trazabilidad, pero toda cita de `§28` debe incluir esta falsación en `n = 95`.
 - **Reconciliación `§30` sin redondeo (`cmp_*.json` vs `scripts/fdr_smiles_sections.py`):** cero cambios de veredicto en las 5 familias (`s28_bf16 m = 5`, `s28_nf4 m = 5`, `s29_bf16 m = 4`, `s29_nf4 m = 4`, `s29_cross m = 2`). Contraste límite: `§28 bf16`, `3c randomized` vs `original` → `p = 0.0273` (`q_BH` sin redondear **`0.0456`**, script redondeado **`0.0455`**, sigue `< 0.05` por estrecho margen). Los dos `q` de `jaccard_topk` (`3.750e-8`, `0.0659`) ya están ajustados en su propia familia y no se corrigen dos veces.
-- **Versión y estado de `RDKit`:** `pyproject.toml` declara `chem = ["rdkit>=2024.3"]` (grupo opcional fuera de `default-groups`), `uv.lock` fija **`rdkit 2026.9.3`** (`2026.09.3`, registro Zenodo `24569577`), y en el `.venv` Linux usado para esta auditoría `rdkit` está **`NOT_INSTALLED`**.
+- **Versión y estado de `RDKit`:** `pyproject.toml` declara `[dependency-groups] chem = ["rdkit>=2024.3"]` (dependency-group PEP 735, instalado con `uv sync --group chem`, **no** `pip install .[chem]`), `uv.lock` fija **`rdkit 2026.9.3`** (`2026.09.3`, registro Zenodo `24569577`), y en el `.venv` Linux usado para esta auditoría `rdkit` está **`NOT_INSTALLED`**.
 - **`DepMap` — antecedente `PR #78` (`K562`, `ACH-000551`) y advertencia `ACH-002464` (`RPE1-SS6`):**
   - El antecedente `K562` citado en `README.md:66`, `AUDIT.md:242` y `§15.4` queda registrado aquí como referencia trazable (sin re-ejecución sobre lote bruto en esta sesión por ausencia de `K562 NF4`/`CRISPRGeneEffect_24Q4.csv` en el directorio de auditoría): `ACH-000551` (`CVCL_0004`), `DepMap 24Q4`, `n = 60` con 4 alias HGNC, `Spearman(gene_effect, margen) = -0.1672`, `p = 0.2018` (NS).
   - **Advertencia biológica crítica (`ACH-002464`):** según Cellosaurus (`CVCL_C8DS`), **`ACH-002464` corresponde a `RPE1-SS6`**, un derivado aneuploide tratado con reversina (cromosoma 7 extra), **NO** a la línea parental `hTERT-RPE1` (`CVCL_4388`), que no figura en `DepMap`. Cualquier lectura de los estratos `DepMap` de `RPE1` (`§23.2`) debe declarar este matiz.
@@ -3367,3 +3371,37 @@ Todos los archivos de verdad coinciden bit-a-bit con la tabla de `§31.6`. Los h
 | `depmap_strata_hepg2.json` | — | `fe002eff05410b0c09293641d1689ae727d606db5cf59eb954ced317c3b8f868` | `§35.4` (sin `delta_l2`) |
 | `depmap_strata_rpe1.json` | — | `14ac228a32d4d768cb0223a029cbd2ec39862da9da558f2512b80561f5bf2f41` | `§35.4` (`RPE1-SS6`, sin `delta_l2`) |
 
+**Entradas locales del Hub (`AUDIT §A3` / `B5`) — snapshot caché `google/cellgemma-e4b @ 6212145e0131d3744171739ea5232afc6aaa7c76`:**
+
+| Archivo | Bytes | SHA-256 | Notas |
+| :--- | ---: | :--- | :--- |
+| `controls_sample.json` | 65,185,883 | `3b8508d709bff931693c7b917a8bee043f42a37cd3e4fe1d0d99ded6516dd935` | Entrada `§31` nivel A (caché HF local) |
+| `decoders/k562/mean_delta_global.json` | 590,062 | `4ad1790a79ce45ee77a1b6b6d022492433d4837a11a8b2e758e969acbfb3d69c` | Entrada `§31` nivel A |
+| `decoders/tahoe/mean_delta_global.json` | 680,602 | `a1aede845f37e3273573fcbc54173c479289d1486172c8796ca3c7063fba8407` | Entrada `§31` nivel A |
+| `decoders/hepg2/mean_delta_global.json` | 583,532 | `79b681429218747d545b09438ca754dde8afe66d70272c8616f82180c2079b9b` | Entrada `§31` nivel A |
+| `decoders/rpe1/mean_delta_global.json` | 586,577 | `80e68a676f77a998e989ab1b822a4a807de0ef860c3bf2e48cf358470dfd7bc3` | Entrada `§31` nivel A |
+| `shared_data/hepg2_controls_sample.json` | 512,553 | `8386db94d25672a6040142fb1680d339070e5a3cae2a72f2d43eac1c92a6646f` | Versionado en el repo |
+| `shared_data/rpe1_controls_sample.json` | 421,040 | `100633de7044091c416e39a0314b2fe4a8534ad764ca4928ae9fc829397906cf` | Versionado en el repo |
+
+*Nota `B5`: `biolab/cellgemma.py:362–364, 392` aún invoca `hf_hub_download(model_id, filename)` sin `revision=` (archivo congelado; se fijará en PR independiente). Nota `N6`: los SHA-256 de `precision_jaccard_tahoe_n95.json` y `precision_jaccard_canonical_n95.json` certifican los bytes literales incluyendo la cabecera por defecto `dataset='k562'` (las rutas internas confirman Tahoe).*
+
+**Informes `invariant_echo_audit.py` segunda corrida (PR #141, `4d79fc2`):**
+
+| Informe | SHA-256 |
+| :--- | :--- |
+| `echo_umbral_k562_bf16.json` | `334647687c09be3d3612a7e3fc21752d003174da3abea23e8ef035634e755bcb` |
+| `echo_top_k562_bf16.json` | `f788ae7671f477702de75568fca209ae511a291e36ac15b92ecfc2ae5820a655` |
+| `echo_umbral_tahoe_nf4.json` | `bbc253749b21a02b40c80457b8cf1418450eb9049909faadfce73c5b4f562568` |
+| `echo_top_tahoe_nf4.json` | `2d461e0f47acd10ab95be5114818e154ee33b34c4611323ec323d661cbe97136` |
+| `echo_umbral_hepg2_inter35_bf16.json` | `ed54840bafa1eaca15db8d4a2d925b40dce06bc1b3fe8910637272f9d401cc59` |
+| `echo_top_hepg2_inter35_bf16.json` | `e31f9bbd419825e6d2a4135bcf7571680e00953c42642d63e0773391b360b183` |
+| `echo_umbral_hepg2_inter35_nf4.json` | `b5b76db31716b0b3ec69335c22b88a04fe771d553e333ad5e59836f6f3da9e30` |
+| `echo_top_hepg2_inter35_nf4.json` | `423f854e60bde1c6b9c9c4af1ad30b6e037ac179f95d77c4eb6587ed5c6c451d` |
+| `echo_umbral_rpe1_inter39_bf16.json` | `7443f3150a9e1bfe2fe51e7da2d3398914cb642488cd4020177cb5820a1995de` |
+| `echo_top_rpe1_inter39_bf16.json` | `9843ea766075043b1fea2b1b0dbb6fa8c2ec9d3cda25b2a57b803ad0bd9e4598` |
+| `echo_umbral_rpe1_inter39_nf4.json` | `c2e229cbadf71acce45cebd3774faaae2dfa81cf3425d5227195338f92ebea35` |
+| `echo_top_rpe1_inter39_nf4.json` | `c5c7940758710faa01175e7b93ef258b25d452c768a3aac23b3af454fed9e0d4` |
+| `echo_umbral_hepg2_union80_nf4.json` | `a1a4bc26e0d344e82663e16a11644ff5a6b4e9b9376c07a0305533005e793b78` |
+| `echo_top_hepg2_union80_nf4.json` | `8acfba0a5bb6f53cb51dc8e8c215c5bdef77aa75bbb9a63537070a5b2e2f5b83` |
+| `echo_umbral_rpe1_union80_nf4.json` | `6b140b5df2cc1736f68119b2f6a89b8361db146a28fb7daeb91e9af86d76eeda` |
+| `echo_top_rpe1_union80_nf4.json` | `7c48d2ae85450f2db43d021695abb1d1f47318a6ada0db85e086bcbf4f78a1ca` |

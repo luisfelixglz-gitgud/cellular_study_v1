@@ -67,7 +67,7 @@ domain + 3 `NF4` domains); no samples, profiles, or hypothesis tests pool `bf16`
   `74.70 %` vs `bf16` `72.30 %`, `+2.22 pp`, `66/95`, asymptotic `p = 3.95e-6` / exact `1.90e-6`).
 - **Full `95/95` RDKit canonical SMILES sweep (`RISK §28–§30, §35.4`, HF #35):** converting
   `Tahoe-100M` Kekulized SMILES to RDKit aromatic `canonical` SMILES (`uv.lock` pins **`rdkit
-  2026.9.3`** in optional `chem` group) boosts self-consistency (`intra_bf16`: `0.5625 → 0.6627`,
+  2026.9.3`** in PEP 735 `chem` dependency-group: `uv sync --group chem`) boosts self-consistency (`intra_bf16`: `0.5625 → 0.6627`,
   `inter`: `0.4898 → 0.6139`) and raises 3-cell consensus accuracy to **`84.96 %`** in `bf16`
   (`+5.38 pp` vs Kekulized, `72/95`, `p = 4.39e-7`, `q_BH = 5.85e-7`; vs `mean-shift` `71/95`,
   `p = 1.02e-7`, `q_BH = 2.04e-7`) and **`86.14 %`** in `NF4` (`+7.30 pp` vs Kekulized, `64/95`,
@@ -79,13 +79,14 @@ domain + 3 `NF4` domains); no samples, profiles, or hypothesis tests pool `bf16`
   - **`RISK §31` (`SUELO_DESCARTADO`):** zero-expression decoder floor does not explain RPE1's
     primary failure under separate `bf16` (`m = 3`) and `NF4` (`m = 4`, both `inter` and `union80`)
     BH-FDR families; every `rho(clip, margin)` is **positive** (opposite sign to hypothesis).
-  - **`RISK §32` (invariant echo):** under `umbral ≥ 90 %`, all 4 powered cohorts (`K562 bf16`,
-    `Tahoe NF4`, `HepG2 union80 NF4`, `RPE1 union80 NF4`) return **`CONSENSO_INDEPENDIENTE`**
-    (`ratio 0.913–0.985`, `q_activas 0.00018–0.0359`). Under the **`top-1000`** diagnostic,
-    `Tahoe NF4` returns `CONSENSO_ES_ECO` (`70.5 %` overlap, `ratio = 0.648`) and `K562`/`HepG2`/`RPE1`
-    return **`INDETERMINADO_LISTA_CORTA`** (`RPE1 union80`: `98.87 % / 98.75 %` overlap leaving
-    median `3.0` genes; `HepG2 union80`: `94.92 % / 95.61 %`, median `6.0` genes) — broad-list echo
-    is **NOT** ruled out.
+  - **`RISK §32, §32.7` (invariant echo, PR #141):** under `umbral ≥ 90 %`, preregistered `K562 bf16`
+    and `Tahoe NF4` return **`CONSENSO_INDEPENDIENTE`**, preregistered `HepG2 inter35` and `RPE1 inter39`
+    return **`INDETERMINADO` (`SIN_DATOS`)** (so `C3` is `SIN_DATOS` in each precision), and sensitivity
+    `union80 NF4` (`A–C`) returns **`CONSENSO_INDEPENDIENTE`**. Under **`top-1000`**, `Tahoe NF4`
+    returns **`CONSENSO_PARCIALMENTE_ECO`** (`70.5 %` overlap, `ratio = 0.648`, `q_activas = 0.2401`)
+    and `K562`/`HepG2`/`RPE1` return **`INDETERMINADO_LISTA_CORTA`** (`RPE1 union80`: `98.87 % / 98.75 %`
+    overlap leaving median `3.0` genes; `HepG2 union80`: `94.92 % / 95.61 %`, median `6.0` genes) —
+    broad-list echo is **NOT** ruled out.
 - **Top-50 sign-flip denominators (`RISK §35.3`, `AUDIT §A11`):** CPU verification confirms RPE1/HepG2
   `100.00 %` Top-50 medians rest on sparse denominators (`RPE1 union80 NF4 top50`: median **`0.0`**
   flips/target, `58/80` zero flips, `147/155 = 94.84 %` pooled; `consensus_3cells`: `89.13 %`,
@@ -140,7 +141,7 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 - **DepMap `ACH-002464` identity:** `ACH-002464` is `RPE1-SS6` (`CVCL_C8DS`, reversine-treated aneuploid derivative), not parental `hTERT-RPE1` (`CVCL_4388`), which is absent from DepMap (`RISK §35.4`).
 - **DEG $R^2$ selection:** `K562_gwps_raw_bulk_01.h5ad` does not include `p_adj`, so top-20 DEGs are selected by `|y_true_abs - x_ctrl|` (declared substitution for Wilcoxon FDR < 0.05).
 - **Precision separation:** `bf16` and `NF4` runs are kept in separate directories and never pooled in any test or BH-FDR family.
-- **Open items:** see [`docs/preprint/MEDICIONES_PENDIENTES.md`](docs/preprint/MEDICIONES_PENDIENTES.md) (`HepG2`/`RPE1` `1×6` GPU controls, random-sample union batches, `tahoe_bf16` Level B / echo audits, `delta_l2` by DepMap stratum, and `read_bulk_truth()` → `read_truth()` script migration).
+- **Open items:** see [`docs/preprint/MEDICIONES_PENDIENTES.md`](docs/preprint/MEDICIONES_PENDIENTES.md) (`HepG2`/`RPE1` `1×6` GPU controls, random-sample union batches, `tahoe_bf16` Level B / echo audits, `delta_l2` by DepMap stratum, and `read_bulk_truth()` → `read_truth()` migration across 10 scripts, plus `revision=` in `biolab/cellgemma.py`).
 
 ---
 

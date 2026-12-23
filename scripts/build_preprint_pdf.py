@@ -766,7 +766,7 @@ def _build_findings_strip(md_text: str) -> str:
 
     dom_m = re.search(r"across four biological domains \(`?n = (\d+)`?[^)]*\)", md_text)
     if dom_m:
-        cells.append(("Official Audit Scope", f"n = {dom_m.group(1)}", "4 domains · bf16 & NF4 kept separate"))
+        cells.append(("Official Audit Scope", f"n = {dom_m.group(1)}", "60+35+39+95 prereg. (excl. 155 new union80)"))
 
     k562_m = re.search(
         r"K562 \(`?bf16`?\)[\s\S]{0,140}?(\+5\.22 pp)[\s\S]{0,40}?(q_BH\s*=\s*4\.84\s*×\s*10⁻⁵)", md_text

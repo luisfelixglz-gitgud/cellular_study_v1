@@ -1,13 +1,13 @@
 # CellGemma Virtual Cell Studio (`docs/studio/`)
 
 Standalone, static interactive visualization of the independent audit of `google/cellgemma-e4b`
-(`cellular_study_v1`, `v1.4`, `main @ 0cf63ed`).
+(`cellular_study_v1`, `v1.4`, `main @ 4d79fc2`).
 
 - **7 views:** animated eukaryotic cell simulation (`3×2` consensus driven by real measured outputs),
   paired `3c` vs `1c` scatter and full precision-separated table (11 cohorts incl. `§3.10` DiD
   `+1.75 pp`), `bf16` vs `NF4` drift & Lee (2026) Jaccard replication (incl. Tahoe canonical `n=95`),
   zero-floor equation simulator (`RISK §31`, `SUELO_DESCARTADO`), `top-1000` invariant-echo view
-  (`RISK §32`, `umbral` vs `top-1000`), SMILES representation & `MedGemma` note, and **Workflow
+  (`RISK §32, §32.7 (PR #141)`, `umbral` vs `top-1000`), SMILES representation & `MedGemma` note, and **Workflow
   Studio** (interactive CLI builder for `scripts/audit_workflow.py` with live `EXIT 2` guard
   simulation and 27 verified SHA-256 hashes).
 - **13 languages:** `es`, `en`, `zh`, `hi`, `ar` (RTL), `fr`, `bn`, `pt`, `ru`, `ur` (RTL), `de`,

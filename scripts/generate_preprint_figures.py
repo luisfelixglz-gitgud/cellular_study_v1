@@ -1035,6 +1035,12 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
     ]
     y_ec = np.array([8.0, 7.0, 6.0, 4.6, 3.6, 2.6, 1.0, 0.0])
     echo_rep = facts["risk32_invariant_echo"]["reports"]
+    pr141_path = data_dir / "invariant_echo_pr141" / "summary_pr141.json"
+    pr141_map: dict[str, dict] = {}
+    if pr141_path.exists():
+        for row in _load_json(pr141_path):
+            mode_key = "umbral" if row["variante"] == "umbral" else "top1000"
+            pr141_map[f"{row['tag']}_{mode_key}"] = row
 
     fig = plt.figure(figsize=(11.5, 8.75))
     gs = fig.add_gridspec(
@@ -1052,8 +1058,8 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
 
     _add_header(
         fig,
-        "Figure 5. Mechanistic Diagnostics: Decoder Floor (RISK §31) & Invariant Echo (RISK §32)",
-        "Row 1 refutes the zero-expression floor hypothesis (SUELO_DESCARTADO). Row 2 contrasts ≥90% threshold retention vs top-1000 list collapse.",
+        "Figure 5. Mechanistic Diagnostics: Decoder Floor (RISK §31) & Invariant Echo (RISK §32, §32.7 PR #141)",
+        "Row 1: zero-expression floor refuted in NF4 (SUELO_DESCARTADO; see note on bf16 C3). Row 2: PR #141 rerun — zero CONSENSO_ES_ECO.",
         y_title=0.976,
         y_sub=0.942,
     )
@@ -1148,10 +1154,14 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
     for yi, (_lbl, prec, base_key) in zip(y_ec, echo_specs, strict=True):
         # Threshold >= 90%
         eu = echo_rep[f"{base_key}_umbral"]
+        eu_new = pr141_map.get(f"{base_key}_umbral")
         c2 = eu["criterios"]["c2_supervivencia"]
         ratio_pct = float(c2["ratio"]) * 100.0
-        q_act = float(eu["q_bh_activas_3test_recomputed"]["gain_sin_inv"])
-        is_ind = eu["veredicto"] == "CONSENSO_INDEPENDIENTE"
+        q_act = float(
+            eu_new["q_bh_activas"]["gain_sin_inv"] if eu_new else eu["q_bh_activas_3test_recomputed"]["gain_sin_inv"]
+        )
+        ver_u = eu_new["veredicto"] if eu_new else eu["veredicto"]
+        is_ind = ver_u == "CONSENSO_INDEPENDIENTE"
         col = (BLUE if prec == "bf16" else TEAL) if is_ind else SUBTLE
 
         ax3.barh(
@@ -1164,14 +1174,14 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
             linewidth=0.5,
             zorder=2,
         )
-        ver_short = "INDEP." if is_ind else "underpow."
+        ver_short = "INDEP." if is_ind else "INDET./SIN_DATOS"
         ax3.text(
             ratio_pct + 2.2,
             yi,
             f"{ratio_pct:.1f}% (q={_fmt_p(q_act)}, {ver_short})",
             va="center",
             ha="left",
-            fontsize=6.1,
+            fontsize=5.9,
             color=INK if is_ind else MUTED,
             bbox=halo,
             zorder=4,
@@ -1179,22 +1189,24 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
 
         # Top-1000 diagnostic: median remaining non-invariant genes (c5_med)
         et = echo_rep[f"{base_key}_top1000"]
+        et_new = pr141_map.get(f"{base_key}_top1000")
         c5 = et["criterios"]["c5_lista_suficiente"]
         rem = float(c5["median"])
         pct_short = float(c5["frac_dianas_bajo_minimo"]) * 100.0
         ov_dir0 = float(et["direcciones"][0]["frac_inv_c3_med"]) * 100.0
-        is_short = et["veredicto"] == "INDETERMINADO_LISTA_CORTA"
-        bar_col = AMBER if is_short else CRIMSON
+        ver_t = et_new["veredicto"] if et_new else et["veredicto"]
+        is_short = ver_t == "INDETERMINADO_LISTA_CORTA"
+        bar_col = AMBER if is_short else "#b45309"
 
         ax4.barh(yi, rem, height=0.58, color=bar_col, alpha=0.80, edgecolor="white", linewidth=0.5, zorder=2)
-        status_tag = "INDET." if is_short else "ECO"
+        status_tag = "INDET." if is_short else "PARC. ECO"
         ax4.text(
             rem + 1.8,
             yi,
             f"{rem:.1f} g ({pct_short:.0f}%<15, {ov_dir0:.0f}% ov, {status_tag})",
             va="center",
             ha="left",
-            fontsize=6.0,
+            fontsize=5.9,
             color=INK,
             bbox=halo,
             zorder=4,
@@ -1210,22 +1222,21 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
         ax.set_ylim(-0.65, 8.78)
         _despine(ax, "x")
 
-    ax3.set_xlim(0, 174)
-    ax4.set_xlim(0, 122)
+    ax3.set_xlim(0, 186)
+    ax4.set_xlim(0, 128)
     ax3.set_yticks(y_ec)
     ax3.set_yticklabels([s[0] for s in echo_specs], fontsize=7.6)
     ax4.tick_params(axis="y", labelleft=False)
     ax3.set_xlabel("Gain retained after dropping ≥90%-invariant genes (%)")
     ax4.set_xlabel("Median consensus genes left after dropping top-1000")
-    ax3.set_title("C. Invariant Threshold (≥90%): Gain Retained", loc="left", pad=8, fontsize=9.3)
-    ax4.set_title("D. Top-1000 Diagnostic: Remaining Genes", loc="left", pad=8, fontsize=9.3)
+    ax3.set_title("C. Invariant Threshold (≥90%): PR #141 Verdict", loc="left", pad=8, fontsize=9.3)
+    ax4.set_title("D. Top-1000 Diagnostic: Remaining Genes (PR #141)", loc="left", pad=8, fontsize=9.3)
 
     _add_footer(
         fig,
-        "†K562 NF4 Level B values from RISK §31.6 (median only; raw JSON not in scratch/). "
-        "bf16 (m=3) and NF4 (m=4 inter / union80) BH-FDR families kept strictly separate. "
-        "Panel C reports active q_BH (3 tests post-PR #137); n=35/39 cohorts keep 89–105% gain but lack power. "
-        "Panel D: broad-list echo is NOT ruled out (ov = dir 0→1 overlap).",
+        "†K562 NF4 Level B from RISK §31.6 (med only). bf16 (m=3; RPE1 q=0.037 C3=SI, code prioritizes C1=NO∧C4=NO→DESCARTADO) "
+        "and NF4 (m=4 inter/union80) kept separate. Panel C: prereg. inter35/39→INDET./SIN_DATOS (C3=SIN_DATOS per precision); "
+        "union80* A–C sensitivity→INDEP. (q_activas, 3 tests). Panel D: PARC. ECO=CONSENSO_PARCIALMENTE_ECO; broad-list echo NOT ruled out.",
         y=0.015,
         width=174,
     )
