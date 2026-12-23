@@ -2477,6 +2477,10 @@ de átomos permutado), en lotes separados (`6/6` réplicas útiles por fármaco,
   fármacos en ambas precisiones). Convertir los SMILES kekulizados de `Tahoe-100M` a **SMILES aromáticos
   canónicos RDKit** desbloquea `+13.6` a `+16.0 pp` de exactitud direccional **exclusivamente en sinergia
   con el filtro de consenso de 3 células** (`~82 %`, venciendo a `mean-shift` tanto en `bf16` como en `NF4`).
+  **Ese «exclusivamente» describe el piloto `n = 10` y solo él**, donde los dos brazos `1c` salieron NS
+  (`−0.61 pp`, `p = 0.6250` en `bf16`; `+0.34 pp`, `p = 0.4922` en `NF4`); al escalar a `n = 95` deja de
+  valer. La conclusión fechada se conserva tal cual, pero no se cita sin la nota de actualización de
+  justo debajo.
 - **Nota de actualización (v1.3, tras `RISK §29`):** al escalar a `n = 95`, el brazo `1c` crudo
   también mejora significativamente (`+5.49 pp`, `p = 1.09e-6` en `bf16`; `+6.71 pp`,
   `p = 7.00e-8` en `NF4`). Por tanto, el término «exclusivamente» de la conclusión piloto

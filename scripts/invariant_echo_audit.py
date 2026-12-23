@@ -847,6 +847,7 @@ def _combinar_direcciones(direcciones: Sequence[Mapping[str, Any]]) -> dict[str,
         _peor_p(direcciones, "p_flip_top"),
     ]
     qs = bh_fdr(list(ps))
+    qs_activas = bh_fdr(list(ps[1:]))
     diff_med = _mediana_direcciones(direcciones, "diff_frac_inv")
     exceso_med = _mediana_direcciones(direcciones, "exceso_frac_inv")
     gain_med = _mediana_direcciones(direcciones, "gain")
@@ -870,6 +871,11 @@ def _combinar_direcciones(direcciones: Sequence[Mapping[str, Any]]) -> dict[str,
             "c4_inversiones": c4,
             "c5_lista_suficiente": c5,
             "q_bh": {"exceso_frac_inv": qs[0], "gain_sin_inv": qs[1], "flip_c3": qs[2], "flip_top": qs[3]},
+            "q_bh_activas": {
+                "gain_sin_inv": qs_activas[0],
+                "flip_c3": qs_activas[1],
+                "flip_top": qs_activas[2],
+            },
             "diff_frac_inv_crudo_secundario": diff_med,
             "signo_discrepa_entre_mitades": {
                 "exceso_frac_inv": _signo_discrepa(direcciones, "exceso_frac_inv"),

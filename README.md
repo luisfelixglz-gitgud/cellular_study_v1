@@ -30,6 +30,7 @@ surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
   beats `1 cell × 6 replicates` (`+1.26 pp`, 95 % CI `[+0.39, +2.41]`, `57/94`, **`p = 0.0223`**).
   Moreover, `3×2` beats `mean-shift` (`+1.68 pp`, `59/94`, **`p = 0.0021`**) whereas `1×6` does not
   (`+0.52 pp`, `50/94`, `p = 0.2152`, NS).
+  *Caveat:* the preregistered `§3.10` diff-in-diff control `(3×2 − mean-shift) − (1×6 − mean-shift)` remains pending (`docs/preprint/MEDICIONES_PENDIENTES.md`).
 - **Full `95/95` paired Tahoe `bf16` vs `NF4` sweep (`RISK §27`, v1.2):** 3-cell consensus holds in
   full `bf16` (`+6.03 pp`, `64/94`, **`p = 2.00e-6`**, verdict `FALSA`); `precision_jaccard_paired.py`
   reproduces Lee (2026) at scale (`inter = 0.4898` vs `0.5625 / 0.5569`, **`q = 6.12e-7 / 2.43e-5`**);
@@ -41,7 +42,10 @@ surrogates are used; missing values are reported as `None`/`NaN`, never `0.0`.
   `0.4898 → 0.6139`) and raises 3-cell consensus accuracy to **`84.96 %`** in `bf16` (`+5.38 pp`
   vs Kekulized, `72/95`, **`p = 4.39e-7`**; beating `mean-shift` `71/95`, **`p = 1.02e-7`**) and
   **`86.14 %`** in `NF4` (`+7.30 pp` vs Kekulized, `64/95`, **`p = 3.48e-6`**; beating `mean-shift`
-  `77/95`, **`p = 3.69e-12`**).
+  `77/95`, **`p = 3.69e-12`**). See **`RISK §30`** for BH-FDR (`q_BH`) corrections across `§28–§29`.
+- **Additional audits (`RISK §31–§32`):** **`RISK §31`** records the `SUELO_DESCARTADO` finding;
+  **`RISK §32`** defines the preregistered invariant-echo audit (`scripts/invariant_echo_audit.py`,
+  execution pending across the 4 domains).
 - **Cryptographic provenance:** full SHA-256 manifest in `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4, §25.3, and §26–§29.
 
 ![Figure 1 — 4-Domain Consensus Gains](docs/preprint/figures/fig1_four_domains_consensus.png)
@@ -96,9 +100,9 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 ## Repository Structure & Reproducibility
 
 - `biolab/`: core contract, decoder, recovery metrics, truth loader, degeneration filter, and module definitions.
-- `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`, `eval_m6_vs_diversity.py`, `smiles_invariance_control.py`, `generate_preprint_figures.py`).
+- `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`, `eval_m6_vs_diversity.py`, `smiles_invariance_control.py`, `generate_preprint_figures.py`, `build_preprint_pdf.py`).
 - `shared_data/gene_sets/`: curated gene sets and official `PIE_splits` / `kg_sentences.json` alias audit.
-- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§29).
+- `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§32).
 
 ### Setup & Tests
 
