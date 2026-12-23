@@ -3082,3 +3082,58 @@ ruidosamente** (`EXIT_ENV`) y no hay surrogate ni camino alternativo, por la reg
 Un apunte de redacción de §32.2, corregido aquí: `assert_homogeneous` vigila que **el lote** (`--run-dir`)
 sea de una sola precisión. Para que la promesa del informe sea literal, el script además **se niega a
 sobrescribir un `--out` que ya contenga un informe de otra precisión**.
+
+### 32.7 Defecto del criterio 2, encontrado DESPUÉS de ver la primera corrida (2026-12-22/23)
+
+**Esto es lo que un prerregistro existe para hacer incómodo, así que va escrito con fecha, con lo que
+cambia y con lo que no.** La primera corrida de `audit` en los cuatro dominios (hecha por el otro agente
+sobre `main` = `43d3317`, una precisión por informe, ficheros de verdad verificados por SHA-256) devolvió
+`CONSENSO_INDEPENDIENTE` en `k562` (`bf16`) y `tahoe` (`NF4`), y `CONSENSO_ES_ECO` en `hepg2` (`NF4`) y
+`rpe1` (`NF4`). **Las dos filas de eco se contradicen a sí mismas**, y por eso se miró el código en vez de
+publicarlas:
+
+| Dominio | Mitad | `\|INV\|` | Ganancia → sin `INV` | Veredicto que salió |
+|---|---|---:|---|---|
+| `hepg2` | `0→1` | 30 | `+0.0897` → **`+0.0939`** (sube) | `NO` |
+| `hepg2` | `1→0` | 4 | `+0.0059` → **`+0.0064`** (sube) | `NO` |
+| `rpe1` | `0→1` | 28 | `+0.0229` → `+0.0222` | `NO` |
+| `rpe1` | `1→0` | **0** | `+0.0862` → **`+0.0862`** (idéntica) | `NO` |
+
+Un veredicto de «la ganancia es un eco» **quitando cero genes** es lógicamente imposible, y que la ganancia
+**suba** al excluir `INV` es lo contrario de un eco.
+
+**Causa, reproducida:** `verdict_c2` tenía `q >= ALFA` en la rama del `NO`, así que **la falta de
+significación contaba como prueba de eco**. Con `n = 35` y `n = 39` partidos en mitades no hay potencia para
+nada, de modo que la etiqueta no decía «esto es un eco», decía «esta mitad no tenía ganancia que defender».
+Es la misma falacia que ya se corrigió en §3.10 del manuscrito: ausencia de evidencia leída como evidencia de
+ausencia. El criterio ya se protegía con `gain_original <= 0`; le faltaba protegerse del caso «positiva pero
+indistinguible de cero».
+
+**Segundo defecto, del PR 137:** ese PR añadió `q_bh_activas`, la corrección de FDR sobre las **tres pruebas
+activas**, excluyendo el `p_exceso_frac_inv` del criterio 1 suspendido, **pero no la conectó**: los criterios
+2 y 4 seguían leyendo `qs`, la familia de cuatro. Un test que ya no decide nada inflaba la `q` de los que sí
+deciden, y siempre en la dirección del `NO`. Corregir sobre la familia real de pruebas es la regla del
+proyecto (§5 y §30), así que esto es aplicar lo que ya estaba escrito, no cambiar un criterio.
+
+**Qué se cambia, exactamente:**
+
+1. Solo el **cociente** puede decir `NO`. Que la ganancia sobreviva en tamaño pero deje de ser significativa
+   pasa a ser `INDETERMINADO`.
+2. **Puerta de admisión nueva:** si la ganancia original de esa mitad no se distingue de cero
+   (`p_gain >= ALFA`, con el `p` menos favorable de las dos mitades), el criterio devuelve `SIN_DATOS` con el
+   motivo escrito. Se usa el `p` **crudo**, sin corregir, a propósito: esta puerta solo puede dejar el
+   resultado en `SIN_DATOS` y nunca emitir un veredicto, así que no corregirla es lo conservador.
+3. Los criterios 2 y 4 leen `q_bh_activas`. `q_bh` se sigue publicando entero en el informe.
+
+**Qué NO se cambia, y es lo que acota el cambio:** el listón del `SI` está intacto, sigue exigiendo cociente
+`>= 2/3` **y** `q < ALFA`. Por construcción, entonces, **este arreglo solo puede convertir un `NO` en
+`INDETERMINADO` o en `SIN_DATOS`; nunca puede crear un `SI` que antes no estuviera**, salvo por la `q` más
+pequeña de la familia correcta, que es la regla previa del proyecto y no una decisión tomada hoy. Queda
+congelado por `test_el_arreglo_del_criterio_2_no_puede_fabricar_un_SI`, que barre cocientes y `q` y comprueba
+que todo `SI` cumple las dos condiciones originales. Tampoco se tocan `C2_FRAC_SI`, `C2_FRAC_NO`, `C4_SI`,
+`C4_NO`, `C5_MIN` ni `C5_NO_EVAL`.
+
+**Qué queda pendiente:** las cuatro filas de arriba son **las de antes del arreglo** y se conservan aquí tal
+cual salieron. Hay que **volver a correr** `audit` en los cuatro dominios sobre el commit de este arreglo, y
+los veredictos nuevos se escriben como lo que son: una segunda corrida con el arnés corregido después de ver
+la primera. Las de `k562` y `tahoe` no dependen de esto: salieron `SI` con el listón que no se ha tocado.

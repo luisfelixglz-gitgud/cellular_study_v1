@@ -220,9 +220,55 @@ def test_c2_sobrevive_si_conserva_dos_tercios():
     assert out["ratio"] == pytest.approx(0.0400 / 0.0522)
 
 
-def test_c2_es_eco_si_se_queda_en_un_tercio_o_pierde_la_significacion():
+def test_c2_es_eco_solo_si_el_cociente_se_queda_en_un_tercio():
+    """§32.7: la falta de significacion ya NO es prueba de eco."""
     assert iea.verdict_c2(0.0150, 0.0522, 0.001, 120)["verdict"] == "NO"
-    assert iea.verdict_c2(0.0400, 0.0522, 0.30, 120)["verdict"] == "NO"
+    # Sobrevive en tamano pero deja de ser significativa: INDETERMINADO, no eco.
+    assert iea.verdict_c2(0.0400, 0.0522, 0.30, 120)["verdict"] == "INDETERMINADO"
+
+
+def test_c2_no_puede_decir_eco_con_el_conjunto_invariante_VACIO():
+    """El defecto que se vio en RPE1: quitar cero genes no cambia nada.
+
+    Con `|INV| = 0` la ganancia es identica (cociente 1.000). Antes salia NO
+    porque la mitad no tenia potencia, y un eco que no mueve la ganancia es
+    logicamente imposible. Ahora sale SI si hay significacion e INDETERMINADO si
+    no la hay, pero NUNCA NO.
+    """
+    for q in (0.001, 0.049, 0.051, 0.30, 1.0):
+        out = iea.verdict_c2(0.0862, 0.0862, q, 200)
+        assert out["ratio"] == pytest.approx(1.0)
+        assert out["verdict"] != "NO", q
+
+
+def test_c2_no_puede_decir_eco_si_excluir_inv_SUBE_la_ganancia():
+    """El defecto que se vio en HepG2: la ganancia sube y salia `es eco`."""
+    assert iea.verdict_c2(0.0939, 0.0897, 0.30, 200)["verdict"] != "NO"
+    assert iea.verdict_c2(0.0064, 0.0059, 0.30, 200)["verdict"] != "NO"
+
+
+def test_c2_sin_datos_si_la_ganancia_original_no_se_distingue_de_cero():
+    """Puerta de admision: sin ganancia que defender no se juzga si sobrevive."""
+    out = iea.verdict_c2(0.0059, 0.0059, 0.001, 200, p_gain_original=0.42)
+    assert out["verdict"] == "SIN_DATOS"
+    assert "no se distingue de cero" in out["motivo"]
+    # Y con la original significativa, la puerta no estorba.
+    assert iea.verdict_c2(0.0400, 0.0522, 0.001, 120, p_gain_original=0.002)["verdict"] == "SI"
+
+
+def test_el_arreglo_del_criterio_2_no_puede_fabricar_un_SI():
+    """Garantia que se prometio al propietario antes de tocar el arnes.
+
+    El listón del SI no se movio: sigue exigiendo cociente >= 2/3 Y `q < ALFA`.
+    Asi que el cambio solo puede convertir un NO en INDETERMINADO o SIN_DATOS,
+    nunca crear un SI que antes no estuviera.
+    """
+    for ratio in (0.1, 0.3, 0.5, 0.7, 0.9, 1.0, 1.2):
+        for q in (0.001, 0.04, 0.051, 0.5):
+            gain = 0.05
+            out = iea.verdict_c2(gain * ratio, gain, q, 200)
+            if out["verdict"] == "SI":
+                assert out["ratio"] >= iea.C2_FRAC_SI - 1e-9 and q < iea.ALFA
 
 
 def test_c2_zona_indeterminada_entre_un_tercio_y_dos_tercios():

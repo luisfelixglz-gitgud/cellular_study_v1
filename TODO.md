@@ -573,3 +573,10 @@ hacer, por coste:
 - [ ] Según el veredicto: si sale `CONSENSO_ES_ECO` o `CONSENSO_PARCIALMENTE_ECO`, abrir **otro PR** con
       la limitación nueva y la reescritura de §3.3/§3.9 del manuscrito. Hasta entonces no se toca
       `docs/preprint/PREPRINT_DRAFT.md`.
+- [x] **Defecto del criterio 2 corregido tras la primera corrida** (`RISK §32.7`): la falta de significación
+      contaba como prueba de eco (`q >= ALFA` en la rama del `NO`), así que dos dominios salieron
+      `CONSENSO_ES_ECO` con la ganancia intacta y uno con `|INV| = 0`. Además los criterios 2 y 4 leían la
+      familia de FDR con el criterio 1 suspendido dentro, que infla la `q` hacia el `NO`. El listón del `SI`
+      no se tocó, y un test lo congela.
+- [ ] **Volver a correr `audit`** en los cuatro dominios sobre el commit del arreglo, una precisión por
+      informe, y escribir los veredictos como segunda corrida. `k562` y `tahoe` no dependen del arreglo.
