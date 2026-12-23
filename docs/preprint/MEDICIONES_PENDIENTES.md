@@ -1,119 +1,118 @@
-# Mediciones que faltan para el preprint: comandos exactos
+# Mediciones para el preprint: estado y comandos exactos (actualizado v1.4, 2026-12-23)
 
-Las tres primeras son **CPU, minutos, cero GPU**, y no las puedo correr yo: los lotes viven en
-`D:\AI\stuffforai\runs\` y en su Drive, y este hilo no alcanza su máquina. Los scripts ya están en
-el repo. Corra las tres en la 5070 **mientras Tahoe sigue** (no compiten por la GPU) o en Colab CPU.
+Estado consolidado al cierre de `v1.4` (`RISK_ASSESSMENT_AND_MITIGATION.md` §1–§35). Los ítems
+históricos marcados como **COMPLETADO** se conservan con su comando reproducible (rutas portables)
+y su referencia exacta en `RISK` / `PR`.
 
-Regla que respetan los tres: **una precisión por corrida y por informe**. El único sitio donde bf16
-y NF4 aparecen en la misma tabla es el informe de calibración del punto 1, que es un informe de
-calibración y no de resultados (RISK §5.1).
+Regla que respetan todos los scripts: **una precisión por corrida y por informe (`RISK §5.1`)**. El
+único sitio donde `bf16` y `NF4` aparecen en la misma tabla es el informe de calibración pareada
+(`precision_jaccard_paired.py` / `nf4_vs_bf16_paired.py`), que es un informe de calibración y no
+de resultados.
 
 ---
 
-## 1. `jaccard_topk` pareado bf16 vs NF4 — la que más rinde
+## Resumen de estado (`v1.4`, 2026-12-23)
 
-Es la medición que convierte el manuscrito en una **réplica directa** de Lee (2026): él reporta
-Jaccard 0,52 en K562 al cambiar de precisión mientras la correlación de rango se mantiene > 0,94.
-Nuestra auditoría de precisión está escrita hoy en `sign_agreement` y `lfc_spearman`, que son justo
-las métricas que su paper acusa de ocultar el problema.
+| # | Medición | Estado | Evidencia / bloqueo |
+| :--- | :--- | :---: | :--- |
+| 1 | `jaccard_topk` pareado `bf16` vs `NF4` (`§A5`) | **COMPLETADO** (HepG2, RPE1, Tahoe) · *pendiente K562 `NF4` `cellidx` si no está archivado fuera de la máquina local* | `RISK §23–§24, §26–§27, §29, §33.1` (`n=5`, `n=35`, `n=39`, `n=95` kek. y can.) |
+| 2 | Línea base `mean-shift` en `consensus_3cells` (HepG2 y RPE1, `§A6.1`/`§A16`) | **COMPLETADO** | `RISK §23.1–§23.2, §33.1–§33.2` (PR #107; `inter` `bf16`/`NF4` y `union80` `NF4`) |
+| 3 | Estratos DepMap: `mean-shift` + `delta_l2` (`§A15`) | **PARCIAL** (`mean-shift` listo; `delta_l2` pendiente) | `RISK §23.1–§23.2, §35.4` (`depmap_strata_{hepg2,rpe1}.json`; falta `--effect-targets`) |
+| 4 | Escritura `RISK §22–§24`, `PR #78` y denominadores Top-50 (`§A11`) | **PARCIAL** (cifras medidas; deuda de script `read_bulk_truth`) | `RISK §22–§24, §35.3–§35.4`; falta migrar 4 scripts a `read_truth()` (`RISK §23.2`) |
+| 5 *(antes 4b)* | `§3.10` DiD pareada `(3×2 − ms) − (1×6 − ms)` (`Tahoe NF4`, `n = 94`) | **COMPLETADO** | `RISK §34` (`+1.75 pp`, IC95 `[+1.11, +2.33]`, `62/32/0`, exacto `p = 1.934e-4`) |
+| 6 *(antes 5)* | Controles GPU y muestras aleatorias pendientes | **PENDIENTE** | `HepG2`/`RPE1` `1×6` (GPU), lotes aleatorios de unión, `tahoe_bf16` en `§31`/`§32` |
 
-Empareja cada réplica bf16 con la NF4 de **su misma semilla y su misma célula**, y contrasta las
-parejas entre precisiones contra las parejas dentro de cada precisión, que es el fondo de ruido del
-muestreo a T=0,7.
+---
 
-```powershell
-uv run python scripts/precision_jaccard_paired.py `
-  --bf16-dir <ruta al lote bf16 de K562 cellidx> `
-  --nf4-dir  D:\AI\stuffforai\runs\holdout_k562_cellidx_nf4 `
-  --dataset k562 `
-  --out D:\AI\stuffforai\runs\informes_nf4\precision_jaccard_k562.json
+## 1. `jaccard_topk` pareado `bf16` vs `NF4` — COMPLETADO (HepG2, RPE1, Tahoe)
+
+Replica directamente a Lee (2026) (`doi:10.64898/2026.12.05.771555`, **`v2`**, 2026-12-10): Jaccard
+`0.52` en K562 al cambiar de precisión mientras la correlación de rango se mantiene `> 0.94`.
+
+- **Ejecutado y verificado:**
+  - `Tahoe A549` kekulizado `n = 95`: `intra_bf16 = 0.5625`, `intra_nf4 = 0.5569`, `inter = 0.4898` (`q = 6.121e-7 / 2.425e-5`, `RISK §27, §33.1`).
+  - `Tahoe A549` canónico `n = 95`: `intra_bf16 = 0.6627`, `intra_nf4 = 0.6392`, `inter = 0.6139` (`q = 3.750e-8 / 0.0659`, `RISK §29, §33.1`).
+  - `HepG2 inter35` (`n = 35`): `intra_bf16 = 0.4109`, `intra_nf4 = 0.4165`, `inter = 0.3758` (`q = 0.1141 / 0.1533`, NS, `RISK §33.1`).
+  - `RPE1 inter39` (`n = 39`): `intra_bf16 = 0.4676`, `intra_nf4 = 0.4599`, `inter = 0.4283` (`q = 0.0160 / 0.0508`, `RISK §33.1`).
+- **Pendiente menor:** `K562 NF4 cellidx` (`--pair-by cell`) no está presente en el entorno de auditoría actual; ejecutar en la máquina que conserve ese lote:
+
+```bash
+uv run python scripts/precision_jaccard_paired.py \
+  --bf16-dir <bf16-run-dir> \
+  --nf4-dir <nf4-run-dir> \
+  --dataset k562 \
+  --pair-by cell \
+  --out <out-json>
 ```
 
-Para HepG2 y RPE1, igual, añadiendo `--dataset hepg2|rpe1` y
-`--controls-json shared_data\hepg2_controls_sample.json` (o `rpe1_...`).
+*(Nota: pasar siempre `--dataset tahoe|hepg2|rpe1` para evitar la cabecera por defecto `'k562'` registrada en `RISK §33.1`.)*
 
-Las dos salidas son publicables: si `inter` baja respecto a `intra`, hemos reproducido a Lee de
-forma independiente; si no baja, tenemos una discrepancia con un preprint publicado. Lo que no se
-puede es seguir sin medirlo.
+---
 
-## 2. Línea base del `mean-shift` en los genes de consenso de HepG2 y RPE1
+## 2. Línea base `mean-shift` en `consensus_3cells` (HepG2 y RPE1) — COMPLETADO
 
-Sin esto, **el 99,35 % de RPE1 y el 81,25 % de HepG2 no son atribuibles al modelo**: en K562 la
-misma comparación dio 69,47 % del modelo contra 67,78 % del prior, una brecha de 1,69 pp. El script
-ya emite `consensus_3cells_ms_acc`; lo que faltaba era poder apuntarlo a otro dataset.
+Resuelto el cableado de `§A16` en `scripts/multicell_consensus_filter.py` (PR #107). Las cifras
+pre-auditoría (`99.35 %` en RPE1 y `81.25 %` en HepG2) quedaron sustituidas por las evaluaciones
+reproducibles con `--dataset` y `--controls-json` explícitos:
 
-```powershell
-uv run python scripts/multicell_consensus_filter.py `
-  --run-dir D:\AI\stuffforai\runs\holdout_hepg2_cellidx_nf4 `
-  --truth-bulk <ruta a nadig24_hepg2_preprocessed.h5ad> `
-  --dataset hepg2 --controls-json shared_data\hepg2_controls_sample.json `
-  --out D:\AI\stuffforai\runs\informes_nf4\multicell_consensus_filter_nf4_hepg2.json
+- `HepG2 inter35 NF4`: `3c = 83.12 %` vs `ms = 75.78 %` (`+0.00 pp`, `p = 0.3286`, `RISK §23.1`).
+- `HepG2 inter35 bf16`: `3c = 79.41 %` vs `ms = 76.24 %` (`+0.58 pp`, `p = 0.0143`, `q_BH = 0.0286`, `RISK §33.1`).
+- `HepG2 union80 NF4` (`A–C`): `3c = 80.30 %` vs `ms = 77.83 %` (`+0.23 pp`, `p = 0.0459`; excl. 4 solapes `n = 76`: `p = 0.0815` NS, `RISK §33.2`).
+- `RPE1 inter39 NF4`: `3c = 94.24 %` vs `ms = 91.87 %` (`+0.24 pp`, `p = 0.0105`, `RISK §23.2`).
+- `RPE1 inter39 bf16`: `3c = 93.07 %` vs `ms = 86.27 %` (`+0.41 pp`, `p = 0.0015`, `q_BH = 0.0030`, `RISK §33.1`).
+- `RPE1 union80 NF4` (`A–C`): `3c = 87.55 %` vs `ms = 85.20 %` (**`+0.00 pp`, `31/38/11`, `p = 0.5559`, empate**, `RISK §33.2`).
+
+```bash
+uv run python scripts/multicell_consensus_filter.py \
+  --run-dir <run-dir> \
+  --truth-bulk <truth-h5ad> \
+  --dataset hepg2 \
+  --controls-json shared_data/hepg2_controls_sample.json \
+  --out <out-json>
 ```
 
-Y lo mismo con `--dataset rpe1`, `--controls-json shared_data\rpe1_controls_sample.json` y
-`replogle22_rpe1_preprocessed.h5ad`.
+---
 
-> **Antes de correrlo, conteste a §A16 del AUDIT:** hasta este PR el script tenía `k562` cableado en
-> `load_decoder` y `load_control_cell`, sin bandera para cambiarlo, así que apuntado a un lote de
-> HepG2 o RPE1 cargaba el decoder y las células de **k562**.
-> Tal como estaba en `main` **no puede** haber producido los números de consenso de esas dos líneas.
-> Si salieron de una copia local, tráigala al repo; si salieron con el decoder de k562 sobre lotes
-> de HepG2/RPE1, hay que rehacerlos.
+## 3. Línea base y `delta_l2` por estrato DepMap — PARCIAL
 
-## 3. Línea base y `delta_l2` por estrato de esencialidad DepMap
+- **COMPLETADO (`mean-shift` por estrato, `RISK §23.1–§23.2, §35.4`):** las cifras pre-auditoría (`99.1 %` y `60.3 %` en HepG2) quedaron sustituidas por `HepG2` (`ACH-000739`) esencial `87.85 %` vs `90.08 %` (`p = 0.5732`, `n = 22`) y no esencial `62.17 %` vs `62.03 %` (`p = 0.3281`, `n = 13`); y `RPE1` (`ACH-002464`, **nota: derivado aneuploide `RPE1-SS6` `CVCL_C8DS`, no `hTERT-RPE1` parental**) esencial `94.79 %` vs `92.62 %` (`p = 0.0076`, `n = 27`) y no esencial `74.17 %` vs `68.95 %` (`p = 0.5937`, `n = 12`).
+- **PENDIENTE (`delta_l2` por estrato):** `depmap_strata_{hepg2,rpe1}.json` se ejecutaron sin `--effect-targets`, por lo que el diagnóstico de confusión entre esencialidad y fuerza de perturbación sigue abierto:
 
-Dos cosas a la vez: la exactitud del `mean-shift` en cada estrato (sin ella, el 99,1 % y el 60,3 %
-no se atribuyen al modelo) y la mediana de `delta_l2` por estrato, que decide si la estratificación
-por esencialidad es un control independiente o la estratificación por fuerza de RISK §21 medida dos
-veces. Los genes esenciales dan respuestas más fuertes, y §21 ya midió 62 % → 92 % con `delta_l2`.
-
-```powershell
-uv run python scripts/depmap_strata_baseline.py `
-  --consensus-json D:\AI\stuffforai\runs\informes_nf4\multicell_consensus_filter_nf4_hepg2.json `
-  --depmap <ruta a CRISPRGeneEffect.csv> --model-id ACH-000739 `
-  --effect-targets <JSON de dianas con delta_l2 de HepG2> `
-  --out D:\AI\stuffforai\runs\informes_nf4\depmap_strata_baseline_nf4_hepg2.json
+```bash
+uv run python scripts/depmap_strata_baseline.py \
+  --consensus-json <multicell-consensus-json> \
+  --depmap <CRISPRGeneEffect.csv> --model-id ACH-000739 \
+  --effect-targets <effect-targets-delta-l2-json> \
+  --out <out-json>
 ```
 
-RPE1: `--model-id ACH-002464`. Si no tiene el JSON con `delta_l2`, omita `--effect-targets`: el
-script da la línea base igual y deja el diagnóstico de confusión en blanco en lugar de inventarlo.
+---
 
-## 4. Lo que sigue necesitando escritura, no cómputo
+## 4. Documentación en `RISK`, antecedente `PR #78` y denominadores de `sign-flip` (`§A11`) — PARCIAL
 
-- **RISK §22 (HepG2) y §23 (RPE1)** con el prerregistro declarado (heredado de §7–§8 o no
-  prerregistrado) y los números medidos, más el DepMap n=60 del PR 78, que sigue sin escribirse.
-  Sin eso, todo el bloque multi-tejido del manuscrito va marcado `[UNVERIFIED IN REPO]`.
-- **Mediana de flips por diana** junto a cada porcentaje saturado (el 100 % de los Top-50 de HepG2
-  y RPE1). En K562 era 6 en `top50_named`: con 6 flips, un 100 % es «6 de 6».
+- **`RISK §22` (Tahoe), `§23` (HepG2/RPE1) y `§24` (cierre Tahoe + SHA-256):** **COMPLETADO** (todos los `[UNVERIFIED IN REPO]` cerrados en `PR #113`).
+- **`PR #78` (`K562 DepMap n = 60`, `ACH-000551`):** **REGISTRADO** en `RISK §35.4` como referencia trazable (`Spearman = -0.1672`, `p = 0.2018`; pendiente solo su re-ejecución si se desea archivar el JSON en el mismo manifiesto).
+- **Denominadores de flips por diana en `Top-50` (`§A11`):** **calculados en CPU (`RISK §35.3`)** porque `torch 2.15.0+cpu` **sí** está instalado en `.venv` (p. ej. `RPE1 union80 NF4 top50`: mediana `0.0` flips/diana, `58/80` con cero flips, `147/155 = 94.84 %` agrupado frente a `100.00 %` mediana).
+- **Deuda de script PENDIENTE (`RISK §23.2`):** cuatro scripts aún llaman a `read_bulk_truth()` en vez de `read_truth()` y fallan con `TruthBulkError` sobre los `.h5ad` de `HepG2` y `RPE1`: `scripts/sign_flip_eval.py:156`, `scripts/named_genes_accuracy.py:148`, `scripts/module_response_eval.py:181` y `scripts/source_phrase_effect.py:145`.
 
-## 4b. La medición que cierra §3.10, y es la más barata de todas (CPU, sin generar nada)
+---
 
-**Diferencia de diferencias por fármaco:** `(3×2 − mean-shift) − (1×6 − mean-shift)`, pareada por
-fármaco sobre los `n = 94` ya evaluados, Wilcoxon + IC bootstrap como el resto.
+## 5. *(antes §4b)* Cierre de `§3.10`: diferencia de diferencias (DiD) en `Tahoe NF4` (`n = 94`) — COMPLETADO
 
-Por qué hace falta. El cierre de §3.10 se apoyaba en que `3×2` bate al prior (`p = 0.0021`) y `1×6`
-no (`p = 0.2152`). Eso es una **diferencia de significación, no una diferencia significativa**: dos
-pruebas a distintos lados de `0.05` no establecen que los brazos difieran entre sí. El cara a cara
-es el `+1.26 pp`, y ese tiene el IC del `57/94` pegado al azar (`[0.5002, 0.7056]`) y las marginales
-yendo al revés (`74.79 %` vs `74.92 %`).
+Evaluada sobre `eval_m6_vs_diversity_tahoe.json` (SHA-256 `cb728bb7…27d`, **`RISK §34`**):
 
-Por qué esta cantidad y no el cara a cara a secas. **No** se reduce al cara a cara, aunque lo
-parezca: el `mean-shift` se evalúa sobre el conjunto de genes de **cada brazo**, que son distintos
-(mediana `239.5` vs `292.5`), así que restar los dos márgenes contra el prior **neutraliza la
-diferencia de dificultad entre los dos conjuntos**. Es decir, es el único estimador de esta sección
-que separa diversidad celular de selectividad de cobertura, que es el confound abierto desde el
-2026-12-19.
+- **DiD `(3×2 − ms) − (1×6 − ms)`:** mediana pareada **`+1.75 pp`**, IQR `[-0.84, +3.60]`, IC95 bootstrap **`[+1.11, +2.33]`**, **`62/32/0`**, Wilcoxon exacto **`p = 1.934e-4`**.
+- **Desplazamiento del prior `ms(3×2) − ms(1×6)`:** `-0.11 pp` (IC95 `[-0.63, +0.46]`, `45/49/0`, exacto `p = 0.6990`, NS).
+- **Cobertura retenida:** mediana `239.5` vs `292.5` genes (`-43.5` pareado, `p = 1.124e-12`).
+- **Conclusión:** la palabra `DIVERSIDAD_CELULAR_CONFIRMADA` (`RISK §25`) queda respaldada por el estimador DiD pareado en `Tahoe A549` (`NF4`).
 
-Qué hace falta: los valores por fármaco que ya escribe `scripts/eval_m6_vs_diversity.py` para los
-dos brazos (`holdout_tahoe_a549_cellidx_nf4` y `holdout_tahoe_a549_cell0_m6_nf4`). Están en su disco
-y en Drive, no en el repositorio, así que esta medición no se puede hacer desde un clon limpio.
-Coste: minutos de CPU. Si sale del mismo signo, §3.10 queda cerrada y la palabra
-`DIVERSIDAD_CELULAR_CONFIRMADA` pasa a estar respaldada por el estadístico que le corresponde.
+---
 
-## 5. Lo único que necesita GPU, y puede esperar a después de Tahoe
+## 6. *(antes §5)* Pendientes reales (GPU, muestreo y auditorías sin correr)
 
-**Control de 6 réplicas en UNA célula para HepG2** (~2 h). Su ensamble de 3 células invierte el
-signo del criterio primario (cada célula sola pierde, el ensamble gana 24/35), pero las células
-promedian 2 réplicas y el ensamble promedia 6: diversidad celular y M están confundidos. El control
-correcto es 6 réplicas de una célula, que es justo lo que es `holdout_k562_oficial` y lo que no
-existe para HepG2.
+1. **Control de 6 réplicas en UNA sola célula (`1×6`) para `HepG2` y `RPE1`** (GPU, ~2 h cada uno): hoy solo `Tahoe A549` (`NF4`) tiene control `M = 6` (`§34`). Sin él, diversidad celular y `M` siguen confundidos en `HepG2` y `RPE1` (`§A7`).
+2. **Muestras aleatorias completas de la unión en `HepG2` y `RPE1`** (GPU): los lotes `union80` actuales (`RISK §33.2`) son prefijos alfabéticos **`A–C`**, no sorteos aleatorios de las uniones de `822` y `967` dianas.
+3. **`tahoe_bf16` (`n = 95`) en `decoder_floor_audit.py level-b` e `invariant_echo_audit.py`** (CPU; los 95 JSONs `bf16` ya existen en disco): hoy `RISK §35.1` (`bf16`) tiene `m = 3` (`K562`, `HepG2`, `RPE1`) sin `Tahoe`.
+4. **Eco invariante en lista ancha (`top-1000`, `RISK §35.2`):** sigue siendo `INDETERMINADO_LISTA_CORTA` en `K562`, `HepG2` y `RPE1` (en `RPE1 union80`, `98.87 % / 98.75 %` de solape dejando mediana `3.0` genes) y `CONSENSO_ES_ECO` en `Tahoe NF4` (`70.54 %`, `ratio = 0.648`); un eco de lista ancha no queda descartado.
+5. **Re-ejecución opcional de `K562` `PR #78` (`DepMap`) y `delta_l2` por estrato (§3)** y migración `read_bulk_truth()` → `read_truth()` (§4).
+
