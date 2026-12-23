@@ -102,6 +102,7 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 - `biolab/`: core contract, decoder, recovery metrics, truth loader, degeneration filter, and module definitions.
 - `scripts/`: reproducible CPU/GPU evaluation scripts (`confirm_truncation.py`, `margin_by_cell.py`, `cell_consistency.py`, `deg_r2.py`, `depmap_essentiality.py`, `effect_strength_margin.py`, `source_phrase_effect.py`, `nf4_vs_bf16_paired.py`, `precision_jaccard_paired.py`, `module_response_eval.py`, `named_genes_accuracy.py`, `multicell_consensus_filter.py`, `generate_tahoe_batch.py`, `eval_m6_vs_diversity.py`, `smiles_invariance_control.py`, `generate_preprint_figures.py`, `build_preprint_pdf.py`).
 - `shared_data/gene_sets/`: curated gene sets and official `PIE_splits` / `kg_sentences.json` alias audit.
+- `docs/studio/`: standalone 13-language interactive Virtual Cell Studio ([`docs/studio/index.html`](docs/studio/index.html), GitHub Pages-ready via `.github/workflows/pages.yml`).
 - `RISK_ASSESSMENT_AND_MITIGATION.md`: complete preregistrations, statistical tables, SHA-256 manifest, and audit trail (§1–§32).
 
 ### Setup & Tests
