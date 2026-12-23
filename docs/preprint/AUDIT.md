@@ -27,6 +27,14 @@ Verificado contra la API de bioRxiv (`mcp__bioRxiv__get_preprint`, 2026-12-15).
 - El número que sí cuadra: **Jaccard 0,52 en K562** está literalmente en el resumen de Lee, junto a
   ~0,30 en entradas de motoneurona y correlación de rango > 0,94 al cambiar de precisión.
 
+> **Corrección fechada (2026-12-23, `v1.4`):** la afirmación histórica «no existe la v2 de ninguno»
+> queda desactualizada. Ambos preprints publicaron **`v2`** en bioRxiv (prefijo `10.64898/` intacto):
+> `Lee (2026)` `doi:10.64898/2026.12.05.771555` **`v2` (`2026-12-10`)** y `Pham et al. (2026)`
+> `doi:10.64898/2026.12.06.771668` **`v2` (`2026-12-14`**, título actualizado *Mechanistic
+> out-of-distribution audit of static-prior anchoring and post-hoc calibration in CellGemma*, **5
+> autores**: Pham TL, Nguyen DK, Dang Dinh PD, Nguyen Dang LC, Pham CP — consistente con
+> `docs/notebook_context.md:28,46`). El texto original de `§A1` se conserva como registro histórico.
+
 **Lo que dicen de verdad, y que conviene más que lo que suponíamos:**
 
 - Pham et al. no «auditan el anclaje al prior»: miden CellGemma en 5 cohortes OOD (225.517 células,
@@ -203,6 +211,13 @@ denominador (flips/diana) al lado de cada porcentaje. Si no, un revisor supondr�
 100 % es sobre unos pocos genes. En K562 la mediana era de 6 flips en `top50_named` y 14 en
 `consensus_3cells`.
 
+> **Estado `v1.4` (2026-12-23):** **CERRADO en medición CPU** (`RISK §35.3`; `torch 2.15.0+cpu` instalado
+> localmente en `.venv`, no en `uv.lock`): los `100.00 %` de `Top-50` en `HepG2` y `RPE1` descansan efectivamente sobre
+> medianas de `0.0–1.0` flips/diana (p. ej. `RPE1 union80 NF4 top50`: mediana `0.0` flips/diana,
+> `58/80` con cero flips, `147/155 = 94.84 %` agrupado; `consensus_3cells`: `89.13 %`, `p = 0.0791`,
+> NS). **Sigue abierto a nivel de script** por la deuda `read_bulk_truth()` → `read_truth()` en
+> `scripts/sign_flip_eval.py:156` (`RISK §23.2`).
+
 ## A12. La verdad de referencia es la misma limitación en los tres tejidos
 
 Una fila de pseudobulk por diana, sin `p_adj`, con top-200 por magnitud en lugar de significativos,
@@ -320,6 +335,13 @@ número que de verdad falta.
 Este PR añade `--dataset` y `--controls-json` al script para que esa comprobación sea posible desde
 `main`, sin cambiar nada del cálculo.
 
+> **Estado `v1.4` (2026-12-23):** **CERRADO en `multicell_consensus_filter.py` (PR #107) y en el
+> decoder de los 6 scripts auxiliares (PR #133)** (`RISK §23.1–§23.2`). **Sigue abierto** el lado de
+> la verdad en **10** scripts que aún invocan `read_bulk_truth()` (9 con `--dataset`: `confirm_truncation`,
+> `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`, `named_genes_accuracy`,
+> `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`, `truncation_sweep`; más `select_effect_targets`) y
+> fallan con `TruthBulkError` sobre los `.h5ad` de `HepG2`/`RPE1` (`RISK §23.2`).
+
 ## A17. Mediciones que faltan, por orden de rendimiento (todas sin GPU)
 
 Las tres primeras ya tienen script en el repo y solo necesitan una corrida en su máquina, porque
@@ -340,6 +362,15 @@ los lotes viven en su disco y en su Drive y este hilo no los alcanza. Comandos e
 6. **Control de 6 réplicas en una célula para HepG2** (§A7), para separar M de diversidad celular.
    Coste: GPU, ~2 h. Es la única de la lista que necesita GPU, y puede esperar a después de Tahoe.
 
+| Ítem §A17 | Estado `v1.4` (2026-12-23) | Evidencia |
+| :---: | :--- | :--- |
+| 1 | **COMPLETADO** en HepG2, RPE1 y Tahoe *(pend. K562 `NF4` `cellidx` si no está archivado localmente)* | `RISK §23–§24, §26–§27, §29, §33.1` |
+| 2 | **COMPLETADO** (`inter` `bf16`/`NF4` + `union80` `NF4`) | `RISK §23.1–§23.2, §33.1–§33.2` (PR #107) |
+| 3 | **PARCIAL** (`mean-shift` listo; `delta_l2` por estrato pendiente; `ACH-002464` = `RPE1-SS6`) | `RISK §23.1–§23.2, §35.4` |
+| 4 | **CERRADO en medición CPU** *(deuda `read_bulk_truth()` abierta en 10 scripts)* | `RISK §23.2, §35.3` |
+| 5 | **COMPLETADO** (`RISK §22–§24` en PR #113; `PR #78` K562 registrado en `RISK §35.4`) | `RISK §22–§24, §35.4` |
+| 6 | **PENDIENTE** (`HepG2` y `RPE1` `1×6`, GPU) | `MEDICIONES_PENDIENTES.md` §6 |
+
 ---
 
 ## Cierre de auditoría (2026-12-15, `main` @ `aded17c` + PR #113)
@@ -359,3 +390,21 @@ cerrados con código versionado en `main` (PRs #107, #108, #109, #110, #111, #11
   completo `n = 95` en `RISK §27`, con `q = 6.12e-7 / 2.43e-5`.)*
 - **Anclaje criptográfico:** manifiesto SHA-256 completo de todos los lotes y tablas de verdad en
   `RISK_ASSESSMENT_AND_MITIGATION.md` §24.4.
+
+### Actualización `v1.4` (2026-12-23, `RISK §25–§35`, PRs #131–#139)
+
+- **Suite de tests actualizada:** el conteo histórico `521/521` queda sustituido por **`669` tests
+  recolectados** en `main @ 0cf63ed`.
+- **Nuevas auditorías cerradas:** control `M = 6` + DiD `§3.10` en `Tahoe NF4` (`+1.75 pp`, `62/32/0`,
+  `p = 1.934e-4`, `RISK §25, §34`); lotes completos `HepG2/RPE1 bf16` y `union80 NF4` (`A–C`, con
+  empate honesto `0.00 pp` en `RPE1 union80` frente a `mean-shift`, `RISK §33`); corrección `q_BH` de
+  `§28–§29` (`RISK §30`, adenda `§28` `"exclusivamente"` en `§35.4`); suelo del decoder
+  **`SUELO_DESCARTADO`** (`RISK §31, §35.1`); eco invariante **`umbral ≥ 90 %`
+  `CONSENSO_INDEPENDIENTE`** en K562/Tahoe/union80 e `INDETERMINADO (SIN_DATOS)` en `inter35/inter39` tras PR #141 (`RISK §32.7, §35.2`) frente a `top-1000` (`CONSENSO_PARCIALMENTE_ECO` en Tahoe, `INDETERMINADO_LISTA_CORTA` en CRISPRi);
+  denominadores `Top-50` (`RISK §35.3`); flujo auditado `scripts/audit_workflow.py` (PR #138) y
+  **Virtual Cell Studio** (PR #139).
+- **Manifiesto SHA-256 ampliado:** `RISK_ASSESSMENT_AND_MITIGATION.md` §35.5 (incluye desambiguación
+  del ZIP `RPE1 union80` completo `80/80` vs parcial `67/80`).
+- **Pendientes explícitos:** ver `docs/preprint/MEDICIONES_PENDIENTES.md` §6 (`HepG2`/`RPE1` `1×6`
+  GPU, muestras aleatorias de unión, `tahoe_bf16` en `§31`/`§32`, `delta_l2` por estrato DepMap y
+  deuda `read_bulk_truth()` → `read_truth()` en 10 scripts; `revision=` en `biolab/cellgemma.py` `§A3`).

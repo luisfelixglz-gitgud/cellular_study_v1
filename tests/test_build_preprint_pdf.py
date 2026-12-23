@@ -100,13 +100,12 @@ def _nested_items(html: str, marker: str) -> int:
 
 # El segundo nivel necesita 8 espacios, no 6: la prueba de los tres hallazgos de
 # arriba solo mira el <ol>, asi que pasa en verde mientras las sub-sub-vinietas
-# del §3.11 y del §3.10 se aplanan. Medido en el head del PR #127 del 2026-12-21:
-# los tres resultados del barrido salian como hermanos de "Initial n = 10
-# control" y la vinieta "Full-scale" quedaba como encabezado vacio.
+# del §3.11 y las sub-vinetas del §3.7 se aplanan. Actualizado para v1.4 (donde
+# §3.10 paso a tabla y el manuscrito incrusta 5 figuras).
 NESTED_BULLETS = (
-    ("Full-scale <code>n = 95</code> canonical sweep", 3),  # §3.11: bf16, NF4, autoconsistencia
-    ("Three facts bound how much weight", 3),  # §3.10: marginales, 57/94, cobertura
-    ("Paired <code>mean-shift</code> benchmark", 2),  # §3.10: 3x2 y 1x6
+    ("Full-scale <code>n = 95</code> canonical sweep", 3),  # §3.11 nivel 2: bf16, NF4, autoconsistencia
+    ("<code>scripts/smiles_invariance_control.py</code>", 2),  # §3.11 nivel 1: control n=10 y barrido n=95
+    ("Expanded <code>union80 NF4</code>", 3),  # §3.7: 3c-1c, 3c-ms y sensibilidad sin solape
 )
 
 
@@ -133,7 +132,7 @@ def test_las_figuras_se_incrustan_en_base64(tmp_path: Path) -> None:
     """Un PDF que enlaza las PNG en vez de incrustarlas sale sin figuras fuera del repo."""
     html = bp.render_html(DRAFT, REPO_ROOT, "T")
     assert "data:image/png;base64," in html
-    assert html.count("<figure>") == 3  # las 3 figuras de docs/preprint/figures/
+    assert html.count("<figure>") == 5  # las 5 figuras v1.4 de docs/preprint/figures/
     assert not re.search(r'<img[^>]+src="(?!data:)', html), "queda una imagen sin incrustar"
 
 

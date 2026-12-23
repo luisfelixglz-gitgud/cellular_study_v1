@@ -3137,3 +3137,271 @@ que todo `SI` cumple las dos condiciones originales. Tampoco se tocan `C2_FRAC_S
 cual salieron. Hay que **volver a correr** `audit` en los cuatro dominios sobre el commit de este arreglo, y
 los veredictos nuevos se escriben como lo que son: una segunda corrida con el arnés corregido después de ver
 la primera. Las de `k562` y `tahoe` no dependen de esto: salieron `SI` con el listón que no se ha tocado.
+---
+
+## 33. Cobertura ampliada multi-tejido: `HepG2`/`RPE1` en `bf16` completo y `union80` en `NF4` (v1.4, 2026-12-23)
+
+Esta sección registra los cuatro lotes completos añadidos para `v1.4` (`HepG2 inter35 bf16`, `RPE1 inter39 bf16`, `HepG2 union80 NF4` y `RPE1 union80 NF4`), manteniendo **separación estricta por precisión (`RISK §5.1`)**: `bf16` y `NF4` nunca se mezclan en una misma prueba ni en una misma familia BH-FDR. Los contrastes de calibración cruzada (`NF4 − bf16` y `jaccard_topk`) forman su propia familia de calibración. Todos los cálculos usan `TOPE = 400`, `CONVENCION = "cero_por_lista"` y balance estricto `3 × 2` (`cell_idx ∈ {0, 1, 2}`, `6/6` réplicas útiles por diana en los cuatro lotes).
+
+### 33.1 Lotes completos `bf16` (`HepG2 inter35`, `RPE1 inter39`) y calibración cruzada pareada (`NF4 − bf16`)
+
+**Cohorte `bf16` independiente (BH-FDR `m = 2` por cohorte: `3c − 1c` y `3c − mean-shift`):**
+
+| Cohorte (`bf16`) | `n` | `3c` med | `1c` med | `ms` med | `n_c3 / n_c1` | `3c − 1c` [IC95] (`W/L/T`) | `p` / `q_BH` (`m = 2`) | `3c − ms` [IC95] (`W/L/T`) | `p` / `q_BH` (`m = 2`) |
+| :--- | ---: | ---: | ---: | ---: | :---: | :--- | :---: | :--- | :---: |
+| `K562` (`§18`, ref.) | 60 | 69.47 % | 62.26 % | 67.78 % | 125 / 302 | `+5.22 pp` `[+2.14, +8.87]` (`44/16/0`) | `2.421e-5` / `4.842e-5` | `+1.11 pp` `[+0.00, +2.33]` (`36/16/9`) | `0.0044` / `0.0044` |
+| `Tahoe` kek. (`§27`, ref.) | 94 | 72.36 % | 62.57 % | 67.17 % | 274 / 283 | `+6.03 pp` `[+3.28, +9.22]` (`64/30/0`) | `2.001e-6` / `4.001e-6` | `+0.00 pp` `[-1.22, +1.64]` (`47/47/1`) | `0.5450` / `0.5450` |
+| `Tahoe` can. (`§29`, ref.) | 95 | 84.96 % | 68.94 % | 73.42 % | 303 / 118 | `+11.08 pp` `[+6.91, +16.00]` (`69/26/0`) | `6.162e-9` / `1.232e-8` | `+5.47 pp` `[+3.39, +9.46]` (`71/23/1`) | `1.023e-7` / `1.023e-7` |
+| **`HepG2 inter35 bf16`** | **35** | **79.41 %** | **71.43 %** | **76.24 %** | **168 / 200** | **`+0.72 pp`** `[-2.56, +5.47]` (`20/15/0`) | `0.2071` / `0.2071` (NS) | **`+0.58 pp`** `[+0.00, +1.96]` (`20/11/4`) | **`0.0143` / `0.0286`** |
+| **`RPE1 inter39 bf16`** | **39** | **93.07 %** | **87.36 %** | **86.27 %** | **213 / 141** | **`+1.91 pp`** `[-0.62, +5.63]` (`25/14/0`) | **`0.0386` / `0.0386`** | **`+0.41 pp`** `[+0.00, +1.63]` (`22/10/7`) | **`0.0015` / `0.0030`** |
+
+*Nota `Tahoe` kekulizado `bf16`:* `n_paired = 94` en `multicell_tahoe_bf16_n95.json` (`3c = 72.36 %`) porque una diana tiene `single_cell_only = None`; en la comparación pareada `n = 95` (`cmp_bf16_can_vs_orig_n95.json`), la mediana basal es `3c = 72.30 %`. En `HepG2 inter35 bf16`, `3c − 1c` no alcanza significación (`+0.72 pp`, `p = 0.2071`), mientras que `3c − mean-shift` sí la supera ligeramente (`+0.58 pp`, `q_BH = 0.0286`); en `RPE1 inter39 bf16`, ambos contrastes son significativos (`+1.91 pp` y `+0.41 pp`).
+
+**Calibración pareada cruzada `NF4 − bf16` (exactitud direccional contra verdad, `q_BH` `m = 2` por cohorte):**
+
+| Cohorte | `n` | `3c NF4 − bf16` [IC95] (`W/L/T`) | `p` (`q_BH`, `m = 2`) | `1c NF4 − bf16` [IC95] | `p` (`q_BH`, `m = 2`) |
+| :--- | ---: | :--- | :---: | :--- | :---: |
+| `Tahoe` kekulizado | 95 | `+2.22 pp` `[+1.02, +3.07]` (`66/29/0`) | `1.895e-6` (`3.790e-6`)\* | `+0.91 pp` `[-0.11, +2.30]` | `0.0651` (`0.0651`) |
+| `Tahoe` canónico | 95 | `+1.78 pp` `[+1.06, +2.83]` (`64/31/0`) | `1.417e-6` (`2.833e-6`) | `+0.62 pp` `[-0.18, +1.92]` | `0.0745` (`0.0745`) |
+| **`HepG2 inter35`** | **35** | **`+0.40 pp`** `[-1.98, +2.08]` (`18/17/0`) | `0.6680` (`0.6680`, NS) | `-1.35 pp` `[-3.11, +0.76]` | `0.2449` (`0.4898`, NS) |
+| **`RPE1 inter39`** | **39** | **`+0.97 pp`** `[-0.66, +1.49]` (`25/14/0`) | `0.1583` (`0.3166`, NS) | `-0.94 pp` `[-2.24, +0.99]` | `0.3535` (`0.3535`, NS) |
+
+\* **Reconciliación de método Wilcoxon (`Tahoe` kekulizado `NF4 − bf16`, `n = 95`, `W = 1037.0`):** `scipy.stats.wilcoxon(diffs)` con aproximación normal asintótica da **`p = 3.953e-6`** (cifra registrada en `§27`), mientras que `biolab.recovery.wilcoxon_signed_rank` / `scipy` `method="exact"` da **`p = 1.895e-6`**. Ambos respaldan la misma lectura prudente: **no se detecta pérdida de exactitud direccional bajo consenso de 3 células** (no es una prueba formal de equivalencia TOST ni prueba de superioridad general).
+
+**`jaccard_topk` pareado (`scripts/precision_jaccard_paired.py --pair-by cell`, `TOPE = 400`):**
+
+| Informe | `n` dianas | `intra_bf16` (`n` pares) | `intra_nf4` (`n` pares) | `inter` (`n` pares) | `q_BH` vs `bf16` | `q_BH` vs `NF4` |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: |
+| `Tahoe` kekulizado `n = 95`\*\* | 95 | `0.5625` (285) | `0.5569` (284) | `0.4898` (1138) | `6.121e-7` | `2.425e-5` |
+| `Tahoe` canónico `n = 95`\*\* | 95 | `0.6627` (285) | `0.6392` (285) | `0.6139` (1140) | `3.750e-8` | `0.0659` |
+| **`HepG2 inter35`** | **35** | `0.4109` (105) | `0.4165` (105) | `0.3758` (420) | `0.1141` (NS) | `0.1533` (NS) |
+| **`RPE1 inter39`** | **39** | `0.4676` (117) | `0.4599` (117) | `0.4283` (468) | `0.0160` | `0.0508` (NS) |
+
+\*\* *Nota de metadato:* tanto `precision_jaccard_tahoe_n95.json` como `precision_jaccard_canonical_n95.json` conservan la cabecera por defecto `dataset='k562'` por haberse omitido `--dataset` en la invocación; las rutas `bf16_dir`/`nf4_dir` registradas dentro de ambos JSON confirman lotes de `Tahoe`.
+
+### 33.2 Expansión `union80` en `NF4` (`HepG2` y `RPE1`, prefijos alfabéticos `A–C` NO aleatorios)
+
+**Advertencia de muestreo (obligatoria en toda cita):** `HepG2 union80` (`AATF → CDC123`, `80/80` dianas, `6/6` réplicas por diana) y `RPE1 union80` (`AASDHPPT → CCDC115`, `80/80` dianas, `6/6` réplicas por diana) son **prefijos alfabéticos `A–C`** de las uniones de `PIE_splits`, **NO muestras aleatorias**. No deben extrapolarse como estimadores insesgados de la unión completa (`822` y `967` dianas respectivamente).
+
+| Cohorte (`NF4`) | `n` | `3c` med | `1c` med | `ms` med | `n_c3 / n_c1` | `3c − 1c` [IC95] (`W/L/T`) | `p` / `q_BH` (`m = 2`) | `3c − ms` [IC95] (`W/L/T`) | `p` / `q_BH` (`m = 2`) |
+| :--- | ---: | ---: | ---: | ---: | :---: | :--- | :---: | :--- | :---: |
+| `HepG2 inter35 NF4` (`§23.1`, ref.) | 35 | 83.12 % | 68.58 % | 75.78 % | 156 / 221.0 | `+5.85 pp` `[-0.51, +8.97]` (`22/12/1`) | `0.0503` / `0.1006` | `+0.00 pp` `[-0.57, +0.48]` (`17/13/5`) | `0.3286` / `0.3286` |
+| **`HepG2 union80 NF4`** (`AATF→CDC123`) | **80** | **80.30 %** | **64.51 %** | **77.83 %** | **170 / 201.5** | **`+6.42 pp`** `[+3.66, +7.92]` (`55/25/0`) | **`4.199e-7` / `8.398e-7`** | **`+0.23 pp`** `[+0.00, +0.76]` (`40/25/15`) | **`0.0459` / `0.0459`** |
+| `RPE1 inter39 NF4` (`§23.2`, ref.) | 39 | 94.24 % | 84.32 % | 91.87 % | 213 / 157.0 | `+4.34 pp` `[+0.55, +8.09]` (`27/12/0`) | `0.0035` / `0.0071` | `+0.24 pp` `[+0.00, +1.27]` (`25/13/1`) | `0.0105` / `0.0105` |
+| **`RPE1 union80 NF4`** (`AASDHPPT→CCDC115`) | **80** | **87.55 %** | **71.53 %** | **85.20 %** | **211 / 177.5** | **`+8.58 pp`** `[+6.76, +10.41]` (`63/17/0`) | **`8.111e-11` / `1.622e-10`** | **`+0.00 pp`** `[-0.22, +0.00]` (`31/38/11`) | **`0.5559` / `0.5559` (empate)** |
+
+**Sensibilidad excluyendo solapamiento con las intersecciones (`§23`):**
+
+- **`HepG2 union80`:** solapa con `inter35` en **4 dianas** (`ACTR8`, `ASF1B`, `CCDC115`, `CCDC174`), dejando **`76` dianas nuevas**. Sin solapamiento (`n = 76`): `3c − 1c = +6.42 pp` (`52/24/0`, `p = 9.641e-7`); `3c − ms = +0.23 pp` (`38/24/14`, **`p = 0.0815`, NS**).
+- **`RPE1 union80`:** solapa con `inter39` en **1 diana** (`CCDC115`), dejando **`79` dianas nuevas**. Sin solapamiento (`n = 79`): `3c − 1c = +8.39 pp` (`62/17/0`, `p = 1.517e-10`); **`3c − ms = +0.00 pp` (`31/37/11`, `p = 0.4937`, empate)**.
+
+**Lectura honesta del resultado `RPE1 union80 NF4`:** el filtro de consenso de 3 células supera con contundencia a una célula sola (`+8.58 pp`, `63/17/0`, `p = 8.111e-11`), pero **empata exactamente con el prior `mean-shift` (`+0.00 pp`, `31/38/11`, `p = 0.5559`)**, acotando el margen positivo exploratorio de `inter39` (`+0.24 pp`, `q_BH = 0.0140` en la familia `m = 4`). En `HepG2 union80`, la ventaja marginal frente a `mean-shift` (`+0.23 pp`, `p = 0.0459`) pasa a NS al excluir las 4 dianas solapadas (`p = 0.0815`). La mejora consistente frente a `1c` no equivale a superar al prior en estas líneas bajo `NF4`.
+
+*Nota de archivos `RPE1 union80`:* el archivo parcial previo (`67/80`, ZIP SHA-256 `e67c28de…f09`) queda superado y excluido de toda tabla; los números anteriores proceden exclusivamente del archivo completo **`80/80`** (ZIP SHA-256 `130262a1…9d2`, §35.5).
+
+### 33.3 Pruebas binomiales exactas bilaterales del endpoint primario global (`Pearson Δ`)
+
+Para evitar confundir pruebas de signos y Wilcoxon en el manuscrito:
+
+- `HepG2` (`24/35`): prueba de signos binomial exacta bilateral **`p = 0.0410`** (`0.04095959…`), mientras que **`p = 0.0015`** es **Wilcoxon** (`§23.1`).
+- `RPE1` (`16/39`): prueba de signos binomial exacta bilateral **`p = 0.3368`** (`0.33678363…`, NS).
+
+---
+
+## 34. Cierre de `§3.10` (`Tahoe A549`, `NF4`, `n = 94`): diferencia de diferencias pareada (DiD) (v1.4, 2026-12-23)
+
+Cierra la medición pendiente de `docs/preprint/MEDICIONES_PENDIENTES.md` §4b sobre el informe `eval_m6_vs_diversity_tahoe.json` (SHA-256 `cb728bb7512098719a62d8b5d827adaf1ea4c12e30a702a747cca8283033827d`, generado desde `holdout_tahoe_a549_cellidx_nf4` y `holdout_tahoe_a549_cell0_m6_nf4`, `DAIDZIN` excluida por balance `5/6` en `1×6` → `n = 94` fármacos pareados; completitud de lotes `94×6 + 1×5` en ambos brazos).
+
+| Contraste (`NF4`, `n = 94`) | Mediana `a` | Mediana `b` | Med. dif. pareada | IQR | IC95 bootstrap | `W/L/T` | Wilcoxon `p` (método) |
+| :--- | ---: | ---: | ---: | :---: | :---: | :---: | :---: |
+| `3×2 − 1×6` (exactitud bruta) | 74.79 % | 74.92 % | `+1.26 pp` | `[-2.25, +4.47]` | `[+0.39, +2.41]` | `57/37/0` | `0.0223` (exacto) |
+| `3×2 − mean-shift` (margen) | 74.79 % | 68.57 % | `+1.68 pp` | `[-1.77, +6.78]` | `[+0.58, +2.92]` | `59/32/3` | `0.0021` (normal) |
+| `1×6 − mean-shift` (margen) | 74.92 % | 67.94 % | `+0.52 pp` | `[-3.77, +6.69]` | `[-1.06, +1.87]` | `50/43/1` | `0.2152` (normal, NS) |
+| **DiD `(3×2 − ms) − (1×6 − ms)`** | **1.68 %** | **0.52 %** | **`+1.75 pp`** | **`[-0.84, +3.60]`** | **`[+1.11, +2.33]`** | **`62/32/0`** | **`1.934e-4` (exacto)** |
+| Desplazamiento del prior `ms(3×2) − ms(1×6)` | 68.57 % | 67.94 % | `-0.11 pp` | `[-1.53, +1.57]` | `[-0.63, +0.46]` | `45/49/0` | `0.6990` (exacto, NS) |
+| Genes retenidos `n_genes` (`3×2` vs `1×6`) | 239.5 | 292.5 | `-43.5` | `[-84.5, -16.25]` | `[-56.5, -36.0]` | `11/81/2` | `1.124e-12` (normal) |
+
+**Lectura y cierre:** la diferencia de diferencias pareada **`+1.75 pp`** (IC95 `[+1.11, +2.33]`, `62/32/0`, Wilcoxon exacto **`p = 1.934e-4`**) respalda el veredicto **`DIVERSIDAD_CELULAR_CONFIRMADA`** de `§25` con el estimador pareado que faltaba, y el desplazamiento del prior es prácticamente nulo (`-0.11 pp`, `p = 0.6990`), mostrando que la ventaja no proviene de una diferencia global de dificultad del prior entre los conjuntos de genes. Persisten dos límites explícitos: (1) `3×2` retiene menos genes (`239.5` vs `292.5`, `-43.5` pareado, `p = 1.124e-12`), y (2) el control `1×6` **solo existe en `Tahoe A549` (`NF4`)**; `HepG2` y `RPE1` siguen sin control de una célula a `M = 6` (GPU pendiente).
+
+---
+
+## 35. Auditorías `§31–§32` ampliadas, denominadores de `sign-flip`, adenda de `§28`, `RDKit`/`DepMap` y manifiesto SHA-256 v1.4 (2026-12-23)
+
+### 35.1 `RISK §31` (suelo del decoder): familias BH-FDR separadas por precisión (`SUELO_DESCARTADO`)
+
+El nivel A (`§31.5`, propiedad de las entradas, sin precisión) no cambia: `C1 = NO` (`ratio = 0.9512`, solo `18238` genes `1.2767` `INDETERMINADO`) y `C2 = SI` (`rpe1` `0.7211 ≥ 0.65`). A continuación se publican las familias de nivel B estrictamente separadas (`bf16` y `NF4` jamás comparten corrección BH):
+
+**Familia `bf16` nivel B (`m = 3`, verificada en disco; `tahoe_bf16` aún no ejecutado):**
+
+| Dataset (`bf16`) | `n` | Asimetría med (`err_down − err_up`) | IQR | Wilcoxon `p` | `q_BH` (`m = 3`) | `rho` (recorte vs margen) | `p_rho` (`scipy`) |
+| :--- | ---: | ---: | :---: | :---: | :---: | :---: | :---: |
+| `k562_bf16` | 61 | `+0.5572` | `[+0.1028, +0.7480]` | `3.939e-13` | **`1.182e-12`** | `+0.5981` | `3.575e-7` |
+| `hepg2_inter35_bf16` | 35 | `+0.0791` | `[+0.0108, +0.1676]` | `0.0052` | **`0.0077`** | `+0.3432` | `0.0435` |
+| `rpe1_inter39_bf16` | 39 | `+0.0263` | `[-0.0181, +0.1242]` | `0.0374` | **`0.0374`** | `+0.3253` | `0.0433` |
+
+**Familias `NF4` nivel B (`m = 4` `inter` y `m = 4` `union80`):**
+
+| Dataset (`NF4`) | `n` | Asimetría med | IQR | Wilcoxon `p` | `q_BH` (`inter`, `m = 4`) | `q_BH` (`union80`, `m = 4`) | `rho` | `p_rho` (`scipy`) |
+| :--- | ---: | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `k562_nf4` (`§31.6`)\* | 61 | `+0.2324` | — | `3.711e-9` | **`7.422e-9`** | **`7.422e-9`** | `+0.4954` | `4.93e-5` (`t`) |
+| `tahoe_nf4` | 95 | `+0.0950` | `[+0.0112, +0.2597]` | `1.315e-9` | **`5.260e-9`** | **`5.260e-9`** | `+0.1454` | `0.1599` |
+| `hepg2_inter35_nf4` | 35 | `+0.0168` | `[-0.0388, +0.1250]` | `0.3429` | `0.4571` | — | `+0.4648` | `0.0049` |
+| `rpe1_inter39_nf4` | 39 | `+0.0014` | `[-0.0427, +0.0293]` | `0.9051` | `0.9051` | — | `+0.0289` | `0.8611` |
+| **`hepg2_union80_nf4`** | **80** | **`+0.0006`** | `[-0.1297, +0.0712]` | `0.5032` | — | `0.6709` | `+0.3505` | `0.0014` |
+| **`rpe1_union80_nf4`** | **80** | **`+0.0000`** | `[-0.0657, +0.0436]` | `0.9010` | — | `0.9010` | `+0.1312` | `0.2459` |
+
+\* Lote bruto `k562_nf4` y JSONs de nivel A residen en la máquina del propietario (`§31.5–§31.6`), no en el entorno de esta auditoría. **Veredicto en ambas familias `NF4` (`inter` y `union80`): `SUELO_DESCARTADO`**. **Nota de reconciliación (`§31.3` vs código y `§31.6`):** `§31.6` reportó originalmente un solo dominio `bf16` (`k562`, sin corrección); la familia `bf16 m = 3` de arriba se añade en `v1.4` al completar `HepG2`/`RPE1` `bf16`. En esa familia, `rpe1_inter39_bf16` da `+0.0263` (`q = 0.0374`), de modo que `C3 = SI`; la tabla en prosa de `§31.3` asignaría `SUELO_CONTRIBUYE`, mientras que `scripts/decoder_floor_audit.py:274–282` evalúa `C1 = NO ∧ C4 = NO` *antes* que `C3` y devuelve `SUELO_DESCARTADO`. En `NF4` (`inter39` y `union80`), `C3 = NO` y ambas reglas coinciden en `SUELO_DESCARTADO`. Todos los `rho(recorte, margen)` medidos tanto en `bf16` como en `NF4` son **positivos** (signo opuesto al predicho por la hipótesis de que el suelo explica el fallo de `RPE1`).
+
+### 35.2 Resultados de `RISK §32` / `§32.7` (eco invariante): segunda corrida tras PR #141 (`4d79fc2`)
+
+Tras el arreglo de `scripts/invariant_echo_audit.py` en el **PR #141 (`4d79fc2`, `§32.7`)** —sin mover ningún umbral de `SI`/`NO`, añadiendo la puerta `SIN_DATOS` (`p_gain >= 0.05`, crudo, mitad menos favorable), dejando `q >= 0.05` en `INDETERMINADO`, y conectando `q_bh_activas` (`q3`) a `C2` y `C4`—, se re-ejecutaron los **16 informes** en CPU (separando estrictamente `bf16` y `NF4`). **Ninguna fila devuelve ya `CONSENSO_ES_ECO`.** Las cohortes **prerregistradas (`§32.3`: `k562`, `hepg2 inter35`, `rpe1 inter39`, `tahoe`)** mandan en el titular; `union80` (`A–C`) es sensibilidad post-hoc.
+
+| Rol | Informe (PR #141) | `n` | Prec. | Modo | Veredicto | `c2` (`ratio`) | `g_excl / g_orig` | `q4` / **`q3` (act.)** | `c5` med (`<15%`) | `dir0 / dir1` solape (azar) |
+| :--- | :--- | ---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Prereg.** | `k562_bf16_umbral` | 61 | `bf16` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.913`) | `+0.0475 / +0.0520` | `0.0478` / **`0.0359`** | `121.8` (`0.0%`) | `0.80% / 1.37%` (`0.01%`) |
+| **Prereg.** | `tahoe_nf4_umbral` | 95 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.985`) | `+0.0947 / +0.0962` | `0.0028` / **`0.0021`** | `235.0` (`0.0%`) | `0.40% / 1.11%` (`0.00%`) |
+| **Prereg.** | `hepg2_inter35_nf4_umbral` | 35 | `nf4` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.5958`) | `+0.0502 / +0.0478` | `0.4749` / `0.4749` | `142.0` (`0.0%`) | `13.58% / 1.46%` (`0.31%`) |
+| **Prereg.** | `rpe1_inter39_nf4_umbral` | 39 | `nf4` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.4180`) | `+0.0542 / +0.0545` | `0.5946` / `0.6620` | `203.5` (`0.0%`) | `4.55% / 0.00%` (`0.32%`) |
+| **Prereg.** | `hepg2_inter35_bf16_umbral` | 35 | `bf16` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.3300`) | `+0.0422 / +0.0472` | `0.5432` / `0.5822` | `159.8` (`0.0%`) | `5.37% / 2.32%` (`0.23%`) |
+| **Prereg.** | `rpe1_inter39_bf16_umbral` | 39 | `bf16` | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (`p=0.6507`) | `+0.0247 / +0.0265` | `0.8677` / `0.8755` | `205.5` (`0.0%`) | `2.76% / 0.00%` (`0.18%`) |
+| *Sensit. (`A–C`)* | `hepg2_union80_nf4_umbral` | 80 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.975`) | `+0.0603 / +0.0619` | `0.0189` / **`0.0141`** | `141.5` (`0.0%`) | `22.03% / 5.74%` (`0.51%`) |
+| *Sensit. (`A–C`)* | `rpe1_union80_nf4_umbral` | 80 | `nf4` | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.945`) | `+0.0794 / +0.0840` | `2.415e-4` / **`1.811e-4`** | `160.5` (`0.0%`) | `17.78% / 31.22%` (`0.50%`) |
+| **Prereg.** | `tahoe_nf4_top1000` | 95 | `nf4` | `top` | **`CONSENSO_PARCIALMENTE_ECO`** | `INDETERMINADO` (`0.648`) | `+0.0623 / +0.0962` | `0.3201` / `0.2401` | `63.0` (`7.3%`) | `70.54% / 71.00%` (`3.57%`) |
+| **Prereg.** | `k562_bf16_top1000` | 61 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0464 / +0.0520` | `0.4694` / `0.5281` | `16.8` (`49.3%`) | `91.80% / 78.81%` (`12.13%`) |
+| **Prereg.** | `hepg2_inter35_nf4_top1000` | 35 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0133 / +0.0478` | `0.4788` / `0.5387` | `17.2` (`40.8%`) | `90.38% / 79.84%` (`10.39%`) |
+| **Prereg.** | `rpe1_inter39_nf4_top1000` | 39 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0039 / +0.0545` | `0.3736` / `0.3736` | `33.0` (`48.3%`) | `64.98% / 95.65%` (`11.43%`) |
+| **Prereg.** | `hepg2_inter35_bf16_top1000` | 35 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0509 / +0.0472` | `0.8983` / `0.8873` | `20.8` (`39.2%`) | `82.55% / 76.79%` (`10.39%`) |
+| **Prereg.** | `rpe1_inter39_bf16_top1000` | 39 | `bf16` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0198 / +0.0265` | `0.7337` / `0.7337` | `35.8` (`43.2%`) | `66.82% / 94.51%` (`11.43%`) |
+| *Sensit. (`A–C`)* | `hepg2_union80_nf4_top1000` | 80 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `-0.0033 / +0.0619` | `0.9678` / `0.9678` | **`6.0` (`67.4%`)** | **`94.92% / 95.61%`** (`10.39%`) |
+| *Sensit. (`A–C`)* | `rpe1_union80_nf4_top1000` | 80 | `nf4` | `top` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | `+0.0918 / +0.0840` | `0.3439` / `0.2579` | **`3.0` (`76.3%`)** | **`98.87% / 98.75%`** (`11.43%`) |
+
+**Criterio 3 de replicación (`invariant_echo_audit.py veredicto`, sin mezclar precisiones, `RISK §5.1`):**
+- Prerregistrado `bf16` (`umbral`, `m = 3`: `k562`, `hepg2_inter35`, `rpe1_inter39`): **`C3 = SIN_DATOS`** (`n_dominios = 1`).
+- Prerregistrado `NF4` (`umbral`, `m = 3`: `hepg2_inter35`, `rpe1_inter39`, `tahoe`): **`C3 = SIN_DATOS`** (`n_dominios = 1`). *(Mezclar `k562_bf16` con `NF4` aborta con `rc = 2`.)*
+- Sensibilidad `NF4` (`umbral`, `m = 3`: `hepg2_union80`, `rpe1_union80`, `tahoe`): **`C3 = SI` (`3/3`, `0` `NO`)** (solo expansión `A–C` post-hoc).
+- Diagnóstico `top-1000` (`bf16` y `NF4` separados): **`C3 = SIN_DATOS`** (`n_dominios = 0`).
+
+**Diagnóstico de composición del `top-1000` (`diag_*.json`):**
+
+| Informe | `n` | `min_freq` | Solape `|mean_delta|` | Solape `|mean_shift|` | Solape `high_ctrl` | Consistencia de signo | Acuerdo con `ms` |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `diag_k562_bf16` | 61 | `0.180` | `543` | `546` | `465` | `1.000` | `0.862` |
+| `diag_hepg2_nf4` | 35 | `0.143` | `646` | `656` | `464` | `1.000` | `0.942` |
+| `diag_rpe1_nf4` | 39 | `0.128` | `703` | `696` | `491` | `1.000` | `0.944` |
+| `diag_tahoe_nf4` | 95 | `0.189` | `432` | `441` | `417` | `0.955` | `0.835` |
+
+**Nota histórica:** la primera corrida pre-PR #141 devolvió `CONSENSO_ES_ECO` en las cuatro mitades `inter35`/`inter39` (ratios `0.894–1.050`) y en `tahoe_nf4_top1000` (`0.648`); queda registrada en `§32.7` y sustituida aquí por la segunda corrida sobre `4d79fc2`. **Por tanto, el disparador de reescritura de `§32.3` no se activa, pero el eco en lista ancha (`top-1000`) NO queda descartado.** `tahoe_bf16` (`n = 95`) aún no se ha ejecutado en `§31` nivel B ni en `§32`.
+
+### 35.3 Denominadores de inversiones de signo (`flips per target`, `§A11`)
+
+**Aclaración técnica:** `torch 2.15.0+cpu` estaba instalado localmente en el `.venv` de auditoría (**no** en `pyproject.toml` ni en `uv.lock`; la pila GPU/PyTorch vive en `requirements-gpu.txt`). El bloqueo de `scripts/sign_flip_eval.py:156` —uno de **diez** scripts que aún llaman a `read_bulk_truth()`, **nueve** aceptando `--dataset`: `confirm_truncation`, `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`, `named_genes_accuracy`, `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`, `truncation_sweep`, más `select_effect_targets`— es la deuda `read_bulk_truth()` vs `read_truth()` (`§23.2`). Los denominadores de `HepG2` y `RPE1` se calcularon en CPU con `biolab.truth_bulk.read_truth(..., pseudobulk="mean_of_log")` y las métricas exactas de `sign_flip` sobre réplicas balanceadas `3×2 cellidx` (no existe lote fijo de 1 célula para `HepG2`/`RPE1`).
+
+| Cohorte y subconjunto | Con flips / total (`0`) | Flips totales (`corr.`, agrupado) | Flips/diana med [IQR] (`mín–máx`) | `flip_prec` med | `W/L` | `p` (`q_BH`) |
+| :--- | :---: | :---: | :---: | ---: | :---: | :---: |
+| `K562 bf16` `all_named` | `61/61` (`0`) | `2747` (`1433`, `52.17 %`) | `37.0` `[30.0, 58.0]` (`12–95`) | `54.17 %` | `36/25` | `0.0874` (`0.0874`) |
+| `K562 bf16` `top50_named` | `56/61` (`5`) | `441` (`323`, `73.24 %`) | `6.0` `[4.0, 10.0]` (`0–23`) | `73.21 %` | `36/16` | `0.0011` (`0.0033`) |
+| `K562 bf16` `consensus_3cells` | `57/61` (`4`) | `1051` (`634`, `60.32 %`) | `14.0` `[6.0, 27.0]` (`0–89`) | `57.14 %` | `36/16` | `0.0071` (`0.0106`) |
+| `hepg2_inter35_bf16` `top50` | `25/35` (`10`) | `107` (`76`, `71.03 %`) | `1.0` `[0.0, 2.5]` (`0–24`) | `100.00 %` | `18/4` | `0.0041` (`0.0082`) |
+| `hepg2_inter35_bf16` `consensus_3c` | `30/35` (`5`) | `374` (`220`, `58.82 %`) | `5.0` `[1.0, 16.0]` (`0–72`) | `60.43 %` | `19/9` | `0.0379` (`0.0379`) |
+| `hepg2_inter35_nf4` `top50` | `24/35` (`11`) | `129` (`93`, `72.09 %`) | `1.0` `[0.0, 5.5]` (`0–23`) | `85.36 %` | `19/3` | `0.0029` (`0.0058`) |
+| `hepg2_inter35_nf4` `consensus_3c` | `31/35` (`4`) | `318` (`182`, `57.23 %`) | `3.0` `[1.0, 11.5]` (`0–58`) | `52.94 %` | `16/12` | `0.8364` (`0.8364`) |
+| `hepg2_union80_nf4` `top50` | `41/80` (`39`) | `160` (`126`, `78.75 %`) | `1.0` `[0.0, 3.0]` (`0–23`) | `100.00 %` | `30/8` | `0.0018` (`0.0036`) |
+| `hepg2_union80_nf4` `consensus_3c` | `69/80` (`11`) | `504` (`299`, `59.33 %`) | `3.0` `[1.0, 7.2]` (`0–46`) | `66.67 %` | `40/22` | `0.0198` (`0.0198`) |
+| `rpe1_inter39_bf16` `top50` | `20/39` (`19`) | `174` (`170`, `97.70 %`) | `1.0` `[0.0, 5.5]` (`0–26`) | `100.00 %` | `19/1` | `1.778e-4` (`3.557e-4`) |
+| `rpe1_inter39_bf16` `consensus_3c` | `29/39` (`10`) | `466` (`411`, `88.20 %`) | `3.0` `[0.5, 13.5]` (`0–109`) | `89.91 %` | `22/3` | `0.0011` (`0.0011`) |
+| `rpe1_inter39_nf4` `top50` | `20/39` (`19`) | `158` (`155`, `98.10 %`) | `1.0` `[0.0, 5.0]` (`0–27`) | `100.00 %` | `18/2` | `5.375e-4` (`5.375e-4`) |
+| `rpe1_inter39_nf4` `consensus_3c` | `29/39` (`10`) | `379` (`333`, `87.86 %`) | `2.0` `[0.5, 9.5]` (`0–103`) | `97.62 %` | `26/2` | `3.644e-5` (`7.289e-5`) |
+| **`rpe1_union80_nf4` `top50`** | **`22/80` (`58`)** | **`155` (`147`, `94.84 %`)** | **`0.0` `[0.0, 1.0]` (`0–23`)** | **`100.00 %`** | `19/3` | `4.580e-4` (`9.160e-4`) |
+| **`rpe1_union80_nf4` `consensus_3c`** | `51/80` (`29`) | `401` (`334`, `83.29 %`) | `1.0` `[0.0, 3.0]` (`0–49`) | **`89.13 %`** | `34/16` | **`0.0791` (`0.0791`, NS)** |
+
+Esto confirma la sospecha de `AUDIT §A11` y de la Limitación 8: los `100.00 %` de `Top-50` en `HepG2` y `RPE1` descansan sobre medianas de `0.0–1.0` flips/diana (en `RPE1 union80 NF4`, `58/80` dianas tienen **cero** flips en `Top-50`, y sobre `consensus_3cells` cae a `89.13 %`, `p = 0.0791`, NS).
+
+### 35.4 Adenda de corrección de `§28`, reconciliación de `§30`, versión de `RDKit` y notas `DepMap`
+
+- **Adenda de corrección de `§28` (2026-12-23, preservando el texto histórico):** se ratifica que la expresión «exclusivamente en sinergia con el filtro de consenso de 3 células» escrita en la conclusión piloto `n = 10` (`§28`, línea 2478, ya acotada en `v1.3` en las líneas 2480–2487) queda **falsada al escalar a `n = 95` (`§29`)**: el brazo crudo `1c` también mejora de forma significativa con SMILES canónicos RDKit (`+5.49 pp`, `p = 1.087e-6` en `bf16`; `+6.71 pp`, `p = 6.995e-8` en `NF4`). El piloto histórico se conserva íntegro para trazabilidad, pero toda cita de `§28` debe incluir esta falsación en `n = 95`.
+- **Reconciliación `§30` sin redondeo (`cmp_*.json` vs `scripts/fdr_smiles_sections.py`):** cero cambios de veredicto en las 5 familias (`s28_bf16 m = 5`, `s28_nf4 m = 5`, `s29_bf16 m = 4`, `s29_nf4 m = 4`, `s29_cross m = 2`). Contraste límite: `§28 bf16`, `3c randomized` vs `original` → `p = 0.0273` (`q_BH` sin redondear **`0.0456`**, script redondeado **`0.0455`**, sigue `< 0.05` por estrecho margen). Los dos `q` de `jaccard_topk` (`3.750e-8`, `0.0659`) ya están ajustados en su propia familia y no se corrigen dos veces.
+- **Versión y estado de `RDKit`:** `pyproject.toml` declara `[dependency-groups] chem = ["rdkit>=2024.3"]` (dependency-group PEP 735, instalado con `uv sync --group chem`, **no** `pip install .[chem]`), `uv.lock` fija **`rdkit 2026.9.3`** (`2026.09.3`, registro Zenodo `24569577`), y en el `.venv` Linux usado para esta auditoría `rdkit` está **`NOT_INSTALLED`**.
+- **`DepMap` — antecedente `PR #78` (`K562`, `ACH-000551`) y advertencia `ACH-002464` (`RPE1-SS6`):**
+  - El antecedente `K562` citado en `README.md:66`, `AUDIT.md:242` y `§15.4` queda registrado aquí como referencia trazable (sin re-ejecución sobre lote bruto en esta sesión por ausencia de `K562 NF4`/`CRISPRGeneEffect_24Q4.csv` en el directorio de auditoría): `ACH-000551` (`CVCL_0004`), `DepMap 24Q4`, `n = 60` con 4 alias HGNC, `Spearman(gene_effect, margen) = -0.1672`, `p = 0.2018` (NS).
+  - **Advertencia biológica crítica (`ACH-002464`):** según Cellosaurus (`CVCL_C8DS`), **`ACH-002464` corresponde a `RPE1-SS6`**, un derivado aneuploide tratado con reversina (cromosoma 7 extra), **NO** a la línea parental `hTERT-RPE1` (`CVCL_4388`), que no figura en `DepMap`. Cualquier lectura de los estratos `DepMap` de `RPE1` (`§23.2`) debe declarar este matiz.
+  - Los informes `depmap_strata_{hepg2,rpe1}.json` confirman las líneas base `mean-shift` por estrato (`HepG2` esencial `n = 22`: `87.85 %` vs `90.08 %`, `p = 0.5732`; no esencial `n = 13`: `62.17 %` vs `62.03 %`, `p = 0.3281`; `RPE1` esencial `n = 27`: `94.79 %` vs `92.62 %`, `p = 0.0076`; no esencial `n = 12`: `74.17 %` vs `68.95 %`, `p = 0.5937`). **`delta_l2` por estrato sigue pendiente** (`MEDICIONES_PENDIENTES.md` §3).
+
+### 35.5 Manifiesto criptográfico SHA-256 ampliado (v1.4, 2026-12-23)
+
+Todos los archivos de verdad coinciden bit-a-bit con la tabla de `§31.6`. Los hashes de `tahoe_canonical_n95` (`name+bytes` ordenado) coinciden bit-a-bit con `§29`.
+
+| Artefacto | Tamaño (B) | SHA-256 | Nota |
+| :--- | ---: | :--- | :--- |
+| `K562_gwps_raw_bulk_01.h5ad` | 374,587,922 | `7cec96b3b76169abbf6b6ab9d10bf00d71d942d89e63292351f745e130b154db` | Verdad `K562` (= `§31.6`) |
+| `nadig24_hepg2_preprocessed.h5ad` | 4,756,839,474 | `402fa3df07e572d546d3174b4e711382bc316ead988420d6b5f4a5b855b0d2bf` | Verdad `HepG2` (= `§31.6`) |
+| `replogle22_rpe1_preprocessed.h5ad` | 7,054,544,798 | `e0f901b19e6d556b54166db3a3772d7f303699315027d0e15bfacf2b48f8c6cd` | Verdad `RPE1` (= `§31.6`) |
+| `tahoe_a549_5uM_truth.parquet` | 75,425,595 | `da5dda39db3b66fe6123c64da243f98e1e3816949904131b0761b4400fe0f35d` | Verdad `Tahoe` (= `§24.4`, `§31.6`) |
+| `holdout_hepg2_cellidx_bf16.zip` | 444,315 | `c855e11883045c58e33235fe6501eeb8525aa93247e615f59166937c644f6b6f` | `HepG2 inter35 bf16` (35/35) |
+| `holdout_rpe1_cellidx_bf16.zip` | 485,867 | `27fe43a5ff90f197eaceab4b8edad85829d7f063326c3129fa7e405e27b07d0d` | `RPE1 inter39 bf16` (39/39) |
+| `holdout_hepg2_union80_nf4.zip` | 964,452 | `a7b4790686ed75ff7e376e9370b7c838317d42b81cfed1250e1769e5d7777f03` | `HepG2 union80 NF4` (80/80, `A–C`) |
+| `holdout_rpe1_union80_nf4.zip` (COMPLETO) | 2,943,469 | `130262a1283ef08752d5cdcfc205a3c497d34a9a6f23766170ab1f1a12b619d2` | **`RPE1 union80 NF4` (80/80, `A–C`)** |
+| `holdout_rpe1_union80_nf4.zip` (parcial superado) | 2,475,438 | `e67c28de61858c983c5338f27c90f3ffbbbe6d137d13c89f11f11935278e5f09` | Excluido (67/80) |
+| `tahoe_smiles_canonical_n95_bf16.zip` | 989,112 | `e352b9db2fc68df5e0a6c6b30d97bd1bc5ce50c1f0e4d1bf0d759ccee606bf00` | ZIP (`name+bytes` = `f5e39554…0f40`, `§29`) |
+| `tahoe_smiles_canonical_n95_nf4.zip` | 2,464,619 | `123950f732ae9a12923f3a6cf044139d8fb12b9a1705452436d63e40e5602dcc` | ZIP (`name+bytes` = `818801cf…5659`, `§29`) |
+| `holdout_k562_cellidx.zip` | 944,016 | `ca67ca4dd1ac989621b46e9dc6ca8707ced241529edc84d674c6a68e04ab2fe5` | `K562 bf16` (61/61, `8` rep/diana) |
+| `holdout_hepg2_cellidx_nf4.zip` | 418,184 | `33a4483bb0e76e0b398d822572f3324cbd44ef8045a271821b4a9ed9504255f2` | `HepG2 inter35 NF4` (35/35) |
+| `holdout_rpe1_cellidx_nf4.zip` | 457,171 | `255c572c0d7cd5078f4f588593499ae2c8d1eb544cfd3943bd8f28a4af8d5e1b` | `RPE1 inter39 NF4` (39/39) |
+| `holdout_tahoe_a549_cellidx_nf4.zip` | 984,757 | `adeb93c0f9a1d65ea14fd44122240dea16d13b79d4f30af3fc120f7d18be4cd6` | `Tahoe 3×2 NF4` (`94×6 + 1×5`) |
+| `holdout_tahoe_a549_cell0_m6_nf4.zip` | 966,417 | `7ac06e2d63e62ee5470dcb7b407366552ca887d8c70e33a5395a465ee09a5118` | `Tahoe 1×6 NF4` (`94×6 + 1×5`, = `§25.3`) |
+| `provenance_rpe1_nf4.json` (`union80`) | — | `500d1ee0f9a3ef7b4c0b2a268bd7bb63f69e1ebf7982c84af3fc8e31576dc9ad` | `git_head`: `0a6cf0ba…308` |
+| `eval_m6_vs_diversity_tahoe.json` | — | `cb728bb7512098719a62d8b5d827adaf1ea4c12e30a702a747cca8283033827d` | Informe `§34` DiD (`n = 94`) |
+| `floor_level_b_k562_bf16.json` | — | `4402fb3a0093f4a6b00f654fe5f39bf4e90783812af22861a09f85fec518524f` | `§35.1` (`bf16`) |
+| `floor_level_b_hepg2_inter35_bf16.json` | — | `dabdb358825b37f980fde146c227d13f1ee950223c2c7a509956a68c67f4d2ec` | `§35.1` (`bf16`) |
+| `floor_level_b_rpe1_inter39_bf16.json` | — | `e36b4b4206ac0d8e711e2c7e7d58637ed94407fcad7a5450d56194f4c34a4fa2` | `§35.1` (`bf16`) |
+| `floor_level_b_tahoe_nf4.json` | — | `d75346dce1731d98bc96a311d3dd6ba6b4d5e5b124d7b193822e76a4de25afac` | `§35.1` (`NF4`) |
+| `floor_level_b_hepg2_union80_nf4.json` | — | `95e7ecb28e67900da3c2701da7cc3a00011733c305b826f29c250ac0786a1fae` | `§35.1` (`NF4 union80`) |
+| `floor_level_b_rpe1_union80_nf4.json` | — | `8eeb718ff2079782af4fdfee23509ddef8ab22a7383dc14bd0c0a654a6470759` | `§35.1` (`NF4 union80`) |
+| `echo_umbral_k562_bf16.json` | — | `d2d94f114dc054b46a05b9727f402cf49700fed22b3c72b48f39517db3a47f5f` | `§35.2` (`bf16`) |
+| `echo_umbral_tahoe_nf4.json` | — | `2684badc1b771224392fb4334b03e8e106fc19a151f882cf552ddd9bd52ca3db` | `§35.2` (`NF4`) |
+| `echo_umbral_hepg2_union80_nf4.json` | — | `ff1d42f01769a470178a9bcd14d19e31b07d5ea409f248c4debbf7f5ab116680` | `§35.2` (`NF4 union80`) |
+| `echo_umbral_rpe1_union80_nf4.json` | — | `9099a00db564d8082e7ab8dbb0ee21482bec10698cbd12e7e14746059cf9941e` | `§35.2` (`NF4 union80`) |
+| `echo_top1000_k562_bf16.json` | — | `46f9570f72ac6c87d5f1ca7defca42f20bdc62c86208b98c4c6228c3a20bf0a1` | `§35.2` (`bf16`) |
+| `echo_top1000_tahoe_nf4.json` | — | `38138984852f2bfdddc2ac3bdec2c502e029c4d6a2d504c3475909c5d7884d87` | `§35.2` (`NF4`) |
+| `echo_top1000_hepg2_union80_nf4.json` | — | `c713aec6803eef2083e251535732d2f5b85d2709a2f3117cdbe5b20150d5b288` | `§35.2` (`NF4 union80`) |
+| `echo_top1000_rpe1_union80_nf4.json` | — | `e3aab824f86fea0f150c5e0b90cf7fd8fc58065d363d96acf5550f2027c60592` | `§35.2` (`NF4 union80`) |
+| `jaccard_hepg2_35.json` (`bf16`/`NF4`) | — | `135d3f269a635529bf37833419b9d65509cd8a8c37cca7a82d35250394a73b65` | `§33.1` |
+| `jaccard_rpe1_39.json` (`bf16`/`NF4`) | — | `8e718eef60ec98cffa7e51c1e397e5dd1c334413360bb6ad80d9e146047288c9` | `§33.1` |
+| `precision_jaccard_tahoe_n95.json` | — | `9c518a61e7bd586727a1e611dda6777752eec7eb79ea7a41f64fffca2dce3721` | `§33.1` (cabecera `k562` por defecto) |
+| `precision_jaccard_canonical_n95.json` | — | `4da67654b67ffd528d5f8ec6c2c1f4f8264d0da5b97a2362bc406572bf832aed` | `§33.1` (cabecera `k562` por defecto) |
+| `depmap_strata_hepg2.json` | — | `fe002eff05410b0c09293641d1689ae727d606db5cf59eb954ced317c3b8f868` | `§35.4` (sin `delta_l2`) |
+| `depmap_strata_rpe1.json` | — | `14ac228a32d4d768cb0223a029cbd2ec39862da9da558f2512b80561f5bf2f41` | `§35.4` (`RPE1-SS6`, sin `delta_l2`) |
+
+**Entradas locales del Hub (`AUDIT §A3` / `B5`) — snapshot caché `google/cellgemma-e4b @ 6212145e0131d3744171739ea5232afc6aaa7c76`:**
+
+| Archivo | Bytes | SHA-256 | Notas |
+| :--- | ---: | :--- | :--- |
+| `controls_sample.json` | 65,185,883 | `3b8508d709bff931693c7b917a8bee043f42a37cd3e4fe1d0d99ded6516dd935` | Entrada `§31` nivel A (caché HF local) |
+| `decoders/k562/mean_delta_global.json` | 590,062 | `4ad1790a79ce45ee77a1b6b6d022492433d4837a11a8b2e758e969acbfb3d69c` | Entrada `§31` nivel A |
+| `decoders/tahoe/mean_delta_global.json` | 680,602 | `a1aede845f37e3273573fcbc54173c479289d1486172c8796ca3c7063fba8407` | Entrada `§31` nivel A |
+| `decoders/hepg2/mean_delta_global.json` | 583,532 | `79b681429218747d545b09438ca754dde8afe66d70272c8616f82180c2079b9b` | Entrada `§31` nivel A |
+| `decoders/rpe1/mean_delta_global.json` | 586,577 | `80e68a676f77a998e989ab1b822a4a807de0ef860c3bf2e48cf358470dfd7bc3` | Entrada `§31` nivel A |
+| `shared_data/hepg2_controls_sample.json` | 512,553 | `8386db94d25672a6040142fb1680d339070e5a3cae2a72f2d43eac1c92a6646f` | Versionado en el repo |
+| `shared_data/rpe1_controls_sample.json` | 421,040 | `100633de7044091c416e39a0314b2fe4a8534ad764ca4928ae9fc829397906cf` | Versionado en el repo |
+
+*Nota `B5`: `biolab/cellgemma.py:362–364, 392` aún invoca `hf_hub_download(model_id, filename)` sin `revision=` (archivo congelado; se fijará en PR independiente). Nota `N6`: los SHA-256 de `precision_jaccard_tahoe_n95.json` y `precision_jaccard_canonical_n95.json` certifican los bytes literales incluyendo la cabecera por defecto `dataset='k562'` (las rutas internas confirman Tahoe).*
+
+**Informes `invariant_echo_audit.py` segunda corrida (PR #141, `4d79fc2`):**
+
+| Informe | SHA-256 |
+| :--- | :--- |
+| `echo_umbral_k562_bf16.json` | `334647687c09be3d3612a7e3fc21752d003174da3abea23e8ef035634e755bcb` |
+| `echo_top_k562_bf16.json` | `f788ae7671f477702de75568fca209ae511a291e36ac15b92ecfc2ae5820a655` |
+| `echo_umbral_tahoe_nf4.json` | `bbc253749b21a02b40c80457b8cf1418450eb9049909faadfce73c5b4f562568` |
+| `echo_top_tahoe_nf4.json` | `2d461e0f47acd10ab95be5114818e154ee33b34c4611323ec323d661cbe97136` |
+| `echo_umbral_hepg2_inter35_bf16.json` | `ed54840bafa1eaca15db8d4a2d925b40dce06bc1b3fe8910637272f9d401cc59` |
+| `echo_top_hepg2_inter35_bf16.json` | `e31f9bbd419825e6d2a4135bcf7571680e00953c42642d63e0773391b360b183` |
+| `echo_umbral_hepg2_inter35_nf4.json` | `b5b76db31716b0b3ec69335c22b88a04fe771d553e333ad5e59836f6f3da9e30` |
+| `echo_top_hepg2_inter35_nf4.json` | `423f854e60bde1c6b9c9c4af1ad30b6e037ac179f95d77c4eb6587ed5c6c451d` |
+| `echo_umbral_rpe1_inter39_bf16.json` | `7443f3150a9e1bfe2fe51e7da2d3398914cb642488cd4020177cb5820a1995de` |
+| `echo_top_rpe1_inter39_bf16.json` | `9843ea766075043b1fea2b1b0dbb6fa8c2ec9d3cda25b2a57b803ad0bd9e4598` |
+| `echo_umbral_rpe1_inter39_nf4.json` | `c2e229cbadf71acce45cebd3774faaae2dfa81cf3425d5227195338f92ebea35` |
+| `echo_top_rpe1_inter39_nf4.json` | `c5c7940758710faa01175e7b93ef258b25d452c768a3aac23b3af454fed9e0d4` |
+| `echo_umbral_hepg2_union80_nf4.json` | `a1a4bc26e0d344e82663e16a11644ff5a6b4e9b9376c07a0305533005e793b78` |
+| `echo_top_hepg2_union80_nf4.json` | `8acfba0a5bb6f53cb51dc8e8c215c5bdef77aa75bbb9a63537070a5b2e2f5b83` |
+| `echo_umbral_rpe1_union80_nf4.json` | `6b140b5df2cc1736f68119b2f6a89b8361db146a28fb7daeb91e9af86d76eeda` |
+| `echo_top_rpe1_union80_nf4.json` | `7c48d2ae85450f2db43d021695abb1d1f47318a6ada0db85e086bcbf4f78a1ca` |
