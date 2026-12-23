@@ -379,6 +379,7 @@ def verdict_c2(
     q: float | None,
     n_retenidos_median: float | None,
     frac_dianas_bajo_minimo: float | None = None,
+    p_gain_original: float | None = None,
 ) -> dict[str, Any]:
     """Criterio 2: la ganancia sobrevive al excluir el conjunto invariante.
 
@@ -414,13 +415,33 @@ def verdict_c2(
             "gain_excl": float(gain_excl),
             "gain_original": float(gain_original),
         }
+    # PUERTA DE ADMISION (§32.7): si la ganancia ORIGINAL de esa mitad no se
+    # distingue de cero, no hay nada cuya supervivencia juzgar. Se mira el p
+    # crudo, sin corregir, a proposito: esta puerta solo puede dejar el
+    # resultado en SIN_DATOS, nunca emitir un veredicto, asi que no corregirla
+    # es la opcion conservadora.
+    if p_gain_original is not None and p_gain_original >= ALFA:
+        return {
+            "verdict": "SIN_DATOS",
+            "motivo": (
+                f"la ganancia original de esta mitad no se distingue de cero (p = {p_gain_original:.4g}): "
+                "no hay nada que sobreviva"
+            ),
+            "gain_excl": float(gain_excl),
+            "gain_original": float(gain_original),
+            "p_gain_original": float(p_gain_original),
+        }
     ratio = float(gain_excl / gain_original)
-    si = (ratio >= C2_FRAC_SI or math.isclose(ratio, C2_FRAC_SI, rel_tol=1e-9)) and q < ALFA
-    no = ratio <= C2_FRAC_NO or math.isclose(ratio, C2_FRAC_NO, rel_tol=1e-9) or q >= ALFA
-    if si:
-        v = "SI"
-    elif no:
+    # La falta de significacion NO es prueba de eco, y antes lo era: el `q >= ALFA`
+    # vivia en la rama del NO, asi que una mitad sin potencia salia
+    # `CONSENSO_ES_ECO` aunque la ganancia no se moviera (§32.7). Solo el cociente
+    # puede decir NO. Que sobreviva en tamano pero deje de ser significativa es
+    # INDETERMINADO, no un eco. El listón del SI no se toca: sigue exigiendo
+    # `q < ALFA`.
+    if ratio <= C2_FRAC_NO or math.isclose(ratio, C2_FRAC_NO, rel_tol=1e-9):
         v = "NO"
+    elif (ratio >= C2_FRAC_SI or math.isclose(ratio, C2_FRAC_SI, rel_tol=1e-9)) and q < ALFA:
+        v = "SI"
     else:
         v = "INDETERMINADO"
     return {
@@ -429,6 +450,7 @@ def verdict_c2(
         "gain_original": float(gain_original),
         "ratio": ratio,
         "q": float(q),
+        "p_gain_original": None if p_gain_original is None else float(p_gain_original),
     }
 
 
@@ -777,6 +799,11 @@ def _resumen_direccion(filas: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "diff_frac_inv": _med_iqr(diffs),
         "p_diff_frac_inv": rec.wilcoxon_signed_rank(diffs)["p"],
         "gain": _med_iqr(gains),
+        # p de la ganancia ORIGINAL de esta mitad. No es una hipotesis que decida:
+        # es la puerta de admision del criterio 2 (§32.7). Una mitad cuya ganancia
+        # no se distingue de cero no tiene nada que sobrevivir, asi que no se puede
+        # juzgar si sobrevive.
+        "p_gain": rec.wilcoxon_signed_rank(gains)["p"],
         "gain_sin_inv": _med_iqr(gains_sin),
         "p_gain_sin_inv": rec.wilcoxon_signed_rank(gains_sin)["p"],
         "flip_precision_c3_sin_inv": _med_iqr(flips_c3),
@@ -861,8 +888,19 @@ def _combinar_direcciones(direcciones: Sequence[Mapping[str, Any]]) -> dict[str,
         if d["resumen"]["frac_dianas_bajo_minimo"] is not None
     ]
     frac_bajo = float(np.median(fracs_bajo)) if fracs_bajo else None
-    c2 = verdict_c2(gain_sin_med, gain_med, qs[1], n_ret, frac_dianas_bajo_minimo=frac_bajo)
-    c4 = verdict_c4(flip_c3, qs[2])
+    # Los criterios que DECIDEN leen la familia activa, sin el criterio 1
+    # suspendido: corregir sobre la familia real de pruebas es la regla del
+    # proyecto, y meter un test que ya no decide infla la `q` de los que si
+    # deciden, siempre hacia el NO (§32.7). `qs` se sigue publicando entero.
+    c2 = verdict_c2(
+        gain_sin_med,
+        gain_med,
+        qs_activas[0],
+        n_ret,
+        frac_dianas_bajo_minimo=frac_bajo,
+        p_gain_original=_peor_p(direcciones, "p_gain"),
+    )
+    c4 = verdict_c4(flip_c3, qs_activas[1])
     c5 = verdict_c5(n_ret, frac_dianas_bajo_minimo=frac_bajo)
     return {
         "criterios": {
