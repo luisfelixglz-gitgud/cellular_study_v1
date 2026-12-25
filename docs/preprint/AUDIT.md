@@ -215,8 +215,8 @@ denominador (flips/diana) al lado de cada porcentaje. Si no, un revisor supondr�
 > localmente en `.venv`, no en `uv.lock`): los `100.00 %` de `Top-50` en `HepG2` y `RPE1` descansan efectivamente sobre
 > medianas de `0.0–1.0` flips/diana (p. ej. `RPE1 union80 NF4 top50`: mediana `0.0` flips/diana,
 > `58/80` con cero flips, `147/155 = 94.84 %` agrupado; `consensus_3cells`: `89.13 %`, `p = 0.0791`,
-> NS). **Sigue abierto a nivel de script** por la deuda `read_bulk_truth()` → `read_truth()` en
-> `scripts/sign_flip_eval.py:156` (`RISK §23.2`).
+> NS). La deuda `read_bulk_truth()` → `read_truth()` en `scripts/sign_flip_eval.py` y los otros 9 scripts
+> quedó **RESUELTA** en `PR #142` (`RISK §36.3`).
 
 ## A12. La verdad de referencia es la misma limitación en los tres tejidos
 
@@ -335,12 +335,9 @@ número que de verdad falta.
 Este PR añade `--dataset` y `--controls-json` al script para que esa comprobación sea posible desde
 `main`, sin cambiar nada del cálculo.
 
-> **Estado `v1.4` (2026-12-23):** **CERRADO en `multicell_consensus_filter.py` (PR #107) y en el
-> decoder de los 6 scripts auxiliares (PR #133)** (`RISK §23.1–§23.2`). **Sigue abierto** el lado de
-> la verdad en **10** scripts que aún invocan `read_bulk_truth()` (9 con `--dataset`: `confirm_truncation`,
-> `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`, `named_genes_accuracy`,
-> `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`, `truncation_sweep`; más `select_effect_targets`) y
-> fallan con `TruthBulkError` sobre los `.h5ad` de `HepG2`/`RPE1` (`RISK §23.2`).
+> **Estado `v1.4` (2026-12-23 / `PR #142`):** **CERRADO en `multicell_consensus_filter.py` (PR #107), en el
+> decoder de los 6 scripts auxiliares (PR #133), y en el lado de la verdad de los 10 scripts
+> restantes (`read_bulk_truth()` → `read_truth()`, `PR #142`, `RISK §36.3`).**
 
 ## A17. Mediciones que faltan, por orden de rendimiento (todas sin GPU)
 
@@ -367,7 +364,7 @@ los lotes viven en su disco y en su Drive y este hilo no los alcanza. Comandos e
 | 1 | **COMPLETADO** en HepG2, RPE1 y Tahoe *(pend. K562 `NF4` `cellidx` si no está archivado localmente)* | `RISK §23–§24, §26–§27, §29, §33.1` |
 | 2 | **COMPLETADO** (`inter` `bf16`/`NF4` + `union80` `NF4`) | `RISK §23.1–§23.2, §33.1–§33.2` (PR #107) |
 | 3 | **PARCIAL** (`mean-shift` listo; `delta_l2` por estrato pendiente; `ACH-002464` = `RPE1-SS6`) | `RISK §23.1–§23.2, §35.4` |
-| 4 | **CERRADO en medición CPU** *(deuda `read_bulk_truth()` abierta en 10 scripts)* | `RISK §23.2, §35.3` |
+| 4 | **CERRADO** (`read_bulk_truth()` → `read_truth()` resuelto en `PR #142`) | `RISK §23.2, §35.3, §36.3` |
 | 5 | **COMPLETADO** (`RISK §22–§24` en PR #113; `PR #78` K562 registrado en `RISK §35.4`) | `RISK §22–§24, §35.4` |
 | 6 | **PENDIENTE** (`HepG2` y `RPE1` `1×6`, GPU) | `MEDICIONES_PENDIENTES.md` §6 |
 
