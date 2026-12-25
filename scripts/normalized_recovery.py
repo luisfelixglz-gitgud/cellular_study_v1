@@ -332,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.truth_bulk is not None:
             from biolab import truth_bulk as tb
 
-            bulk = tb.read_bulk_truth(a.truth_bulk, wanted=set(run_targets(runs)), core_control_only=a.core_control)
+            bulk = tb.read_truth(a.truth_bulk, wanted=set(run_targets(runs)), core_control_only=a.core_control)
             truth = {t: bulk.as_mapping(t) for t in bulk.delta}
         else:
             truth = read_truth(a.truth, wanted=run_targets(runs))

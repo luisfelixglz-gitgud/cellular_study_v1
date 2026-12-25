@@ -63,7 +63,7 @@ if str(REPO_ROOT) not in sys.path:  # pragma: no cover - arranque como script
     sys.path.insert(0, str(REPO_ROOT))
 
 from biolab import cellgemma as cg  # noqa: E402
-from biolab.truth_bulk import TruthBulkError, read_bulk_truth  # noqa: E402
+from biolab.truth_bulk import TruthBulkError, read_truth  # noqa: E402
 
 EFFECT_P_MAX = 0.05
 EXIT_ENV, EXIT_TRUTH, EXIT_VACIO = 2, 5, 6
@@ -234,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     candidatos = read_targets(a.holdout)
     ya = already_generated(a.already_dir)
     try:
-        truth = read_bulk_truth(a.truth_bulk, set(candidatos), core_control_only=a.core_control)
+        truth = read_truth(a.truth_bulk, set(candidatos), core_control_only=a.core_control)
     except TruthBulkError as e:
         print(f"FALLO leyendo la verdad: {e}")
         return EXIT_TRUTH

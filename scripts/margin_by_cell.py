@@ -156,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     from biolab import truth_bulk as tb
 
     try:
-        bulk = tb.read_bulk_truth(a.truth_bulk, wanted=set(crudas), core_control_only=a.core_control)
+        bulk = tb.read_truth(a.truth_bulk, wanted=set(crudas), core_control_only=a.core_control)
     except Exception as exc:
         print(f"FALLO leyendo la verdad: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH

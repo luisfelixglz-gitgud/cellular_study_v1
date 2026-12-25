@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     dianas = {str(json.loads(p.read_text(encoding="utf-8")).get("target", p.stem)).upper() for p in runs}
     try:
-        bulk = tb.read_bulk_truth(a.truth_bulk, wanted=dianas, core_control_only=a.core_control)
+        bulk = tb.read_truth(a.truth_bulk, wanted=dianas, core_control_only=a.core_control)
     except Exception as exc:
         print(f"FALLO leyendo la verdad: {type(exc).__name__}: {exc}")
         return EXIT_TRUTH
