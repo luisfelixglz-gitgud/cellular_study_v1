@@ -58,13 +58,14 @@ Replacing Tahoe Kekulized SMILES with RDKit aromatic canonical SMILES (`n = 95`,
 kept separate) raises `3c` accuracy to 84.96 % in `bf16` (median paired +5.38 pp vs Kekulized,
 q_BH = 5.85 × 10⁻⁷) and 86.14 % in `NF4` (+7.30 pp, q_BH = 3.48 × 10⁻⁶). Two preregistered
 mechanistic audits bound these claims: the decoder zero-expression floor does **not** explain RPE1's
-failure (**`SUELO_DESCARTADO`**, all nine Spearman ρ(clip, margin) positive across separate `bf16`
+failure (**`SUELO_DESCARTADO`**, all ten Spearman ρ(clip, margin) positive across separate `bf16` (`m = 4`)
 and `NF4` families), and under the corrected PR #141 harness (`RISK §32.7`), removing extreme invariant genes (≥ 90 %
 frequency) yields **`CONSENSO_INDEPENDIENTE`** in preregistered K562 (`bf16`) and Tahoe (`NF4`),
 **`INDETERMINADO`** (`SIN_DATOS`) in preregistered HepG2 `inter35` and RPE1 `inter39` (so cross-domain
 `C3` replication is `SIN_DATOS`), and **`CONSENSO_INDEPENDIENTE`** in sensitivity `union80 NF4` (`3/3`
-with Tahoe `NF4`); the `top-1000` diagnostic returns **`CONSENSO_PARCIALMENTE_ECO`** in Tahoe `NF4`
-(`ratio = 0.648`, `q_activas = 0.2401`) and **`INDETERMINADO_LISTA_CORTA`** in K562, HepG2, and RPE1
+with Tahoe `NF4`); the `top-1000` diagnostic returns **`CONSENSO_ES_ECO`** in Tahoe `bf16` (`ratio = 0.118`,
+`RISK §36.2`), **`CONSENSO_PARCIALMENTE_ECO`** in Tahoe `NF4` (`ratio = 0.648`, `q_activas = 0.2401`),
+and **`INDETERMINADO_LISTA_CORTA`** in K562, HepG2, and RPE1
 (98.8 %–98.9 % overlap leaving median 3.0 genes in RPE1 `union80`), so a broad-list echo is not
 ruled out. We release the preregistrations, the gene lists, the failure modes, the interactive
 13-language Virtual Cell Studio, and the SHA-256 provenance manifest.
@@ -723,9 +724,10 @@ to RPE1).
 
 | Precision family (`m`) | Dataset | `n` | Asym med (`err_down − err_up`) | IQR | Wilcoxon `p` | `q_BH` | `ρ(clip, margin)` | `p_ρ` |
 |---|---|---:|---:|---|---:|---:|---:|---:|
-| **`bf16` (`m = 3`)**\* | `k562_bf16` | 61 | +0.5572 | `[+0.1028, +0.7480]` | 3.94e-13 | **1.18e-12** | **+0.5981** | 3.58e-7 |
-| **`bf16` (`m = 3`)**\* | `hepg2_inter35_bf16` | 35 | +0.0791 | `[+0.0108, +0.1676]` | 0.0052 | **0.0077** | **+0.3432** | 0.0435 |
-| **`bf16` (`m = 3`)**\* | `rpe1_inter39_bf16` | 39 | +0.0263 | `[−0.0181, +0.1242]` | 0.0374 | **0.0374** | **+0.3253** | 0.0433 |
+| **`bf16` (`m = 4`)** | `k562_bf16` | 61 | +0.5572 | `[+0.1028, +0.7480]` | 3.94e-13 | **7.88e-13** | **+0.5981** | 3.58e-7 |
+| **`bf16` (`m = 4`)** | `tahoe_bf16` (`§36.1`) | 95 | **+0.1937** | `[+0.0382, +0.3706]` | **1.85e-15** | **7.39e-15** | **+0.3280** | — |
+| **`bf16` (`m = 4`)** | `hepg2_inter35_bf16` | 35 | +0.0791 | `[+0.0108, +0.1676]` | 0.0052 | **0.0069** | **+0.3432** | 0.0435 |
+| **`bf16` (`m = 4`)** | `rpe1_inter39_bf16` | 39 | +0.0263 | `[−0.0181, +0.1242]` | 0.0374 | **0.0374** | **+0.3253** | 0.0433 |
 | **`NF4` `inter` (`m = 4`)** | `k562_nf4` (`§31.6`)† | 61 | +0.2324 | — | 3.71e-9 | **7.42e-9** | **+0.4954** | 4.93e-5 (`t`) |
 | **`NF4` `inter` (`m = 4`)** | `tahoe_nf4` | 95 | +0.0950 | `[+0.0112, +0.2597]` | 1.32e-9 | **5.26e-9** | **+0.1454** | 0.1599 |
 | **`NF4` `inter` (`m = 4`)** | `hepg2_inter35_nf4` | 35 | +0.0168 | `[−0.0388, +0.1250]` | 0.3429 | 0.4571 | **+0.4648** | 0.0049 |
@@ -733,7 +735,7 @@ to RPE1).
 | **`NF4` `union80` (`m = 4`)**‡ | `hepg2_union80_nf4` | 80 | +0.0006 | `[−0.1297, +0.0712]` | 0.5032 | 0.6709 | **+0.3505** | 0.0014 |
 | **`NF4` `union80` (`m = 4`)**‡ | `rpe1_union80_nf4` | 80 | +0.0000 | `[−0.0657, +0.0436]` | 0.9010 | 0.9010 | **+0.1312** | 0.2459 |
 
-*\*`tahoe_bf16` Level B has not yet been run. †`k562_nf4` raw batch resides on the owner's machine (`RISK §31.6`). ‡`union80` `m = 4` family pairs `k562_nf4`, `tahoe_nf4`, `hepg2_union80_nf4`, and `rpe1_union80_nf4` (exact same `q_BH` for `k562_nf4` and `tahoe_nf4`).*
+*†`k562_nf4` raw batch resides on the owner's machine (`RISK §31.6`). ‡`union80` `m = 4` family pairs `k562_nf4`, `tahoe_nf4`, `hepg2_union80_nf4`, and `rpe1_union80_nf4` (exact same `q_BH` for `k562_nf4` and `tahoe_nf4`).*
 
 **Verdict in both `inter` and `union80` `NF4` families: `SUELO_DESCARTADO`** (`C1 = NO`, `C2 = SI`,
 `C3 = NO` in RPE1, `C4 = NO` in RPE1, `C5 = SI` nominally because all signs are positive though
@@ -745,8 +747,8 @@ with `C1` or `C4 = NO`) that reads `SUELO_CONTRIBUYE`, whereas `scripts/decoder_
 evaluates `C1 = NO ∧ C4 = NO` *before* `C3` and therefore returns `SUELO_DESCARTADO` for both precisions.
 In `NF4` (`inter39` and `union80`), `C3 = NO` so code and prose agree on `SUELO_DESCARTADO`.
 Strikingly, directional asymmetry is largest where the
-model performs *best* (K562, Tahoe) and absent in RPE1 (`+0.0014` / `+0.0000`), and **all nine
-`ρ(clip, margin)` estimates across both `bf16` and `NF4` are positive** — the opposite sign to a
+model performs *best* (K562, Tahoe) and absent in RPE1 (`+0.0014` / `+0.0000`), and **all ten
+`ρ(clip, margin)` estimates across both `bf16` (`m = 4`) and `NF4` (`m = 4` `inter`/`union80`) are positive** — the opposite sign to a
 floor-causes-failure mechanism (Figure 5A–B).
 
 ### 3.13 Invariant-echo audit (`RISK §32`, `§32.7`, `§35.2`): PR #141 rerun (`umbral ≥ 90 %` vs `top-1000`)
@@ -765,11 +767,12 @@ pre-#141 table is preserved verbatim in `RISK §32.7` / `§35.2`.
 
 **Preregistered cohorts (`RISK §32.3`: `k562`, `hepg2 inter35`, `rpe1 inter39`, `tahoe`) lead;**
 `union80` (`A–C` non-random prefixes) appears below strictly as a **post-hoc expansion / sensitivity
-check** (no `"adequately powered"` cutoff was preregistered). **Zero rows return `CONSENSO_ES_ECO`.**
+check** (no `"adequately powered"` cutoff was preregistered). **Under `umbral ≥ 90 %` zero rows return `CONSENSO_ES_ECO`; under `top-1000`, `tahoe_bf16` (`RISK §36.2`) returns `CONSENSO_ES_ECO` (`ratio = 0.118`).**
 
 | Cohort role | Report (precision separate) | `n` | Mode | Verdict (PR #141) | `c2` (`ratio`) | `g_excl / g_orig` | `q4` / **`q3` (act.)** | `c5` med (`<15 %`) | `dir0` / `dir1` ovlp (ch.) |
 |---|---|---:|---|---|---|---:|---:|---:|---:|
 | **Prereg.** | `k562_bf16` | 61 | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (0.913) | +0.0475 / +0.0520 | 0.0478 / **0.0359** | 121.8 (0.0 %) | 0.80 % / 1.37 % (0.01 %) |
+| **Prereg.** | `tahoe_bf16` (`§36.2`) | 95 | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (0.977) | +0.0531 / +0.0543 | 0.0083 / **0.0063** | 273.5 (0.0 %) | 0.35 % / 0.32 % (0.00 %) |
 | **Prereg.** | `tahoe_nf4` | 95 | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (0.985) | +0.0947 / +0.0962 | 0.0028 / **0.0021** | 235.0 (0.0 %) | 0.40 % / 1.11 % (0.00 %) |
 | **Prereg.** | `hepg2_inter35_nf4` | 35 | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (—)* | +0.0502 / +0.0478 | 0.4749 / 0.4749 | 142.0 (0.0 %) | 13.58 % / 1.46 % (0.31 %) |
 | **Prereg.** | `rpe1_inter39_nf4` | 39 | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (—)* | +0.0542 / +0.0545 | 0.5946 / 0.6620 | 203.5 (0.0 %) | 4.55 % / 0.00 % (0.32 %) |
@@ -777,6 +780,7 @@ check** (no `"adequately powered"` cutoff was preregistered). **Zero rows return
 | **Prereg.** | `rpe1_inter39_bf16` | 39 | `umbral` | **`INDETERMINADO`** | `SIN_DATOS` (—)* | +0.0247 / +0.0265 | 0.8677 / 0.8755 | 205.5 (0.0 %) | 2.76 % / 0.00 % (0.18 %) |
 | *Sensit. (`A–C`)* | `hepg2_union80_nf4` | 80 | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (0.975) | +0.0603 / +0.0619 | 0.0189 / **0.0141** | 141.5 (0.0 %) | 22.03 % / 5.74 % (0.51 %) |
 | *Sensit. (`A–C`)* | `rpe1_union80_nf4` | 80 | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (0.945) | +0.0794 / +0.0840 | 2.42e-4 / **1.81e-4** | 160.5 (0.0 %) | 17.78 % / 31.22 % (0.50 %) |
+| **Prereg.** | `tahoe_bf16` (`§36.2`) | 95 | `top-1000` | **`CONSENSO_ES_ECO`** | `NO` (0.118) | +0.0064 / +0.0543 | 0.6401 / 0.4815 | 79.5 (0.9 %) | 70.41 % / 67.82 % (3.57 %) |
 | **Prereg.** | `tahoe_nf4` | 95 | `top-1000` | **`CONSENSO_PARCIALMENTE_ECO`** | `INDETERMINADO` (0.648) | +0.0623 / +0.0962 | 0.3201 / 0.2401 | 63.0 (7.3 %) | 70.54 % / 71.00 % (3.57 %) |
 | **Prereg.** | `k562_bf16` | 61 | `top-1000` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | +0.0464 / +0.0520 | 0.4694 / 0.5281 | 16.8 (49.3 %) | 91.80 % / 78.81 % (12.13 %) |
 | **Prereg.** | `hepg2_inter35_nf4` | 35 | `top-1000` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | +0.0133 / +0.0478 | 0.4788 / 0.5387 | 17.2 (40.8 %) | 90.38 % / 79.84 % (10.39 %) |
@@ -786,7 +790,7 @@ check** (no `"adequately powered"` cutoff was preregistered). **Zero rows return
 | *Sensit. (`A–C`)* | `hepg2_union80_nf4` | 80 | `top-1000` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | −0.0033 / +0.0619 | 0.9678 / 0.9678 | **6.0 (67.4 %)** | **94.92 % / 95.61 %** (10.39 %) |
 | *Sensit. (`A–C`)* | `rpe1_union80_nf4` | 80 | `top-1000` | **`INDETERMINADO_LISTA_CORTA`** | `NO_EVALUABLE` | +0.0918 / +0.0840 | 0.3439 / 0.2579 | **3.0 (76.3 %)** | **98.87 % / 98.75 %** (11.43 %) |
 
-*\*`SIN_DATOS` admission gate (`p_gain` raw, worst half): `hepg2_inter35_nf4` `p_gain = 0.5958` (`ratio` pre-gate `1.050`); `rpe1_inter39_nf4` `p_gain = 0.4180` (`0.994`); `hepg2_inter35_bf16` `p_gain = 0.3300` (`0.894`); `rpe1_inter39_bf16` `p_gain = 0.6507` (`0.930`). `tahoe_bf16` has not yet been run through `RISK §32`.*
+*\*`SIN_DATOS` admission gate (`p_gain` raw, worst half): `hepg2_inter35_nf4` `p_gain = 0.5958` (`ratio` pre-gate `1.050`); `rpe1_inter39_nf4` `p_gain = 0.4180` (`0.994`); `hepg2_inter35_bf16` `p_gain = 0.3300` (`0.894`); `rpe1_inter39_bf16` `p_gain = 0.6507` (`0.930`). `tahoe_bf16` `top-1000` splits `0→1: +0.0614 → +0.0194`, `1→0: +0.0472 → −0.0066` (`RISK §36.2`).*
 
 **Criterion 3 cross-domain replication (`invariant_echo_audit.py veredicto`, strictly precision-separated per `RISK §5.1`):**
 - **Preregistered `bf16` (`umbral`, `m = 3`: `k562`, `hepg2_inter35`, `rpe1_inter39`):** **`C3 = SIN_DATOS`** (`n_dominios = 1` evaluable: `k562` `SI`; `hepg2`/`rpe1` `SIN_DATOS`).
@@ -867,13 +871,14 @@ targets (`p = 0.0815`). Thus `3c` reliably denoises *relative to single-cell gen
 beating the blind mean-shift prior is domain- and subset-dependent.
 
 Finally, the two v1.4 mechanistic audits answer two competing critiques asymmetrically. The
-decoder zero-floor hypothesis (`§3.12`, `RISK §31`) is cleanly falsified as an explanation of
-RPE1's failure (**`SUELO_DESCARTADO`**, all nine `ρ(clip, margin) > 0`). By contrast, the
+decoder zero-floor hypothesis (`§3.12`, `RISK §31, §36.1`) is cleanly falsified as an explanation of
+RPE1's failure (**`SUELO_DESCARTADO`**, all ten `ρ(clip, margin) > 0`). By contrast, the
 invariant-echo audit (`§3.13`, `RISK §32, §32.7`, PR #141) yields **`CONSENSO_INDEPENDIENTE`**
 in preregistered K562 (`bf16`) and Tahoe (`NF4`), **`INDETERMINADO` (`SIN_DATOS`)** in preregistered
 HepG2 `inter35` and RPE1 `inter39` (so cross-domain `C3` is `SIN_DATOS`), and **`CONSENSO_INDEPENDIENTE`**
 in sensitivity `union80 NF4`, **but does not rule out a broad `top-1000` pan-perturbation echo**
-(**`CONSENSO_PARCIALMENTE_ECO`** in Tahoe `NF4`; `INDETERMINADO_LISTA_CORTA` in K562, HepG2, and
+(**`CONSENSO_ES_ECO`** in Tahoe `bf16`, `ratio = 0.118`, `RISK §36.2`; **`CONSENSO_PARCIALMENTE_ECO`**
+in Tahoe `NF4`; `INDETERMINADO_LISTA_CORTA` in K562, HepG2, and
 RPE1 where up to 98.9 % of consensus genes overlap the top-1,000 list).
 
 Two natural objections remain bounded by our paired controls. First, although median margins over
@@ -958,9 +963,9 @@ precisely, not a ritual hedge.
    rests on median **`0.0`** flips/target (`58/80` zero-flip targets; pooled `147/155 = 94.84 %`),
    and `consensus_3cells` drops to `89.13 %` (`p = 0.0791`, NS); `HepG2 union80 NF4` `Top-50`
    `100.00 %` rests on median **`1.0`** flip/target (`39/80` zero flips; pooled `126/160 = 78.75 %`).
-   *(Note: `scripts/sign_flip_eval.py` is one of **ten** scripts that still call `read_bulk_truth()`
-   — nine accepting `--dataset` — and cannot yet run unmodified on HepG2/RPE1 `.h5ad` files.
-   `torch 2.15.0+cpu` was installed locally in `.venv`, **not** via `uv.lock`; GPU/PyTorch deps live in `requirements-gpu.txt`.)*
+   *(Note: PR #142 / `RISK §36.3` migrated all ten scripts including `scripts/sign_flip_eval.py`
+   from `read_bulk_truth()` to `read_truth()`. `torch 2.15.0+cpu` was installed locally in `.venv`,
+   **not** via `uv.lock`; GPU/PyTorch deps live in `requirements-gpu.txt`.)*
 
 9. **Fixed-cell batches understate variability.** The K562 reference batch (§3.1) shares one
    control cell across replicates, so its replicate agreement measures sampling noise at T = 0.7
@@ -1037,26 +1042,21 @@ precisely, not a ritual hedge.
     leaving median `3.0` genes in RPE1 `union80`; 94.92 % / 95.61 % leaving `6.0` genes in HepG2
     `union80`). Broad-list pan-perturbation echo is **not** ruled out.
 
-21. **Single-cell `1×6` matched-compute control is still missing in HepG2 and RPE1, and
-    `tahoe_bf16` is unrun in `§31`–`§32`.** The `M = 6` control separating cell diversity from
-    replicate count (§3.10) exists only in Tahoe A549 (`NF4`). HepG2 and RPE1 require ~2 h GPU
-    runs each (`MEDICIONES_PENDIENTES.md` §6), and `tahoe_bf16` (`n = 95`) has not yet been
-    evaluated by `decoder_floor_audit.py level-b` or `invariant_echo_audit.py`.
+21. **Single-cell `1×6` matched-compute control is still missing in HepG2 and RPE1.** The
+    `M = 6` control separating cell diversity from replicate count (§3.10) exists only in Tahoe
+    A549 (`NF4`). HepG2 and RPE1 require ~2 h GPU runs each (`MEDICIONES_PENDIENTES.md` §6).
+    (`tahoe_bf16` in `§31`–`§32` is now complete, `RISK §36.1–§36.2`.)
 
 22. **Software-environment, unpinned Hub inputs, script debt, and external-link notes.** `RDKit` is
     pinned at `2026.9.3` in the PEP 735 `chem` dependency-group (`uv sync --group chem`, not `pip
     install .[chem]`) and is not installed in the Linux CPU audit `.venv`; `torch` is **not** in
-    `uv.lock` or `pyproject.toml` (`requirements-gpu.txt` manages the GPU stack). **Ten** scripts
-    still call `read_bulk_truth()` rather than `read_truth()` — **nine** accepting `--dataset`
-    (`confirm_truncation`, `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`,
-    `named_genes_accuracy`, `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`,
-    `truncation_sweep`), plus `select_effect_targets`. **Unpinned Hub downloads (`AUDIT §A3`):**
+    `uv.lock` or `pyproject.toml` (`requirements-gpu.txt` manages the GPU stack). All **ten** scripts previously calling `read_bulk_truth()` have been migrated to `read_truth()`
+    (PR #142, `RISK §36.3`). **Unpinned Hub downloads (`AUDIT §A3`):**
     `biolab/cellgemma.py:362-364, 392` calls `hf_hub_download(model_id, filename)` without
     `revision=`; local SHA-256 digests from cached snapshot `6212145e0131d3744171739ea5232afc6aaa7c76`
     are recorded in `RISK §35.5` (pinning `revision=` in `biolab/cellgemma.py` is pending a separate
-    PR because that file is frozen by another agent). Both Tahoe Jaccard JSONs retain the default
-    header `dataset='k562'` because `--dataset` was omitted (SHA-256 certifies bytes verbatim;
-    internal paths confirm Tahoe). Raw `K562 NF4` batches and Level A floor JSONs reside on the
+    PR because that file is frozen by another agent). The original archived Tahoe Jaccard JSONs retain default header `dataset='k562'` (re-runs with
+    explicit `--dataset tahoe` are recorded in `RISK §37`). Raw `K562 NF4` batches and Level A floor JSONs reside on the
     owner's machine (`RISK §31.5–§31.6`). Manual owner confirmation before release remains open for
     Hugging Face discussion `#35`, Zenodo v1.4 asset upload (`10.5281/zenodo.25264111`), and ORCID
     `0009-0009-3354-2248` visibility.
