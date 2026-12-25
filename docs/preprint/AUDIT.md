@@ -406,5 +406,5 @@ cerrados con código versionado en `main` (PRs #107, #108, #109, #110, #111, #11
 - **Manifiesto SHA-256 ampliado:** `RISK_ASSESSMENT_AND_MITIGATION.md` §35.5 (incluye desambiguación
   del ZIP `RPE1 union80` completo `80/80` vs parcial `67/80`).
 - **Pendientes explícitos:** ver `docs/preprint/MEDICIONES_PENDIENTES.md` §6 (`HepG2`/`RPE1` `1×6`
-  GPU, muestras aleatorias de unión, `tahoe_bf16` en `§31`/`§32`, `delta_l2` por estrato DepMap y
-  deuda `read_bulk_truth()` → `read_truth()` en 10 scripts; `revision=` en `biolab/cellgemma.py` `§A3`).
+  GPU, muestras aleatorias de unión, `tahoe_bf16` en `§31`/`§32` resuelto (`RISK §36.1–§36.2`), `delta_l2` por estrato DepMap y
+  deuda `read_bulk_truth()` → `read_truth()` resuelta en PR #142 (`RISK §36.3`); `revision=` en `biolab/cellgemma.py` `§A3`).

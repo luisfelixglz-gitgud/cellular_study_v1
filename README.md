@@ -141,7 +141,7 @@ variables are constructed on **named genes** or the **specific residual** ($\del
 - **DepMap `ACH-002464` identity:** `ACH-002464` is `RPE1-SS6` (`CVCL_C8DS`, reversine-treated aneuploid derivative), not parental `hTERT-RPE1` (`CVCL_4388`), which is absent from DepMap (`RISK §35.4`).
 - **DEG $R^2$ selection:** `K562_gwps_raw_bulk_01.h5ad` does not include `p_adj`, so top-20 DEGs are selected by `|y_true_abs - x_ctrl|` (declared substitution for Wilcoxon FDR < 0.05).
 - **Precision separation:** `bf16` and `NF4` runs are kept in separate directories and never pooled in any test or BH-FDR family.
-- **Open items:** see [`docs/preprint/MEDICIONES_PENDIENTES.md`](docs/preprint/MEDICIONES_PENDIENTES.md) (`HepG2`/`RPE1` `1×6` GPU controls, random-sample union batches, `tahoe_bf16` Level B / echo audits, `delta_l2` by DepMap stratum, and `read_bulk_truth()` → `read_truth()` migration across 10 scripts, plus `revision=` in `biolab/cellgemma.py`).
+- **Open items:** see [`docs/preprint/MEDICIONES_PENDIENTES.md`](docs/preprint/MEDICIONES_PENDIENTES.md) (`HepG2`/`RPE1` `1×6` GPU controls, random-sample union batches, `tahoe_bf16` Level B / echo audits, `delta_l2` by DepMap stratum, plus `revision=` in `biolab/cellgemma.py`). `tahoe_bf16` (`§31`–`§32`) and `read_truth()` migration across 10 scripts are complete (`RISK §36`).
 
 ---
 

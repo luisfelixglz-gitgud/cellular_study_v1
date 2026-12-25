@@ -3438,3 +3438,12 @@ Todas las `rho(recorte, margen)` en `bf16` (`4/4`) siguen siendo **positivas** (
 ### 36.3 Migración `read_bulk_truth()` → `read_truth()` en 10 scripts
 
 Se migraron los 10 scripts pendientes (`confirm_truncation.py`, `margin_by_cell.py`, `module_response_eval.py`, `named_gene_enrichment.py`, `named_genes_accuracy.py`, `normalized_recovery.py`, `select_effect_targets.py`, `sign_flip_eval.py`, `source_phrase_effect.py`, `truncation_sweep.py`) al despachador `biolab.truth_bulk.read_truth()`. `673 passed`, `ruff check` y `ruff format --check` en verde.
+
+## 37. Cierre `v1.4` final: cabeceras `--dataset tahoe` de Jaccard (`N6`) y sincronización `PR #142` (2026-12-25)
+
+1. **Re-ejecución de `precision_jaccard_paired.py` con `--dataset tahoe` (`N6`):**
+   - `precision_jaccard_tahoe_n95_fixed.json` (`n = 95`, `dataset = "tahoe"`, `pair_by = "cell"`, `replicas sin pareja = 0`): `intra_bf16 = 0.5630` (`n = 285`), `intra_nf4 = 0.5496` (`n = 284`), `inter = 0.4842` (`n = 1138`), `q_bf16 = 6.752e-7`, `q_nf4 = 3.804e-5`. `SHA-256 = 44ba2a4a7597f72fce9c09a6eed22b84860f643e4b5135e9172229cfcead0936`.
+   - `precision_jaccard_canonical_n95_fixed.json` (`n = 95`, `dataset = "tahoe"`, `pair_by = "cell"`, `replicas sin pareja = 0`): `intra_bf16 = 0.6555` (`n = 285`), `intra_nf4 = 0.6283` (`n = 285`), `inter = 0.6080` (`n = 1140`), `q_bf16 = 2.430e-8`, `q_nf4 = 0.0567` (NS). `SHA-256 = 1c76787db0cb4e27d04683e7128ad055d8e0a993d8438e6e7d47d5cc372295a8`.
+   - Los JSONs originales con cabecera por defecto `dataset='k562'` se conservan intactos como registro histórico (`§35.5`).
+2. **Sincronización de `PR #142` (`§36`) en `PREPRINT_DRAFT.md`, `README.md`, `AUDIT.md` y Virtual Cell Studio:** incorporados `tahoe_bf16` (`bf16 m = 4` en `§31` y `CONSENSO_ES_ECO` en `top-1000`, `ratio = 0.118`) y la migración completada de los `10` scripts a `read_truth()`.
+3. **Metadato `Author` en PDF:** `<meta name="author" content="Luis Fernando Felix Gonzalez" />` ya está presente en `scripts/build_preprint_pdf.py:931` (HeadlessChrome no mapea esa etiqueta al diccionario `/Info` del PDF).
