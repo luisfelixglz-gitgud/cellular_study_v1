@@ -142,7 +142,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     from biolab import cellgemma as cg
     from biolab.config import load_settings
-    from biolab.truth_bulk import read_bulk_truth
+    from biolab.truth_bulk import read_truth
 
     def _load(p: Path) -> dict:
         return json.loads(p.read_text(encoding="utf-8"))
@@ -156,7 +156,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     crudas_new = replicas_por_diana(args.new_dir)
     crudas_old = replicas_por_diana(args.old_dir)
     wanted = set(crudas_new) & set(crudas_old)
-    bulk = read_bulk_truth(args.truth_bulk, wanted=wanted)
+    bulk = read_truth(args.truth_bulk, wanted=wanted)
 
     st = load_settings()
     controls = (

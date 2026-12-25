@@ -18,7 +18,7 @@ de resultados.
 | 1 | `jaccard_topk` pareado `bf16` vs `NF4` (`§A5`) | **COMPLETADO** (HepG2, RPE1, Tahoe) · *pendiente K562 `NF4` `cellidx` si no está archivado fuera de la máquina local* | `RISK §23–§24, §26–§27, §29, §33.1` (`n=5`, `n=35`, `n=39`, `n=95` kek. y can.) |
 | 2 | Línea base `mean-shift` en `consensus_3cells` (HepG2 y RPE1, `§A6.1`/`§A16`) | **COMPLETADO** | `RISK §23.1–§23.2, §33.1–§33.2` (PR #107; `inter` `bf16`/`NF4` y `union80` `NF4`) |
 | 3 | Estratos DepMap: `mean-shift` + `delta_l2` (`§A15`) | **PARCIAL** (`mean-shift` listo; `delta_l2` pendiente) | `RISK §23.1–§23.2, §35.4` (`depmap_strata_{hepg2,rpe1}.json`; falta `--effect-targets`) |
-| 4 | Escritura `RISK §22–§24`, `PR #78` y denominadores Top-50 (`§A11`) | **PARCIAL** (cifras medidas; deuda de script `read_bulk_truth`) | `RISK §22–§24, §35.3–§35.4`; falta migrar 10 scripts a `read_truth()` (9 con `--dataset`; `RISK §23.2, §35.3`) |
+| 4 | Escritura `RISK §22–§24`, `PR #78` y denominadores Top-50 (`§A11`) | **COMPLETADO** (`RISK §35.3, §36.3`) | `RISK §22–§24, §35.3–§35.4`; 10 scripts migrados a `read_truth()` (`RISK §36.3`) |
 | 5 *(antes 4b)* | `§3.10` DiD pareada `(3×2 − ms) − (1×6 − ms)` (`Tahoe NF4`, `n = 94`) | **COMPLETADO** | `RISK §34` (`+1.75 pp`, IC95 `[+1.11, +2.33]`, `62/32/0`, exacto `p = 1.934e-4`) |
 | 6 *(antes 5)* | Controles GPU y muestras aleatorias pendientes | **PENDIENTE** | `HepG2`/`RPE1` `1×6` (GPU), lotes aleatorios de unión, `tahoe_bf16` en `§31`/`§32` |
 
@@ -112,7 +112,7 @@ Evaluada sobre `eval_m6_vs_diversity_tahoe.json` (SHA-256 `cb728bb7…27d`, **`R
 
 1. **Control de 6 réplicas en UNA sola célula (`1×6`) para `HepG2` y `RPE1`** (GPU, ~2 h cada uno): hoy solo `Tahoe A549` (`NF4`) tiene control `M = 6` (`§34`). Sin él, diversidad celular y `M` siguen confundidos en `HepG2` y `RPE1` (`§A7`).
 2. **Muestras aleatorias completas de la unión en `HepG2` y `RPE1`** (GPU): los lotes `union80` actuales (`RISK §33.2`) son prefijos alfabéticos **`A–C`**, no sorteos aleatorios de las uniones de `822` y `967` dianas.
-3. **`tahoe_bf16` (`n = 95`) en `decoder_floor_audit.py level-b` e `invariant_echo_audit.py`** (CPU; los 95 JSONs `bf16` ya existen en disco): hoy `RISK §35.1` (`bf16`) tiene `m = 3` (`K562`, `HepG2`, `RPE1`) sin `Tahoe`.
+3. **COMPLETADO (`RISK §36.1–§36.2`):** `tahoe_bf16` (`n = 95`) ejecutado en `§31` (`bf16 m = 4`, `asym = +0.1937`, `q_BH = 7.392e-15`, `rho = +0.3280`) y `§32` (`umbral`: `CONSENSO_INDEPENDIENTE`; `top-1000`: **`CONSENSO_ES_ECO`**, `ratio = 0.118`, `1→0` cae a `-0.0066`).
 4. **Eco invariante en lista ancha (`top-1000`, `RISK §32.7, §35.2`, PR #141):** sigue siendo `INDETERMINADO_LISTA_CORTA` en `K562`, `HepG2` y `RPE1` (en `RPE1 union80`, `98.87 % / 98.75 %` de solape dejando mediana `3.0` genes) y **`CONSENSO_PARCIALMENTE_ECO`** en `Tahoe NF4` (`70.54 %`, `ratio = 0.648`, `c2 = INDETERMINADO`, `q_activas = 0.2401`); un eco de lista ancha no queda descartado. *(Además, `biolab/cellgemma.py` aún requiere `revision=` en `hf_hub_download`, `AUDIT §A3` / `B5`.)*
 5. **Re-ejecución opcional de `K562` `PR #78` (`DepMap`) y `delta_l2` por estrato (§3)** y migración `read_bulk_truth()` → `read_truth()` (§4).
 

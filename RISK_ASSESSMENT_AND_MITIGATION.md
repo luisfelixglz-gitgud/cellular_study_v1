@@ -3405,3 +3405,36 @@ Todos los archivos de verdad coinciden bit-a-bit con la tabla de `§31.6`. Los h
 | `echo_top_hepg2_union80_nf4.json` | `8acfba0a5bb6f53cb51dc8e8c215c5bdef77aa75bbb9a63537070a5b2e2f5b83` |
 | `echo_umbral_rpe1_union80_nf4.json` | `6b140b5df2cc1736f68119b2f6a89b8361db146a28fb7daeb91e9af86d76eeda` |
 | `echo_top_rpe1_union80_nf4.json` | `7c48d2ae85450f2db43d021695abb1d1f47318a6ada0db85e086bcbf4f78a1ca` |
+
+## 36. Cierre CPU `v1.5-prep`: `tahoe_bf16` en `§31`/`§32` y migración `read_truth()` (2026-12-25)
+
+### 36.1 `tahoe_bf16` (`n = 95`) — `RISK §31` nivel B (`bf16 m = 4` completo)
+
+Ejecutado con `scripts/decoder_floor_audit.py level-b` sobre `holdout_tahoe_bf16_full` (`95` JSONs) y `tahoe_a549_5uM_truth.parquet` (`SHA-256 da5dda39…0f35d`). La familia `bf16` queda completa con **`m = 4`** (estrictamente separada de `NF4`):
+
+| Dataset (`bf16`, `m = 4`) | `n` | Asimetría med | IQR | Wilcoxon `p` | `q_BH` (`m = 4`) | `rho` (recorte vs margen) | `frac_clip` med |
+| :--- | ---: | ---: | :---: | :---: | :---: | :---: | :---: |
+| `k562_bf16` | 61 | `+0.5572` | `[+0.1028, +0.7480]` | `3.939e-13` | **`7.878e-13`** | `+0.5981` | `0.007` |
+| **`tahoe_bf16`** | **95** | **`+0.1937`** | `[+0.0382, +0.3706]` | **`1.848e-15`** *(exacto)* | **`7.392e-15`** | **`+0.3280`** | `0.0267` |
+| `hepg2_inter35_bf16` | 35 | `+0.0791` | `[+0.0108, +0.1676]` | `0.0052` | **`0.0069`** | `+0.3432` | `0.039` |
+| `rpe1_inter39_bf16` | 39 | `+0.0263` | `[-0.0181, +0.1242]` | `0.0374` | **`0.0374`** | `+0.3253` | `0.105` |
+
+Todas las `rho(recorte, margen)` en `bf16` (`4/4`) siguen siendo **positivas** (signo opuesto al predicho si el suelo en cero explicara los fallos).
+
+### 36.2 `tahoe_bf16` (`n = 95`) — `RISK §32` / `§32.7` (arnés PR #141)
+
+| Informe | `n` | Modo | Veredicto | `c2` (`ratio`) | `g_excl / g_orig` | `q4 / q3 (act.)` | `c5` med (`<15%`) | `dir0 / dir1` solape (azar) |
+| :--- | ---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
+| `echo_umbral_tahoe_bf16` | 95 | `umbral` | **`CONSENSO_INDEPENDIENTE`** | `SI` (`0.977`) | `+0.0531 / +0.0543` | `0.0083 / 0.0063` | `273.5` (`0.0%`) | `0.35% / 0.32%` (`0.00%`) |
+| **`echo_top1000_tahoe_bf16`** | **95** | `top` | **`CONSENSO_ES_ECO`** | **`NO` (`0.118`)** | `+0.0064 / +0.0543` | `0.6401 / 0.4815` | `79.5` (`0.9%`) | `70.41% / 67.82%` (`3.57%/3.68%`) |
+
+**Hallazgo clave:** incluso bajo el arnés corregido de `PR #141` (`ratio <= 1/3`), `echo_top1000_tahoe_bf16` devuelve **`CONSENSO_ES_ECO`**: en `0→1` la ganancia cae de `+0.0614` a `+0.0194`, y en `1→0` pasa de `+0.0472` a **`-0.0066`** (`signo_discrepa_entre_mitades = true`). Es la evidencia más directa hasta ahora de que en **Tahoe A549 (`bf16`)** la mayor parte de la ganancia del consenso sobre una lista amplia (`top-1000`) vive dentro de genes repetidos entre fármacos, mientras que bajo el umbral extremo (`≥ 90 %`, `|INV| = 1`) la ganancia sobrevive íntegra (`97.7 %`).
+
+**SHA-256 de los 3 informes nuevos:**
+- `level_b_tahoe_bf16.json` (`40,351 B`): `df8891a58272584c9191826e829f005ebc320327539b9ea3cd04bb7147da1773`
+- `echo_umbral_tahoe_bf16.json` (`87,842 B`): `c65ed09c28cbb6640f6dfaa8717f79d299b114ed3bf611e7d53451548ffb0595`
+- `echo_top1000_tahoe_bf16.json` (`89,141 B`): `a13655865ff77213667cc192d10d149acefda5cf6a79f4e358184a47e881c946`
+
+### 36.3 Migración `read_bulk_truth()` → `read_truth()` en 10 scripts
+
+Se migraron los 10 scripts pendientes (`confirm_truncation.py`, `margin_by_cell.py`, `module_response_eval.py`, `named_gene_enrichment.py`, `named_genes_accuracy.py`, `normalized_recovery.py`, `select_effect_targets.py`, `sign_flip_eval.py`, `source_phrase_effect.py`, `truncation_sweep.py`) al despachador `biolab.truth_bulk.read_truth()`. `673 passed`, `ruff check` y `ruff format --check` en verde.
