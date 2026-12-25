@@ -19,7 +19,7 @@ Standalone, static interactive visualization of the independent audit of `google
 - **`v1.4` status:** **`RPE1 union80 (NF4)` is complete (`80/80`, `A–C` prefix, `1` overlap
   `CCDC115`)** — `3c` beats `1c` strongly (`+8.58 pp`, `63/80`, `p = 8.11e-11`) and **ties
   `mean-shift` (`0.00 pp`, `31/38/11`, `p = 0.5559`)** (`RISK §33.2`). Open follow-ups (GPU `1×6`
-  controls, random-sample union batches, `tahoe_bf16` in `§31`/`§32`, `delta_l2` by DepMap stratum)
+  controls, random-sample union batches, `delta_l2` by DepMap stratum)
   are tracked in [`docs/preprint/MEDICIONES_PENDIENTES.md`](../preprint/MEDICIONES_PENDIENTES.md).
 
 ## Enable GitHub Pages

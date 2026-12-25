@@ -60,7 +60,7 @@ q_BH = 5.85 × 10⁻⁷) and 86.14 % in `NF4` (+7.30 pp, q_BH = 3.48 × 10⁻⁶
 mechanistic audits bound these claims: the decoder zero-expression floor does **not** explain RPE1's
 failure (**`SUELO_DESCARTADO`**, all ten Spearman ρ(clip, margin) positive across separate `bf16` (`m = 4`)
 and `NF4` families), and under the corrected PR #141 harness (`RISK §32.7`), removing extreme invariant genes (≥ 90 %
-frequency) yields **`CONSENSO_INDEPENDIENTE`** in preregistered K562 (`bf16`) and Tahoe (`NF4`),
+frequency) yields **`CONSENSO_INDEPENDIENTE`** in preregistered K562 (`bf16`), Tahoe (`bf16` and `NF4`),
 **`INDETERMINADO`** (`SIN_DATOS`) in preregistered HepG2 `inter35` and RPE1 `inter39` (so cross-domain
 `C3` replication is `SIN_DATOS`), and **`CONSENSO_INDEPENDIENTE`** in sensitivity `union80 NF4` (`3/3`
 with Tahoe `NF4`); the `top-1000` diagnostic returns **`CONSENSO_ES_ECO`** in Tahoe `bf16` (`ratio = 0.118`,
@@ -739,9 +739,9 @@ to RPE1).
 
 **Verdict in both `inter` and `union80` `NF4` families: `SUELO_DESCARTADO`** (`C1 = NO`, `C2 = SI`,
 `C3 = NO` in RPE1, `C4 = NO` in RPE1, `C5 = SI` nominally because all signs are positive though
-two of four `NF4` domains are near zero). *Preregistration-vs-code note (`bf16 m = 3` and `§31.6`):*
-`RISK §31.6` originally reported only one `bf16` domain (`k562`, unadjusted); the `m = 3` `bf16` family
-above was added in v1.4 once full `HepG2`/`RPE1` `bf16` runs finished. In that `bf16` family,
+two of four `NF4` domains are near zero). *Preregistration-vs-code note (`bf16 m = 4` and `§31.6`):*
+`RISK §31.6` originally reported only one `bf16` domain (`k562`, unadjusted); the `m = 4` `bf16` family
+above was completed in v1.4 once full `HepG2`/`RPE1` and `Tahoe` `bf16` runs finished (`RISK §36.1`). In that `bf16` family,
 `rpe1_inter39_bf16` yields `+0.0263` (`q = 0.0374`), so `C3 = SI`; under `RISK §31.3` prose (`C3 = SI`
 with `C1` or `C4 = NO`) that reads `SUELO_CONTRIBUYE`, whereas `scripts/decoder_floor_audit.py:274–282`
 evaluates `C1 = NO ∧ C4 = NO` *before* `C3` and therefore returns `SUELO_DESCARTADO` for both precisions.
@@ -793,24 +793,25 @@ check** (no `"adequately powered"` cutoff was preregistered). **Under `umbral �
 *\*`SIN_DATOS` admission gate (`p_gain` raw, worst half): `hepg2_inter35_nf4` `p_gain = 0.5958` (`ratio` pre-gate `1.050`); `rpe1_inter39_nf4` `p_gain = 0.4180` (`0.994`); `hepg2_inter35_bf16` `p_gain = 0.3300` (`0.894`); `rpe1_inter39_bf16` `p_gain = 0.6507` (`0.930`). `tahoe_bf16` `top-1000` splits `0→1: +0.0614 → +0.0194`, `1→0: +0.0472 → −0.0066` (`RISK §36.2`).*
 
 **Criterion 3 cross-domain replication (`invariant_echo_audit.py veredicto`, strictly precision-separated per `RISK §5.1`):**
-- **Preregistered `bf16` (`umbral`, `m = 3`: `k562`, `hepg2_inter35`, `rpe1_inter39`):** **`C3 = SIN_DATOS`** (`n_dominios = 1` evaluable: `k562` `SI`; `hepg2`/`rpe1` `SIN_DATOS`).
+- **Preregistered `bf16` (`umbral`, `m = 4`: `k562`, `hepg2_inter35`, `rpe1_inter39`, `tahoe`):** **`C3 = SIN_DATOS`** (`n_dominios = 2` evaluable: `k562` and `tahoe` `SI`; `hepg2`/`rpe1` `SIN_DATOS`).
 - **Preregistered `NF4` (`umbral`, `m = 3`: `hepg2_inter35`, `rpe1_inter39`, `tahoe`):** **`C3 = SIN_DATOS`** (`n_dominios = 1` evaluable: `tahoe` `SI`; `hepg2`/`rpe1` `SIN_DATOS`). *(Mixing `k562_bf16` with `NF4` is explicitly refused by `veredicto`, exit code 2.)*
 - **Sensitivity `NF4` (`umbral`, `m = 3`: `hepg2_union80`, `rpe1_union80`, `tahoe`):** **`C3 = SI` (`3/3`, `0` `NO`)** — post-hoc expansion only, non-random `A–C` prefixes in HepG2/RPE1.
-- **`top-1000` (`bf16` `m = 3` and `NF4` `m = 3` prereg. or `union80`):** **`C3 = SIN_DATOS`** (`n_dominios = 0` with `SI`/`NO`).
+- **`top-1000` (`bf16` `m = 4` and `NF4` `m = 3` prereg. or `union80`):** **`C3 = SIN_DATOS`** (`n_dominios = 1` in `bf16` [`tahoe_bf16` `NO`], `0` in `NF4`).
 
-**Required dual reading:** On the **preregistered** cohorts under **`umbral ≥ 90 %`**, K562 (`bf16`)
-and Tahoe (`NF4`) return **`CONSENSO_INDEPENDIENTE`** (`ratio = 0.913, 0.985`), HepG2 `inter35` and
+**Required dual reading:** On the **preregistered** cohorts under **`umbral ≥ 90 %`**, K562 (`bf16`),
+Tahoe (`bf16`), and Tahoe (`NF4`) return **`CONSENSO_INDEPENDIENTE`** (`ratio = 0.913, 0.977, 0.985`), HepG2 `inter35` and
 RPE1 `inter39` return **`INDETERMINADO` (`SIN_DATOS`)**, and `C3` is **`SIN_DATOS`** in each
 precision. The `union80 NF4` sensitivity cohorts also return **`CONSENSO_INDEPENDIENTE`** (`ratio =
 0.975, 0.945`), so `RISK §32.3`'s rewrite trigger is **not** activated. Under the broader
 **`top-1000`** diagnostic — which overlaps heavily with the prior (`|mean_shift|` overlap: `546`
-K562, `656` HepG2, `696` RPE1, `441` Tahoe genes; `RISK §35.2`) — **`tahoe_nf4` returns
+K562, `656` HepG2, `696` RPE1, `441` Tahoe genes; `RISK §35.2`) — **`tahoe_bf16` returns
+`CONSENSO_ES_ECO` (`ratio = 0.118`, `RISK §36.2`)**, **`tahoe_nf4` returns
 `CONSENSO_PARCIALMENTE_ECO` (`ratio = 0.648`, `q_activas = 0.2401`, `c2 = INDETERMINADO`,
 `c4 = NO`)**, and K562, HepG2, and RPE1 all collapse into **`INDETERMINADO_LISTA_CORTA`** (e.g.,
 `67.4 %` of HepG2 `union80` and `76.3 %` of RPE1 `union80` targets fall below 15 remaining genes).
 **A broad-list pan-perturbation echo is therefore NOT ruled out** (Figure 5C–D, Limitation 20).
 
-![Figure 5. Two-row mechanistic diagnostic audit (bf16 and NF4 kept strictly separate): (A) RISK §31 decoder zero-floor asymmetry (SUELO_DESCARTADO; K562 NF4 median from §31.6) and (B) Spearman rho(frac_clip, margin) positive in all nine cohorts; (C) RISK §32.7 (PR #141) umbral >= 90% retained consensus gain with active 3-test q_BH (preregistered inter35/inter39 INDETERMINADO/SIN_DATOS; K562/Tahoe/union80 CONSENSO_INDEPENDIENTE; zero CONSENSO_ES_ECO) and (D) top-1000 remaining non-invariant genes vs the 15-gene floor (INDETERMINADO_LISTA_CORTA in K562/HepG2/RPE1; CONSENSO_PARCIALMENTE_ECO in Tahoe).](figures/fig5_decoder_floor_and_echo_audit.png)
+![Figure 5. Two-row mechanistic diagnostic audit (bf16 and NF4 kept strictly separate): (A) RISK §31 decoder zero-floor asymmetry (SUELO_DESCARTADO; K562 NF4 median from §31.6) and (B) Spearman rho(frac_clip, margin) positive in all ten cohorts; (C) RISK §32.7 (PR #141) umbral >= 90% retained consensus gain with active 3-test q_BH (preregistered inter35/inter39 INDETERMINADO/SIN_DATOS; K562/Tahoe bf16 & NF4/union80 CONSENSO_INDEPENDIENTE; zero CONSENSO_ES_ECO) and (D) top-1000 remaining non-invariant genes vs the 15-gene floor (INDETERMINADO_LISTA_CORTA in K562/HepG2/RPE1; CONSENSO_ES_ECO in Tahoe bf16; CONSENSO_PARCIALMENTE_ECO in Tahoe NF4).](figures/fig5_decoder_floor_and_echo_audit.png)
 
 ---
 
@@ -1033,10 +1034,11 @@ precisely, not a ritual hedge.
 
 20. **Preregistered `C3` replication is `SIN_DATOS`, and broad-list invariant echo (`echo_top1000`)
     is non-evaluable in three domains (`RISK §32, §32.7, §35.2`, PR #141).** Under the corrected
-    PR #141 harness (`umbral ≥ 90 %`), preregistered K562 (`bf16`) and Tahoe (`NF4`) return
+    PR #141 harness (`umbral ≥ 90 %`), preregistered K562 (`bf16`), Tahoe (`bf16`), and Tahoe (`NF4`) return
     `CONSENSO_INDEPENDIENTE`, while preregistered HepG2 `inter35` and RPE1 `inter39` return
     `INDETERMINADO` (`SIN_DATOS`), leaving `C3 = SIN_DATOS` in each precision (`union80 NF4` yields
-    `CONSENSO_INDEPENDIENTE` as post-hoc `A–C` sensitivity). Under `top-1000`, Tahoe `NF4` yields
+    `CONSENSO_INDEPENDIENTE` as post-hoc `A–C` sensitivity). Under `top-1000`, Tahoe `bf16` yields
+    **`CONSENSO_ES_ECO`** (`ratio = 0.118`, `RISK §36.2`), Tahoe `NF4` yields
     **`CONSENSO_PARCIALMENTE_ECO`** (`c2 = INDETERMINADO`, `ratio = 0.648`, `q_activas = 0.2401`),
     and K562, HepG2, and RPE1 yield **`INDETERMINADO_LISTA_CORTA`** (98.87 % / 98.75 % overlap
     leaving median `3.0` genes in RPE1 `union80`; 94.92 % / 95.61 % leaving `6.0` genes in HepG2
