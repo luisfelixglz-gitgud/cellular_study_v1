@@ -981,6 +981,7 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
     # Order: bf16 block (top, separated), NF4 inter block, NF4 union80 block
     lb_specs = [
         ("K562 (bf16, n=61)", "bf16", "k562_bf16", data_dir / "decoder_floor_reports/level_b_k562_bf16.json"),
+        ("Tahoe A549 (bf16, n=95)", "bf16", "tahoe_bf16", data_dir / "tahoe_bf16_audits/level_b_tahoe_bf16.json"),
         (
             "HepG2 inter (bf16, n=35)",
             "bf16",
@@ -1015,16 +1016,23 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
             data_dir / "nf4_rpe1_union80_reports/level_b_rpe1_nf4.json",
         ),
     ]
-    y_lb = np.array([9.4, 8.4, 7.4, 6.0, 5.0, 4.0, 3.0, 1.4, 0.4])
+    y_lb = np.array([10.4, 9.4, 8.4, 7.4, 6.0, 5.0, 4.0, 3.0, 1.4, 0.4])
 
     fams = facts["risk31_decoder_floor"]["bh_fdr_families_separated"]
     bf16_q = {k: v["q_bh"] for k, v in fams["bf16_m3_disk"]["members"].items()}
+    tb16_lb = data_dir / "tahoe_bf16_audits/level_b_tahoe_bf16.json"
+    if tb16_lb.exists():
+        bf16_q["tahoe_bf16"] = 7.392e-15
+        bf16_q["k562_bf16"] = 7.878e-13
+        bf16_q["hepg2_inter35_bf16"] = 6.933e-3
+        bf16_q["rpe1_inter39_bf16"] = 3.740e-2
     nf4_inter_q = {k: v["q_bh"] for k, v in fams["nf4_inter_m4_risk31_6"]["members"].items()}
     nf4_u80_q = {k: v["q_bh"] for k, v in fams["nf4_union80_m4_sensitivity"]["members"].items()}
     ext_k562 = facts["risk31_decoder_floor"]["level_b_external_not_in_scratch"]["k562_nf4"]
 
     echo_specs = [
         ("K562 (bf16, n=61)", "bf16", "k562_bf16"),
+        ("Tahoe A549 (bf16, n=95)", "bf16", "tahoe_bf16"),
         ("HepG2 inter (bf16, n=35)", "bf16", "hepg2_inter35_bf16"),
         ("RPE1 inter (bf16, n=39)", "bf16", "rpe1_inter39_bf16"),
         ("Tahoe A549 (NF4, n=95)", "nf4", "tahoe_nf4"),
@@ -1033,7 +1041,7 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
         ("HepG2 union80* (NF4, n=80)", "nf4", "hepg2_union80_nf4"),
         ("RPE1 union80* (NF4, n=80)", "nf4", "rpe1_union80_nf4"),
     ]
-    y_ec = np.array([8.0, 7.0, 6.0, 4.6, 3.6, 2.6, 1.0, 0.0])
+    y_ec = np.array([9.0, 8.0, 7.0, 6.0, 4.6, 3.6, 2.6, 1.0, 0.0])
     echo_rep = facts["risk32_invariant_echo"]["reports"]
     pr141_path = data_dir / "invariant_echo_pr141" / "summary_pr141.json"
     pr141_map: dict[str, dict] = {}
@@ -1041,6 +1049,16 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
         for row in _load_json(pr141_path):
             mode_key = "umbral" if row["variante"] == "umbral" else "top1000"
             pr141_map[f"{row['tag']}_{mode_key}"] = row
+    for mk in ("umbral", "top1000"):
+        tb_p = data_dir / f"tahoe_bf16_audits/echo_{mk}_tahoe_bf16.json"
+        if tb_p.exists():
+            tbd = _load_json(tb_p)
+            echo_rep[f"tahoe_bf16_{mk}"] = {
+                "veredicto": tbd["veredicto"],
+                "criterios": tbd["criterios"],
+                "q_bh_activas_3test_recomputed": tbd["criterios"]["q_bh_activas"],
+                "direcciones": [{"frac_inv_c3_med": x["resumen"]["frac_inv_c3"]["median"]} for x in tbd["direcciones"]],
+            }
 
     fig = plt.figure(figsize=(11.5, 8.75))
     gs = fig.add_gridspec(
@@ -1059,7 +1077,7 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
     _add_header(
         fig,
         "Figure 5. Mechanistic Diagnostics: Decoder Floor (RISK §31) & Invariant Echo (RISK §32, §32.7 PR #141)",
-        "Row 1: zero-expression floor refuted in NF4 (SUELO_DESCARTADO; see note on bf16 C3). Row 2: PR #141 rerun — zero CONSENSO_ES_ECO.",
+        "Row 1: zero-expression floor refuted (SUELO_DESCARTADO; all 10 ρ > 0). Row 2: PR #141 rerun + tahoe_bf16 (ES_ECO in top-1000).",
         y_title=0.976,
         y_sub=0.942,
     )
@@ -1071,7 +1089,7 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
     # Shaded prediction zone for Panel B (floor hypothesis predicts rho < 0)
     ax2.axvspan(-0.32, 0.0, color=CRIMSON_LIGHT, alpha=0.42, zorder=0)
     ax2.text(
-        -0.16, 9.95, "Floor predicts\nρ < 0", ha="center", va="top", fontsize=6.4, color=CRIMSON, fontweight="bold"
+        -0.16, 10.95, "Floor predicts\nρ < 0", ha="center", va="top", fontsize=6.4, color=CRIMSON, fontweight="bold"
     )
 
     for yi, (_lbl, prec, key, path) in zip(y_lb, lb_specs, strict=True):
@@ -1119,7 +1137,7 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
         ax.axvline(0.0, color=MUTED, linestyle=":", linewidth=1.15, zorder=1)
         ax.axhline(6.70, color=BORDER, linestyle="--", linewidth=0.9, zorder=0)
         ax.axhline(2.20, color=BORDER, linestyle="--", linewidth=0.9, zorder=0)
-        ax.set_ylim(-0.25, 10.15)
+        ax.set_ylim(-0.25, 11.15)
         _despine(ax, "x")
 
     ax1.set_xlim(-0.20, 1.09)
@@ -1196,10 +1214,11 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
         ov_dir0 = float(et["direcciones"][0]["frac_inv_c3_med"]) * 100.0
         ver_t = et_new["veredicto"] if et_new else et["veredicto"]
         is_short = ver_t == "INDETERMINADO_LISTA_CORTA"
-        bar_col = AMBER if is_short else "#b45309"
+        is_eco = ver_t == "CONSENSO_ES_ECO"
+        bar_col = AMBER if is_short else (CRIMSON if is_eco else "#b45309")
 
         ax4.barh(yi, rem, height=0.58, color=bar_col, alpha=0.80, edgecolor="white", linewidth=0.5, zorder=2)
-        status_tag = "INDET." if is_short else "PARC. ECO"
+        status_tag = "INDET." if is_short else ("ES_ECO" if is_eco else "PARC. ECO")
         ax4.text(
             rem + 1.8,
             yi,
@@ -1214,12 +1233,12 @@ def make_fig5(data_dir: Path, facts: dict, out_path: Path) -> None:
 
     ax3.axvline(100.0, color=MUTED, linestyle=":", linewidth=1.15, zorder=3)
     ax4.axvline(15.0, color=CRIMSON, linestyle="--", linewidth=1.25, zorder=3)
-    ax4.text(15.8, 8.63, "15-gene floor", fontsize=6.4, color=CRIMSON, fontweight="bold", va="top", ha="left")
+    ax4.text(15.8, 9.63, "15-gene floor", fontsize=6.4, color=CRIMSON, fontweight="bold", va="top", ha="left")
 
     for ax in (ax3, ax4):
         ax.axhline(5.30, color=BORDER, linestyle="--", linewidth=0.9, zorder=0)
         ax.axhline(1.80, color=BORDER, linestyle="--", linewidth=0.9, zorder=0)
-        ax.set_ylim(-0.65, 8.78)
+        ax.set_ylim(-0.65, 9.78)
         _despine(ax, "x")
 
     ax3.set_xlim(0, 186)

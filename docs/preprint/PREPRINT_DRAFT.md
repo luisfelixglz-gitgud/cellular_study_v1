@@ -58,13 +58,14 @@ Replacing Tahoe Kekulized SMILES with RDKit aromatic canonical SMILES (`n = 95`,
 kept separate) raises `3c` accuracy to 84.96 % in `bf16` (median paired +5.38 pp vs Kekulized,
 q_BH = 5.85 × 10⁻⁷) and 86.14 % in `NF4` (+7.30 pp, q_BH = 3.48 × 10⁻⁶). Two preregistered
 mechanistic audits bound these claims: the decoder zero-expression floor does **not** explain RPE1's
-failure (**`SUELO_DESCARTADO`**, all nine Spearman ρ(clip, margin) positive across separate `bf16`
+failure (**`SUELO_DESCARTADO`**, all ten Spearman ρ(clip, margin) positive across separate `bf16` (`m = 4`)
 and `NF4` families), and under the corrected PR #141 harness (`RISK §32.7`), removing extreme invariant genes (≥ 90 %
 frequency) yields **`CONSENSO_INDEPENDIENTE`** in preregistered K562 (`bf16`) and Tahoe (`NF4`),
 **`INDETERMINADO`** (`SIN_DATOS`) in preregistered HepG2 `inter35` and RPE1 `inter39` (so cross-domain
 `C3` replication is `SIN_DATOS`), and **`CONSENSO_INDEPENDIENTE`** in sensitivity `union80 NF4` (`3/3`
-with Tahoe `NF4`); the `top-1000` diagnostic returns **`CONSENSO_PARCIALMENTE_ECO`** in Tahoe `NF4`
-(`ratio = 0.648`, `q_activas = 0.2401`) and **`INDETERMINADO_LISTA_CORTA`** in K562, HepG2, and RPE1
+with Tahoe `NF4`); the `top-1000` diagnostic returns **`CONSENSO_ES_ECO`** in Tahoe `bf16` (`ratio = 0.118`,
+`RISK §36.2`), **`CONSENSO_PARCIALMENTE_ECO`** in Tahoe `NF4` (`ratio = 0.648`, `q_activas = 0.2401`),
+and **`INDETERMINADO_LISTA_CORTA`** in K562, HepG2, and RPE1
 (98.8 %–98.9 % overlap leaving median 3.0 genes in RPE1 `union80`), so a broad-list echo is not
 ruled out. We release the preregistrations, the gene lists, the failure modes, the interactive
 13-language Virtual Cell Studio, and the SHA-256 provenance manifest.
@@ -870,13 +871,14 @@ targets (`p = 0.0815`). Thus `3c` reliably denoises *relative to single-cell gen
 beating the blind mean-shift prior is domain- and subset-dependent.
 
 Finally, the two v1.4 mechanistic audits answer two competing critiques asymmetrically. The
-decoder zero-floor hypothesis (`§3.12`, `RISK §31`) is cleanly falsified as an explanation of
-RPE1's failure (**`SUELO_DESCARTADO`**, all nine `ρ(clip, margin) > 0`). By contrast, the
+decoder zero-floor hypothesis (`§3.12`, `RISK §31, §36.1`) is cleanly falsified as an explanation of
+RPE1's failure (**`SUELO_DESCARTADO`**, all ten `ρ(clip, margin) > 0`). By contrast, the
 invariant-echo audit (`§3.13`, `RISK §32, §32.7`, PR #141) yields **`CONSENSO_INDEPENDIENTE`**
 in preregistered K562 (`bf16`) and Tahoe (`NF4`), **`INDETERMINADO` (`SIN_DATOS`)** in preregistered
 HepG2 `inter35` and RPE1 `inter39` (so cross-domain `C3` is `SIN_DATOS`), and **`CONSENSO_INDEPENDIENTE`**
 in sensitivity `union80 NF4`, **but does not rule out a broad `top-1000` pan-perturbation echo**
-(**`CONSENSO_PARCIALMENTE_ECO`** in Tahoe `NF4`; `INDETERMINADO_LISTA_CORTA` in K562, HepG2, and
+(**`CONSENSO_ES_ECO`** in Tahoe `bf16`, `ratio = 0.118`, `RISK §36.2`; **`CONSENSO_PARCIALMENTE_ECO`**
+in Tahoe `NF4`; `INDETERMINADO_LISTA_CORTA` in K562, HepG2, and
 RPE1 where up to 98.9 % of consensus genes overlap the top-1,000 list).
 
 Two natural objections remain bounded by our paired controls. First, although median margins over

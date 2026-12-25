@@ -786,7 +786,7 @@ def _build_findings_strip(md_text: str) -> str:
             cells.append(("Matched Control (M = 6)", ctrl_m.group(1), "3×2 vs 1×6 · n = 94 Tahoe drugs"))
 
     if "SUELO_DESCARTADO" in md_text:
-        cells.append(("Decoder Floor Audit", "SUELO_DESCARTADO", "RISK §31 · all 9 ρ(clip, margin) > 0"))
+        cells.append(("Decoder Floor Audit", "SUELO_DESCARTADO", "RISK §31 · all 10 ρ(clip, margin) > 0"))
     else:
         can_m = re.search(r"86\.14 %", md_text)
         if can_m:
