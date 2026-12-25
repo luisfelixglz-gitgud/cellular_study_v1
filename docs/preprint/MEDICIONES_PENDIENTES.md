@@ -20,7 +20,7 @@ de resultados.
 | 3 | Estratos DepMap: `mean-shift` + `delta_l2` (`§A15`) | **PARCIAL** (`mean-shift` listo; `delta_l2` pendiente) | `RISK §23.1–§23.2, §35.4` (`depmap_strata_{hepg2,rpe1}.json`; falta `--effect-targets`) |
 | 4 | Escritura `RISK §22–§24`, `PR #78` y denominadores Top-50 (`§A11`) | **COMPLETADO** (`RISK §35.3, §36.3`) | `RISK §22–§24, §35.3–§35.4`; 10 scripts migrados a `read_truth()` (`RISK §36.3`) |
 | 5 *(antes 4b)* | `§3.10` DiD pareada `(3×2 − ms) − (1×6 − ms)` (`Tahoe NF4`, `n = 94`) | **COMPLETADO** | `RISK §34` (`+1.75 pp`, IC95 `[+1.11, +2.33]`, `62/32/0`, exacto `p = 1.934e-4`) |
-| 6 *(antes 5)* | Controles GPU y muestras aleatorias pendientes | **PENDIENTE** | `HepG2`/`RPE1` `1×6` (GPU), lotes aleatorios de unión, `tahoe_bf16` en `§31`/`§32` |
+| 6 *(antes 5)* | Controles GPU y muestras aleatorias pendientes | **PENDIENTE** | `HepG2`/`RPE1` `1×6` (GPU), lotes aleatorios de unión |
 
 ---
 
@@ -93,7 +93,7 @@ uv run python scripts/depmap_strata_baseline.py \
 - **`RISK §22` (Tahoe), `§23` (HepG2/RPE1) y `§24` (cierre Tahoe + SHA-256):** **COMPLETADO** (todos los `[UNVERIFIED IN REPO]` cerrados en `PR #113`).
 - **`PR #78` (`K562 DepMap n = 60`, `ACH-000551`):** **REGISTRADO** en `RISK §35.4` como referencia trazable (`Spearman = -0.1672`, `p = 0.2018`; pendiente solo su re-ejecución si se desea archivar el JSON en el mismo manifiesto).
 - **Denominadores de flips por diana en `Top-50` (`§A11`):** **calculados en CPU (`RISK §35.3`)** (`torch 2.15.0+cpu` instalado localmente en `.venv`, **no** en `uv.lock`; pila GPU en `requirements-gpu.txt`) (p. ej. `RPE1 union80 NF4 top50`: mediana `0.0` flips/diana, `58/80` con cero flips, `147/155 = 94.84 %` agrupado frente a `100.00 %` mediana).
-- **Deuda de script PENDIENTE (`RISK §23.2, §35.3`):** **diez** scripts aún llaman a `read_bulk_truth()` en vez de `read_truth()` (**nueve** aceptan `--dataset`: `confirm_truncation`, `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`, `named_genes_accuracy`, `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`, `truncation_sweep`; más `select_effect_targets`).
+- **Deuda de script RESUELTA (`RISK §36.3`):** los **diez** scripts ya fueron migrados a `read_truth()` (`confirm_truncation`, `margin_by_cell`, `module_response_eval`, `named_gene_enrichment`, `named_genes_accuracy`, `normalized_recovery`, `sign_flip_eval`, `source_phrase_effect`, `truncation_sweep`, y `select_effect_targets`).
 
 ---
 

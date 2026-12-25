@@ -1131,7 +1131,7 @@ Target lists live in `shared_data/gene_sets/`. Key reproducibility artifacts add
    A Giga-Scale Single-Cell Perturbation Atlas for Context-Dependent Gene Function and Cellular
    Modeling.* bioRxiv `2025.02.20.639398v3`, posted 2025-05-10. `doi:10.1101/2025.02.20.639398`
    (A549 5.0 µM pseudobulk DE truth `tahoe_a549_5uM_truth.parquet`).
-10. Landrum G, et al. *RDKit: Open-source cheminformatics*, version **`2026.09.3`** (Zenodo record
+10. Landrum G, et al. *RDKit: Open-source cheminformatics*, version **`2026.9.3`** (Zenodo record
     `https://zenodo.org/records/24569577`; PEP 735 `chem` dependency-group pinned in `uv.lock`, install via `uv sync --group chem`, used to
     generate the `canonical` and `randomized` SMILES of §3.11).
 11. `google/cellgemma-e4b` Hugging Face community discussion #35, *SMILES canonicalization during
