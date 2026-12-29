@@ -163,3 +163,100 @@ def test_sin_chrome_falla_ruidosamente(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bp.shutil, "which", lambda _: None)
     with pytest.raises(FileNotFoundError):
         bp.find_chrome()
+
+
+def _extract_pdf_text(pdf_path: Path) -> str | None:
+    """Extrae la capa de texto del PDF con `pypdf` (si esta en el venv) o `pdftotext`."""
+    try:
+        import pypdf  # type: ignore[import-not-found]
+
+        reader = pypdf.PdfReader(str(pdf_path))
+        return "\n".join(page.extract_text() or "" for page in reader.pages)
+    except ImportError:
+        pass
+    pdftotext = bp.shutil.which("pdftotext")
+    if pdftotext is None:
+        return None
+    return bp.subprocess.run([pdftotext, str(pdf_path), "-"], capture_output=True, text=True, check=True).stdout
+
+
+def test_check_extracted_text_detecta_glifos_corruptos_y_parentesis_rotos() -> None:
+    """Cada regresion reportada en la auditoria del PDF v1.4 tiene que disparar un fallo."""
+    limpio = (
+        "Title\nAbstract\nI audit CellGemma (n=61; qBH=0.0296) in RPE1 and Tahoe (5.0 μM, 3×2 vs 1×6).\n"
+        "Key Audited Findings\n1. Introduction\nPearson Δ and ρ(clip, margin) > 0.\n"
+    )
+    assert bp.check_extracted_text(limpio) == []
+
+    casos_rotos = (
+        limpio.replace("n=61", r"\thetadbbf7e3beac"),
+        limpio.replace("RPE1", "RPEI"),
+        limpio.replace("qBH", r"q\_BH"),
+        limpio.replace("5.0 μM", r"5.0~\mu M"),
+        limpio.replace("Pearson Δ", "Pearson A"),
+        limpio.replace("ρ(clip, margin)", "p(clip, margin)"),
+        limpio.replace("3×2 vs 1×6", "3×2 vs 1 6"),
+        limpio.replace("(n=61; qBH=0.0296)", "(n=61; qBH=0.0296"),
+        limpio.replace("(n=61; qBH=0.0296)", "n=61; qBH=0.0296)"),
+    )
+    for roto in casos_rotos:
+        assert bp.check_extracted_text(roto) != [], f"debio fallar con: {roto!r}"
+
+
+def test_html_extraido_del_manuscrito_cumple_glifos_y_abstracto() -> None:
+    """Verifica sin navegador que el HTML compilado normaliza glifos y cuadra parentesis y longitud."""
+    rendered = bp.render_html(DRAFT, REPO_ROOT, bp.DEFAULT_TITLE)
+    assert "FreeSerif" not in rendered
+    assert "FreeSans" not in rendered
+    assert "FreeMono" not in rendered
+    assert "\u00b5" not in rendered  # micro sign U+00B5 normalizado a Greek mu U+03BC
+
+    body_only = re.sub(r"^.*?<body>|</body>.*$", "", rendered, flags=re.DOTALL)
+    plain = bp.html.unescape(re.sub(r"<[^>]+>", " ", body_only))
+    assert bp.check_extracted_text(plain) == []
+    for token in ("RPE1", "Pearson Δ", "ρ(clip, margin)", "1×6", "3×2", "5.0 μM"):
+        assert token in plain, f"falta {token!r} en el texto renderizado"
+
+    abs_m = re.search(
+        r'<section class="abstract-box">\s*<h2>Abstract</h2>(.*?)</section>',
+        rendered,
+        flags=re.DOTALL,
+    )
+    assert abs_m is not None
+    abs_plain = bp.html.unescape(re.sub(r"<[^>]+>", "", abs_m.group(1))).strip()
+    n_words = len(abs_plain.split())
+    assert 250 <= n_words <= 300, f"abstract fuera de rango [250, 300]: {n_words} palabras"
+
+
+def test_pdf_compilado_capa_de_texto_y_fuentes(tmp_path: Path) -> None:
+    """Compila el PDF real y verifica su capa de texto extraida y ausencia de fuentes Type 3."""
+    try:
+        bp.find_chrome()
+    except FileNotFoundError:
+        pytest.skip("Chrome/Chromium no disponible en este entorno")
+    if bp.shutil.which("pdftotext") is None:
+        pytest.importorskip("pypdf", reason="necesita pdftotext o pypdf para extraer texto del PDF")
+
+    out_pdf = tmp_path / "audit_v1_5.pdf"
+    bp.subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "build_preprint_pdf.py"),
+            "--input",
+            str(DRAFT),
+            "--output",
+            str(out_pdf),
+            "--no-provenance",
+        ],
+        check=True,
+    )
+    extracted = _extract_pdf_text(out_pdf)
+    assert extracted is not None and len(extracted) > 5000
+    assert bp.check_extracted_text(extracted) == []
+    for token in ("RPE1", "Pearson Δ", "ρ(clip, margin)", "1×6", "3×2", "5.0 μM", "0dbbf7e3beac"):
+        assert token in extracted, f"falta {token!r} en la capa de texto extraida del PDF"
+
+    pdffonts = bp.shutil.which("pdffonts")
+    if pdffonts is not None:
+        fonts_out = bp.subprocess.run([pdffonts, str(out_pdf)], capture_output=True, text=True, check=True).stdout
+        assert "Type 3" not in fonts_out, f"quedo una fuente bitmap Type 3 en el PDF:\n{fonts_out}"
