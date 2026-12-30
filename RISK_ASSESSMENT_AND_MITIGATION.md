@@ -3447,3 +3447,68 @@ Se migraron los 10 scripts pendientes (`confirm_truncation.py`, `margin_by_cell.
    - Los JSONs originales con cabecera por defecto `dataset='k562'` se conservan intactos como registro histórico (`§35.5`).
 2. **Sincronización de `PR #142` (`§36`) en `PREPRINT_DRAFT.md`, `README.md`, `AUDIT.md` y Virtual Cell Studio:** incorporados `tahoe_bf16` (`bf16 m = 4` en `§31` y `CONSENSO_ES_ECO` en `top-1000`, `ratio = 0.118`) y la migración completada de los `10` scripts a `read_truth()`.
 3. **Metadato `Author` en PDF:** `<meta name="author" content="Luis Fernando Felix Gonzalez" />` ya está presente en `scripts/build_preprint_pdf.py:931` (HeadlessChrome no mapea esa etiqueta al diccionario `/Info` del PDF).
+
+---
+
+## 38. Anexo de reconciliación `v1.4 -> v1.5` (0 GPU, solo lectura, 2026-12-29)
+
+Anexo estrictamente aditivo (las secciones `§1–§37` permanecen intactas) que consolida las verificaciones sobre los JSON locales en disco, las definiciones del arnés y las brechas declaradas como `BLOQUEADO_ARCHIVO_AUSENTE`:
+
+### 38.1 Multiplicidad separada por precisión (`K562 bf16 m = 1`; `HepG2/RPE1 NF4 m = 2`) del endpoint primario CRISPRi y contraste contra `Table A.5` / `Table A.9` (`[paper M.2.2, Table M.4]`)
+
+En `cellgemma-report.pdf` (`doi:10.64898/2026.12.02.770332v1`), las tablas `Table A.5` y `Table A.9` reportan la **media (± s.e.m.)** de `Pearson Δ` calculada sobre **micro-pseudobulks de `k = 3` células** agrupadas por `k`-means balanceado en espacio PCA de 50 dimensiones (`Section M.2.2`, `Table M.4`; profundidad objetivo `12,142` seguida de `log1p`). Nuestra auditoría evalúa una fila de verdad por condición (`log_of_mean` en `K562_gwps_raw_bulk_01.h5ad`; `mean_of_log` sobre todas las células de la condición en `nadig24_hepg2_preprocessed.h5ad` y `replogle22_rpe1_preprocessed.h5ad`) y reporta la **mediana no paramétrica** de las diferencias pareadas por diana. Respetando estrictamente `RISK §5.1` (sin mezclar `bf16` y `NF4` en la misma familia BH-FDR), la prueba primaria prerregistrada (prueba exacta binomial bilateral de signos) se reporta en dos familias separadas: **`K562 bf16` (`m = 1`, `p` crudo = `0.0099`)** y **`HepG2 + RPE1 NF4` (`m = 2`, `q_BH = 0.0819 / 0.3368`)**. Una familia homogénea `m = 3` en `bf16` queda **`BLOQUEADO_ARCHIVO_AUSENTE`** hasta leer `out/confirmacion_{hepg2,rpe1}_bf16.json`.
+
+| Línea CRISPRi | Familia FDR (precisión) | `n` | Margen mediano `[Q25, Q75]` (IQR) | Victorias | Signo exacto bilateral `p` | `q_BH` (familia) | Wilcoxon bilateral `p` (método) | Publicado `Table A.5`/`A.9` (`CG − MS`, media `k = 3`) | Razón / relación |
+| :--- | :---: | ---: | :---: | ---: | ---: | ---: | :---: | :---: | :---: |
+| `K562` (`confirmacion_tope400.json`) | `bf16` (`m = 1`) | 61 | **`+0.0144`** (`+0.01443`) `[-0.0021, +0.0311]` (`0.0332`) | `41/61` | `0.009853` (`0.0099`) | — (`m = 1`, crudo `0.0099`) | `1.169e-5` (exacto, `W = 360.0`) | `0.453 − 0.337 = +0.116` | **`8.06×`** (`8.04×` sobre `+0.01443`) |
+| `HepG2` (`§23.1`) | `NF4` (`m = 2`) | 35 | **`+0.0109`** (`BLOQUEADO_ARCHIVO_AUSENTE` IQR) | `24/35` | `0.040960` (`0.0410`) | **`0.0819` (NS)** | `0.0015` (`§23.1`) | `0.569 − 0.481 = +0.088` | **`8.07×`** (`0.088 / 0.0109`) |
+| `hTERT-RPE1` (`§23.2`) | `NF4` (`m = 2`) | 39 | **`-0.0158`** (`BLOQUEADO_ARCHIVO_AUSENTE` IQR) | `16/39` | `0.336784` (`0.3368`) | **`0.3368` (NS)** | `BLOQUEADO_ARCHIVO_AUSENTE` | `0.605 − 0.557 = +0.048` | **Inversión de signo** (`+0.048` vs `-0.0158`) |
+
+### 38.2 Exclusiones exactas, cobertura retenida (`IQR`), `mean-shift` canónico y `p_ρ` de `tahoe_bf16`
+
+1. **Causas verificadas de exclusión pareada:**
+   - `K562 bf16` (`61 -> 60` en `3c vs 1c`): `CDC6` presenta `n_consensus_3cells = 100` (`acc = 0.7200`, `ms = 0.7071`) y `n_single_cell_only = 0` (`single_cell_only_model_acc = null`).
+   - `Tahoe NF4 M = 6` (`95 -> 94` en `eval_m6_vs_diversity_tahoe.json`): `skipped_incomplete_1x6 = ["DAIDZIN"]` (`Daidzin_5.0uM.json` produjo `5` réplicas aprovechables y `7` descartadas con `0` genes en `12` intentos en `1×6`, y `5` aprovechables `[2, 2, 1]` con `18` descartadas en `23` intentos en `3×2`).
+   - `Tahoe bf16 Kekulized` (`95 -> 94` en `3c vs 1c`, `multicell_tahoe_bf16_n95.json`): `LEVOBUPIVACAINE (HYDROCHLORIDE)` presenta `n_consensus_3cells = 314` (`acc = 0.5272`, `ms = 0.5097`) y `n_single_cell_only = 0`.
+2. **`mean-shift` en Tahoe RDKit canónico (`n = 95`, `mc_canonical_{bf16,nf4}_n95.json`) y desambiguación `NF4 − bf16`:**
+   - `bf16` canónico (`n = 95`): `3c = 84.96 % [74.42, 90.58]` (IQR `16.16 pp`, `n_c3 = 303.0 [270.0, 344.5]`), `1c = 68.94 % [60.17, 82.05]` (IQR `21.89 pp`, `n_c1 = 118.0 [72.5, 216.0]`), `mean-shift` en `3c = 73.42 % [60.05, 86.24]` (IQR `26.19 pp`; en `1c = 73.55 % [62.06, 81.36]`), `3c − ms = +5.47 pp [+0.17, +17.46]` (`71/23/1`, Wilcoxon normal `p = 1.023e-7`, `q_BH = 2.045e-7`).
+   - `NF4` canónico (`n = 95`): `3c = 86.14 % [77.85, 93.44]` (IQR `15.59 pp`, `n_c3 = 270.0 [221.0, 319.0]`), `1c = 70.97 % [63.01, 81.90]` (IQR `18.89 pp`, `n_c1 = 146.0 [85.5, 225.5]`), `mean-shift` en `3c = 72.22 % [59.43, 86.01]` (IQR `26.58 pp`; en `1c = 71.43 % [60.59, 80.83]`), `3c − ms = +6.82 pp [+1.85, +21.73]` (`77/18/0`, Wilcoxon normal `p = 3.691e-12`, `q_BH = 1.476e-11`).
+   - Desambiguación `NF4 − bf16` en `3c` (`n = 95`): **`+2.22 pp`** (`[-0.46, +6.56] pp`, IC95 `[+1.02, +3.07] pp`, `66/29/0`, `W = 1037.0`, Wilcoxon exacto `p = 1.895e-6`, `q_BH = 3.790e-6`) corresponde a **SMILES Kekulized originales** de Tahoe-100M; **`+1.78 pp`** (`[-0.64, +4.26] pp`, IC95 `[+1.06, +2.83] pp`, `64/31/0`, `W = 1023.0`, Wilcoxon exacto `p = 1.417e-6`, `q_BH = 2.833e-6`) corresponde a **SMILES canónicos aromáticos de RDKit (`2026.9.3`)**.
+3. **Valor `p_ρ` exacto para `tahoe_bf16` en Nivel B (`§36.1`) y prueba de `RPE1 union80` (`p = 0.5559`):**
+   - Sobre `level_b_tahoe_bf16.json` (`n = 95`), `scipy.stats.spearmanr(frac_clip_consenso, margen)` arroja `ρ = +0.328010`, **`p_ρ = 1.175e-3`** (`0.0012`).
+   - En `RPE1 union80` (`NF4`, `n = 80`, `3c − ms = +0.00 pp`, IQR `[-0.62, +0.63] pp`, IC95 `[-0.22, +0.00] pp`), `p = 0.555911` proviene de `biolab.recovery.wilcoxon_signed_rank` (`metodo = "normal"`, aproximación normal asintótica bilateral tras descartar `11` diferencias exactamente nulas: `n = 69` pares activos, `31` victorias, `38` derrotas, `W = 1109.0`; ausencia de diferencia significativa, no prueba de equivalencia `TOST`).
+
+### 38.3 Tasas medidas de parada (`eos` / `density` / `gene_cap`) por lote
+
+Extraídas directamente del campo `stop_reason` serializado por `scripts/generate_holdout_batch.py` en los 8 lotes CRISPRi locales:
+
+| Lote CRISPRi | Precisión | Dianas | Réplicas medidas | `eos` | `density` (`cortada-densidad`) | `gene_cap` (`tope-genes`, 1,000) |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: |
+| `holdout_k562_oficial` (`1×6`) | `bf16` | 61 | `366` aprovechables (`366` tot.) | `146` (`39.89 %`) | `131` (`35.79 %`) | `89` (`24.32 %`) |
+| `holdout_k562_cellidx` (lectura `3×2`) | `bf16` | 61 | `366` equilibradas (`488` tot.*) | `146` (`39.89 %`) | `124` (`33.88 %`) | `96` (`26.23 %`) |
+| `holdout_hepg2_cellidx_bf16` (`inter35`) | `bf16` | 35 | `210` aprovechables (`210` tot.) | `28` (`13.33 %`) | `174` (`82.86 %`) | `8` (`3.81 %`) |
+| `holdout_rpe1_cellidx_bf16` (`inter39`) | `bf16` | 39 | `234` aprovechables (`234` tot.) | `47` (`20.09 %`) | `167` (`71.37 %`) | `20` (`8.55 %`) |
+| `holdout_hepg2_cellidx_nf4` (`inter35`) | `NF4` | 35 | `210` equilibradas (`213` tot.†) | `19` (`9.05 %`) | `189` (`90.00 %`) | `2` (`0.95 %`) |
+| `holdout_rpe1_cellidx_nf4` (`inter39`) | `NF4` | 39 | `234` aprovechables (`234` tot.) | `31` (`13.25 %`) | `198` (`84.62 %`) | `5` (`2.14 %`) |
+| `holdout_hepg2_union80_nf4` (`A–C`) | `NF4` | 80 | `480` equilibradas (`485` tot.‡) | `44` (`9.17 %`) | `430` (`89.58 %`) | `6` (`1.25 %`) |
+| `holdout_rpe1_union80_nf4` (`A–C`) | `NF4` | 80 | `480` aprovechables (`480` tot.) | `65` (`13.54 %`) | `414` (`86.25 %`) | `1` (`0.21 %`) |
+
+*\*Sobre las `488` réplicas totales (`4+2+2`) de `k562_cellidx_bf16`: `eos = 195` (`39.96 %`), `density = 165` (`33.81 %`), `gene_cap = 128` (`26.23 %`). †`hepg2_inter35_nf4` total (`213`, incl. `3` descartadas): `eos = 20`, `density = 190`, `gene_cap = 3`. ‡`hepg2_union80_nf4` total (`485`, incl. `5` descartadas): `eos = 44`, `density = 433`, `gene_cap = 8`.*
+**Nota de esquema Tahoe:** `scripts/generate_tahoe_batch.py` serializa `['seed', 'cell_idx', 'text', 'n_new_tokens', 'seconds', 'tokens_per_s', 'usable', 'n_genes_usable']` y **no** guarda `stop_reason` (tasas de réplicas aprovechables/intentos: `tahoe_kek_bf16` `570/570`, `tahoe_kek_nf4` `569/597`, `tahoe_1x6_nf4` `569/579`, `tahoe_can_bf16` `570/570`, `tahoe_can_nf4` `570/571`).
+
+### 38.4 Definición formal de `ratio` y `q_activas`, trazabilidad de commits/DOIs y `BLOQUEADO_ARCHIVO_AUSENTE`
+
+- **`ratio` (`scripts/invariant_echo_audit.py:434`):** cociente `gain_excl / gain_original`, donde `gain_original` es el promedio entre las dos mitades out-of-sample (`0→1` y `1→0`, particionadas por hash con `salt = "biolab-eco-invariante-v1"`) de la ganancia mediana pareada del consenso (`acc_c3 − acc_c1`), y `gain_excl` es el promedio análogo tras excluir el conjunto invariante `INV` estimado en la mitad opuesta (`acc_c3_sin_inv − acc_c1_sin_inv`). En `tahoe_bf16 top-1000` (`§36.2`), `gain_original = (+0.0614 + +0.0472)/2 = +0.0543` y `gain_excl = (+0.0194 + -0.0066)/2 = +0.0064`, dando `ratio = 0.1180 <= 1/3` (`c2 = NO -> CONSENSO_ES_ECO`).
+- **`q_activas` (`q_bh_activas`, `scripts/invariant_echo_audit.py:912`):** valor `q` de Benjamini-Hochberg calculado únicamente sobre las **`m = 3` pruebas Wilcoxon activas** (`gain_sin_inv` [C2], `flip_c3` [C4a], `flip_top` [C4b]), tomando por prueba el `p` conservador (`max`) de las dos direcciones (`0→1`, `1→0`) y excluyendo el Criterio 1 (`exceso_frac_inv`), suspendido antes de correr (`§32.5`).
+- **Reconciliación de DOIs de Zenodo y commits:** la API de Zenodo (`conceptrecid: 25264110`) confirma que **`10.5281/zenodo.25264110`** es el **DOI conceptual**, **`10.5281/zenodo.25264111`** es el **DOI de versión `v1.0`** (`2026-12-16T02:14Z`, etiquetado erróneamente como conceptual en `v1.1–v1.4`) y **`10.5281/zenodo.25292964`** es el **DOI de versión `v1.1`** (`2026-12-16T13:24Z`). Linaje en `main`: `PR #141` (`4d79fc2`) -> `PR #140` (`c2d5c32`, `§33–§35`) -> `PR #142` (`f3fed65`, `§36`) -> `PR #143` (`0b304b1`, `§37`). El hash `0dbbf7e3beac` (leído como `dbbf7e3beac` por OCR debido al cero punteado de `DejaVu Sans Mono`) pertenecía a la rama borrador `fix/v1.4-prose-sync` (`PR #144`, cerrada sin mergear al abrir `v1.5`).
+- **Archivos declarados `BLOQUEADO_ARCHIVO_AUSENTE` en el entorno Linux de auditoría (residen únicamente en la máquina Windows del propietario):**
+  1. `out/holdout_k562_cellidx_nf4/*.json` (bloquea tasas de parada de `K562 NF4` y `precision_jaccard_paired.py` en `K562`).
+  2. `out/decoder_floor_reports/level_b_k562_nf4.json` y `out/decoder_floor_reports/level_a_*.json` (medianas registradas en `§31.5–§31.6`; IQR por diana de `k562_nf4` ausente localmente).
+  3. `out/confirmacion_hepg2_nf4.json`, `out/confirmacion_rpe1_nf4.json`, `out/confirmacion_hepg2_bf16.json`, `out/confirmacion_rpe1_bf16.json` (medianas `+0.0109` y `-0.0158` registradas en `§23.1–§23.2`; IQRs por diana de `Pearson Δ` en `HepG2`/`RPE1`, `p` Wilcoxon de `RPE1` y familia homogénea `bf16 m = 3` ausentes localmente).
+
+### 38.5 Notas fechadas de auditoría `v1.5` (2026-12-30)
+
+- **Jerarquía `umbral` / `top-1000` fijada *post-hoc* (`RISK §32.2`):** el prerregistro original (`§32.2`) definió ambas variantes (`umbral >= 90 %` y `top-1000`) en pie de igualdad sin designar a `umbral` como primario ni a `top-1000` como diagnóstico secundario; la jerarquía interpretativa entre ambos modos fue establecida *post-hoc* tras observar los resultados, por lo que `PREPRINT_DRAFT.md` §3.13 presenta ambos con ese matiz explícito.
+- **Reubicación de línea en `scripts/build_preprint_pdf.py` (`RISK §37` punto 3):** tras la incorporación de `_normalize_scientific_glyphs` y `check_extracted_text` en `PR #149`, la etiqueta `<meta name="author" content="{safe_author}" />` referenciada originalmente en `RISK §37` punto 3 como `scripts/build_preprint_pdf.py:931` se ubica ahora en `scripts/build_preprint_pdf.py:1027`.
+
+

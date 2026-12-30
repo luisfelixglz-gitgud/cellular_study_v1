@@ -8,7 +8,7 @@ Chromium/Google Chrome for printing to A4 PDF.
 Example:
     python3 scripts/build_preprint_pdf.py \\
         --input docs/preprint/PREPRINT_DRAFT.md \\
-        --output CellGemma_MultiTissue_Audit_v1.4.pdf
+        --output CellGemma_MultiTissue_Audit_v1.5.pdf
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ import tempfile
 
 import markdown
 
-DEFAULT_TITLE = "CellGemma Multi-Tissue Audit v1.4"
-DEFAULT_HEADER = "CellGemma Multi-Tissue Audit · Preprint v1.4 · DOI 10.5281/zenodo.25264111"
+DEFAULT_TITLE = "CellGemma Multi-Tissue Audit v1.5"
+DEFAULT_HEADER = "CellGemma Multi-Tissue Audit · Preprint v1.5 · DOI 10.5281/zenodo.25264110"
 DEFAULT_FOOTER_AUTHOR = "Luis F. Felix Gonzalez"
 DEFAULT_META_AUTHOR = "Luis Fernando Felix Gonzalez"
 
@@ -41,7 +41,7 @@ def _build_css(running_header: str = DEFAULT_HEADER, footer_author: str = DEFAUL
   margin: 19.5mm 18mm 19mm 18mm;
   @top-left {{
     content: "{hdr}";
-    font-family: "FreeSans", "Liberation Sans", sans-serif;
+    font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
     font-size: 6.9pt;
     letter-spacing: 0.02em;
     color: #64748b;
@@ -65,7 +65,7 @@ def _build_css(running_header: str = DEFAULT_HEADER, footer_author: str = DEFAUL
   }}
   @bottom-left {{
     content: "Page " counter(page) " of " counter(pages) "  ·  {ftr}";
-    font-family: "FreeSans", "Liberation Sans", sans-serif;
+    font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
     font-size: 6.9pt;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.015em;
@@ -108,7 +108,7 @@ html, body {{
   padding: 0;
   background: #ffffff;
   color: #1e293b;
-  font-family: "FreeSerif", "Liberation Serif", Georgia, serif;
+  font-family: "Liberation Serif", "DejaVu Serif", Georgia, serif;
   font-size: 9.25pt;
   line-height: 1.44;
   font-kerning: normal;
@@ -116,6 +116,16 @@ html, body {{
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }}
+
+sub, sup {{
+  font-size: 0.74em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}}
+
+sup {{ top: -0.45em; }}
+sub {{ bottom: -0.22em; }}
 
 /* Title masthead */
 .title-block {{
@@ -128,7 +138,7 @@ html, body {{
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 7.2pt;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -145,8 +155,8 @@ html, body {{
 }}
 
 .title-block h1 {{
-  font-family: "FreeSerif", "Liberation Serif", Georgia, serif;
-  font-size: 17.5pt;
+  font-family: "Liberation Serif", "DejaVu Serif", Georgia, serif;
+  font-size: 17.0pt;
   font-weight: 700;
   line-height: 1.18;
   letter-spacing: -0.015em;
@@ -157,7 +167,7 @@ html, body {{
 }}
 
 .meta-strip {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 7.6pt;
   line-height: 1.42;
   color: #334155;
@@ -201,7 +211,7 @@ html, body {{
 }}
 
 .abstract-box h2 {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 7.6pt;
   font-weight: 700;
   letter-spacing: 0.11em;
@@ -243,7 +253,7 @@ html, body {{
 
 .findings-strip-title {{
   grid-column: 1 / -1;
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 6.8pt;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -257,7 +267,7 @@ html, body {{
 .finding-cell {{
   padding: 5.5pt 7.5pt;
   border-right: 0.45pt solid #e2e8f0;
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
 }}
 
 .finding-cell:last-child {{
@@ -274,8 +284,8 @@ html, body {{
 }}
 
 .finding-val {{
-  font-family: "DejaVu Sans Mono", "FreeMono", monospace;
-  font-size: 9.1pt;
+  font-family: "Liberation Mono", "DejaVu Sans Mono", monospace;
+  font-size: 8.8pt;
   font-weight: 700;
   color: #0f172a;
   font-variant-numeric: tabular-nums;
@@ -291,7 +301,7 @@ html, body {{
 
 /* Headings */
 h1 {{
-  font-family: "FreeSerif", "Liberation Serif", Georgia, serif;
+  font-family: "Liberation Serif", "DejaVu Serif", Georgia, serif;
   font-size: 16.5pt;
   font-weight: 700;
   color: #0f172a;
@@ -303,7 +313,7 @@ h1 {{
 }}
 
 h2 {{
-  font-family: "FreeSerif", "Liberation Serif", Georgia, serif;
+  font-family: "Liberation Serif", "DejaVu Serif", Georgia, serif;
   font-size: 12.6pt;
   font-weight: 700;
   line-height: 1.25;
@@ -316,7 +326,7 @@ h2 {{
 }}
 
 h3 {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 9.4pt;
   font-weight: 700;
   line-height: 1.3;
@@ -328,7 +338,7 @@ h3 {{
 }}
 
 h4 {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 8.6pt;
   font-weight: 700;
   color: #334155;
@@ -375,7 +385,7 @@ a {{
 
 /* Inline code and code blocks */
 code {{
-  font-family: "DejaVu Sans Mono", "FreeMono", monospace;
+  font-family: "Liberation Mono", "DejaVu Sans Mono", monospace;
   font-size: 0.79em;
   font-variant-numeric: tabular-nums;
   background: #f1f5f9;
@@ -394,7 +404,7 @@ h1 code, h2 code, h3 code {{
 }}
 
 pre {{
-  font-family: "DejaVu Sans Mono", "FreeMono", monospace;
+  font-family: "Liberation Mono", "DejaVu Sans Mono", monospace;
   font-size: 7.4pt;
   line-height: 1.38;
   background: #f8fafc;
@@ -420,7 +430,7 @@ table {{
   border-collapse: collapse;
   width: 100%;
   margin: 8.5pt 0 10.5pt 0;
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 7.2pt;
   line-height: 1.31;
   font-variant-numeric: tabular-nums;
@@ -539,7 +549,7 @@ figure img {{
 }}
 
 figcaption {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 7.55pt;
   line-height: 1.36;
   color: #334155;
@@ -587,7 +597,7 @@ blockquote p:last-child {{
 }}
 
 .references-section > ol {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 7.7pt;
   line-height: 1.38;
   color: #334155;
@@ -608,7 +618,7 @@ blockquote p:last-child {{
 
 /* Provenance footer */
 .provenance {{
-  font-family: "FreeSans", "Liberation Sans", sans-serif;
+  font-family: "Liberation Sans", "DejaVu Sans", sans-serif;
   font-size: 6.9pt;
   line-height: 1.38;
   color: #64748b;
@@ -640,8 +650,8 @@ def _extract_running_chrome(md_text: str) -> tuple[str, str, str]:
     ver_match = re.search(r"\bPreprint\s+(v\d+(?:\.\d+)*)\b", md_text)
     doi_match = re.search(r"(10\.\d{4,9}/[^\s)`\]>,;]+)", md_text)
     author_match = re.search(r"^Author:\s*([^\n(]+)", md_text, flags=re.MULTILINE)
-    version = ver_match.group(1) if ver_match else "v1.4"
-    doi = doi_match.group(1).rstrip(".") if doi_match else "10.5281/zenodo.25264111"
+    version = ver_match.group(1) if ver_match else "v1.5"
+    doi = doi_match.group(1).rstrip(".") if doi_match else "10.5281/zenodo.25264110"
     full_author = author_match.group(1).strip() if author_match else DEFAULT_META_AUTHOR
     short_author = DEFAULT_FOOTER_AUTHOR if "Felix Gonzalez" in full_author else full_author
     header = f"CellGemma Multi-Tissue Audit · Preprint {version} · DOI {doi}"
@@ -658,9 +668,9 @@ def _looks_numeric(cell_text: str) -> bool:
         return True
     if s in {"—", "-", "–", "NS", "N/A", "n/a", "null", "FALSA", "CI"}:
         return True
-    if re.match(r"^(?:[+−\-<>≤≥~≈]?\d|[+\-−]?\.\d|\[\s*[+−\-]?\d|\d+(?:\.\d+)?\s*(?:%|pp|bp|µM|n=))", s):
+    if re.match(r"^(?:[+−\-<>≤≥~≈]?\d|[+\-−]?\.\d|\[\s*[+−\-]?\d|\d+(?:\.\d+)?\s*(?:%|pp|bp|µM|μM|n=))", s):
         return True
-    if re.match(r"^(?:p|q|q_BH)\s*[<>=]", s):
+    if re.match(r"^(?:p|q|q_BH|qBH|q_activas|qactivas)\s*[<>=]", s):
         return True
     return False
 
@@ -737,6 +747,38 @@ def _format_figcaptions(body: str) -> str:
     return re.sub(r"<figcaption>(Figure\s+\d+\.)", bold_lead, body)
 
 
+def _normalize_scientific_glyphs(body: str) -> str:
+    """Normalize micro signs, stray LaTeX escapes, and prose q_BH subscripts."""
+    parts = re.split(
+        r"(<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<a\b[^>]*>.*?</a>|<[^>]+>)",
+        body,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    for idx, chunk in enumerate(parts):
+        if not chunk:
+            continue
+        lower = chunk.lower()
+        if lower.startswith(("<pre", "<a")):
+            continue
+        if lower.startswith("<code"):
+            chunk = chunk.replace("\u00b5", "\u03bc")
+            chunk = re.sub(r"~\\mu\s*M\b", " \u03bcM", chunk)
+            chunk = chunk.replace(r"~\mu", " \u03bc")
+            chunk = chunk.replace(r"q\_BH", "q_BH").replace(r"\_BH", "_BH")
+            parts[idx] = chunk
+            continue
+        if chunk.startswith("<"):
+            continue
+        chunk = chunk.replace("\u00b5", "\u03bc")
+        chunk = re.sub(r"~?\\mu\s*M\b", " \u03bcM", chunk)
+        chunk = chunk.replace(r"~\mu", " \u03bc")
+        chunk = re.sub(r"\bq(?:\\)?_BH\b", "q<sub>BH</sub>", chunk)
+        chunk = chunk.replace(r"\_BH", "<sub>BH</sub>")
+        chunk = re.sub(r"\\theta\b", "\u03b8", chunk)
+        parts[idx] = chunk
+    return "".join(parts)
+
+
 def _autolink_urls(body: str) -> str:
     """Wrap bare https:// URLs in anchors and bind 'Figure N' without altering code spans."""
     parts = re.split(r"(<(?:a|code|pre)\b[^>]*>.*?</(?:a|code|pre)>|<[^>]+>)", body, flags=re.DOTALL | re.IGNORECASE)
@@ -764,33 +806,45 @@ def _build_findings_strip(md_text: str) -> str:
     # Only populate cells whose exact strings are verified in the manuscript text.
     cells: list[tuple[str, str, str]] = []
 
-    dom_m = re.search(r"across four biological domains \(`?n = (\d+)`?[^)]*\)", md_text)
-    if dom_m:
-        cells.append(("Official Audit Scope", f"n = {dom_m.group(1)}", "60+35+39+95 prereg. (excl. 155 new union80)"))
+    if re.search(
+        r"four held-out domains:\s*K562\s*\(n=61[^)]*\),\s*HepG2\s*\(n=35\),\s*hTERT-RPE1\s*\(n=39\),\s*and\s*Tahoe-100M A549\s*\(n=95",
+        md_text,
+    ):
+        cells.append(("Preregistered Scope", "n = 230 (229 paired)", "K562 61/60 · HepG2 35 · RPE1 39 · Tahoe 95/94"))
+    else:
+        dom_m = re.search(r"across four biological domains \(`?n = (\d+)`?[^)]*\)", md_text)
+        if dom_m:
+            cells.append(
+                ("Official Audit Scope", f"n = {dom_m.group(1)}", "60+35+39+95 prereg. (excl. 155 new union80)")
+            )
 
     k562_m = re.search(
-        r"K562 \(`?bf16`?\)[\s\S]{0,140}?(\+5\.22 pp)[\s\S]{0,40}?(q_BH\s*=\s*4\.84\s*×\s*10⁻⁵)", md_text
+        r"K562\s*\(`?bf16`?[\s\S]{0,60}?(\+5\.22 pp)[\s\S]{0,55}?(?:q_BH|q<sub>BH</sub>)\s*=\s*4\.84\s*×\s*10⁻⁵",
+        md_text,
     )
-    tahoe_m = re.search(r"Tahoe-100M A549 \(`?NF4`?\)[\s\S]{0,80}?(\+9\.41 pp)", md_text)
+    tahoe_m = re.search(r"Tahoe(?:-100M A549)?\s*\(`?NF4`?[\s\S]{0,60}?(\+9\.41 pp)", md_text)
     if k562_m and tahoe_m:
         cells.append(
-            ("3-Cell Consensus Gain", "+5.22 / +9.41 pp", "K562 bf16 · Tahoe NF4 (3c vs 1c)"),
+            ("3-Cell Consensus vs 1c", "+5.22 / +9.41 pp", "K562 bf16 · Tahoe NF4 (zero-shot 3×2)"),
         )
 
     did_m = re.search(r"(\+1\.75 pp)[\s\S]{0,120}?(p\s*=\s*1\.93\s*×\s*10⁻⁴)", md_text)
     if did_m:
-        cells.append(("Tahoe DiD (n = 94)", did_m.group(1), "3×2 vs 1×6 · " + did_m.group(2)))
+        p_lbl = re.sub(r"\s*=\s*", " = ", did_m.group(2))
+        cells.append(("Tahoe DiD (n = 94)", did_m.group(1), f"3×2 vs 1×6 · exact {p_lbl}"))
     else:
         ctrl_m = re.search(r"3-cell diversity \(`3×2`\).*?(\+1\.26 pp)", md_text)
         if ctrl_m:
             cells.append(("Matched Control (M = 6)", ctrl_m.group(1), "3×2 vs 1×6 · n = 94 Tahoe drugs"))
 
-    if "SUELO_DESCARTADO" in md_text:
+    if "CONSENSO_ES_ECO" in md_text and "SUELO_DESCARTADO" in md_text:
+        cells.append(("Mechanistic Boundaries", "Echo Not Ruled Out", "top-1000 Tahoe bf16 0.118 · SUELO_DESCARTADO"))
+    elif "SUELO_DESCARTADO" in md_text:
         cells.append(("Decoder Floor Audit", "SUELO_DESCARTADO", "RISK §31 · all 10 ρ(clip, margin) > 0"))
     else:
-        can_m = re.search(r"86\.14 %", md_text)
+        can_m = re.search(r"86\.14\s*%", md_text)
         if can_m:
-            cells.append(("Canonical SMILES (NF4)", "86.14 %", "3c accuracy · n = 95 Tahoe drugs"))
+            cells.append(("Canonical SMILES (NF4)", "86.14%", "3c accuracy · n = 95 Tahoe drugs"))
 
     if len(cells) < 3:
         return ""
@@ -846,6 +900,48 @@ def _structure_document(body: str, md_text: str) -> str:
     body = _wrap_section_class(body, r"5\.\s+Limitations", "limitations-section")
     body = _wrap_section_class(body, r"\d+\.\s+References", "references-section")
     return body
+
+
+def check_extracted_text(extracted_text: str) -> list[str]:
+    """Return any glyph-corruption or Abstract parenthesis-balance violations in extracted text."""
+    errors: list[str] = []
+    forbidden_literals = (
+        (r"\theta", "found literal \\theta (dotted-zero OCR or unrendered LaTeX)"),
+        ("RPEI", "found RPEI instead of RPE1"),
+        (r"\_BH", "found escaped \\_BH"),
+        (r"~\mu", "found unrendered ~\\mu escape"),
+    )
+    for token, msg in forbidden_literals:
+        if token in extracted_text:
+            errors.append(msg)
+    if re.search(r"\bPearson\s+A\b", extracted_text):
+        errors.append("found 'Pearson A' instead of 'Pearson Δ'")
+    if re.search(r"\bp\(\s*clip\s*,", extracted_text):
+        errors.append("found 'p(clip,' instead of 'ρ(clip,'")
+    if re.search(r"(?:vs|single-cell|control)\s+1\s+6\b", extracted_text):
+        errors.append("found collapsed '1 6' instead of '1×6'")
+
+    abs_m = re.search(
+        r"\bAbstract\b\s+(.*?)\s+(?:Key Audited Findings\b|1\.\s+Introduction\b)",
+        extracted_text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    if not abs_m:
+        errors.append("could not locate Abstract block in extracted text")
+    else:
+        abs_body = abs_m.group(1)
+        depth = 0
+        for ch in abs_body:
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth < 0:
+                    errors.append("unbalanced closing parenthesis ')' in Abstract")
+                    break
+        if depth != 0:
+            errors.append(f"unbalanced parentheses in Abstract (net depth {depth})")
+    return errors
 
 
 def build_provenance(repo_root: pathlib.Path, chrome: str | None) -> str:
@@ -918,6 +1014,7 @@ def render_html(md_path: pathlib.Path, repo_root: pathlib.Path, title: str, prov
     text = re.sub(r"!\[([^\]]*)\]\(([^)]+\.png)\)", embed_img, raw_text)
     body = markdown.markdown(text, extensions=["tables", "fenced_code"])
     body = _format_figcaptions(body)
+    body = _normalize_scientific_glyphs(body)
     body = _style_tables(body)
     body = _autolink_urls(body)
     if provenance:
