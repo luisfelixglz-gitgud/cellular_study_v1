@@ -343,6 +343,11 @@ computed here and `bf16` and `NF4` are kept strictly in separate FDR families:
 
 *†Per-target Pearson Δ JSONs for HepG2 and RPE1 (`out/confirmacion_{hepg2,rpe1}_{nf4,bf16}.json`) are not stored in this Linux audit environment (`BLOQUEADO_ARCHIVO_AUSENTE`, `RISK §38.4`), blocking HepG2/RPE1 IQRs, RPE1 Wilcoxon `p`, and a homogeneous `m = 3` `bf16` family.*
 
+As a cross-precision multiplicity sensitivity check (not the primary family), applying a factor of 3
+to the K562 `bf16` sign test yields `p_adj = 0.0296` (BH, Holm, and Bonferroni alike), leaving K562
+below 0.05; across the three lines under BH (`m = 3`), HepG2 remains above 0.05
+(q<sub>BH</sub> = 0.0614; Holm = 0.0819) and RPE1 remains non-significant (0.3368).
+
 The defensible headline is: *"my configuration of CellGemma passes the exact sign test in K562
 (`bf16` `m = 1`, `p = 0.0099`), misses multiplicity in HepG2 (`NF4` `m = 2`, q<sub>BH</sub> `=
 0.0819`), and fails with an inverted sign in RPE1 (`−0.0158` vs `+0.048`, q<sub>BH</sub> `=
