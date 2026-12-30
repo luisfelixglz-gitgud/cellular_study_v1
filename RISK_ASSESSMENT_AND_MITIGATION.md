@@ -3454,15 +3454,15 @@ Se migraron los 10 scripts pendientes (`confirm_truncation.py`, `margin_by_cell.
 
 Anexo estrictamente aditivo (las secciones `§1–§37` permanecen intactas) que consolida las verificaciones sobre los JSON locales en disco, las definiciones del arnés y las brechas declaradas como `BLOQUEADO_ARCHIVO_AUSENTE`:
 
-### 38.1 Multiplicidad `q_BH` (`m = 3`) del endpoint primario CRISPRi y contraste contra `Table A.5` / `Table A.9` (`[paper M.2.2, Table M.4]`)
+### 38.1 Multiplicidad separada por precisión (`K562 bf16 m = 1`; `HepG2/RPE1 NF4 m = 2`) del endpoint primario CRISPRi y contraste contra `Table A.5` / `Table A.9` (`[paper M.2.2, Table M.4]`)
 
-En `cellgemma-report.pdf` (`doi:10.64898/2026.12.02.770332v1`), las tablas `Table A.5` y `Table A.9` reportan la **media (± s.e.m.)** de `Pearson Δ` calculada sobre **micro-pseudobulks de `k = 3` células** agrupadas por `k`-means balanceado en espacio PCA de 50 dimensiones (`Section M.2.2`, `Table M.4`; profundidad objetivo `12,142` seguida de `log1p`). Nuestra auditoría evalúa una fila de verdad por condición (`log_of_mean` en `K562_gwps_raw_bulk_01.h5ad`; `mean_of_log` sobre todas las células de la condición en `nadig24_hepg2_preprocessed.h5ad` y `replogle22_rpe1_preprocessed.h5ad`) y reporta la **mediana no paramétrica** de las diferencias pareadas por diana. Ajustando por multiplicidad (`Benjamini-Hochberg`, `m = 3`) la prueba primaria prerregistrada (prueba exacta binomial bilateral de signos, sin mezclar muestras entre `bf16` y `NF4`):
+En `cellgemma-report.pdf` (`doi:10.64898/2026.12.02.770332v1`), las tablas `Table A.5` y `Table A.9` reportan la **media (± s.e.m.)** de `Pearson Δ` calculada sobre **micro-pseudobulks de `k = 3` células** agrupadas por `k`-means balanceado en espacio PCA de 50 dimensiones (`Section M.2.2`, `Table M.4`; profundidad objetivo `12,142` seguida de `log1p`). Nuestra auditoría evalúa una fila de verdad por condición (`log_of_mean` en `K562_gwps_raw_bulk_01.h5ad`; `mean_of_log` sobre todas las células de la condición en `nadig24_hepg2_preprocessed.h5ad` y `replogle22_rpe1_preprocessed.h5ad`) y reporta la **mediana no paramétrica** de las diferencias pareadas por diana. Respetando estrictamente `RISK §5.1` (sin mezclar `bf16` y `NF4` en la misma familia BH-FDR), la prueba primaria prerregistrada (prueba exacta binomial bilateral de signos) se reporta en dos familias separadas: **`K562 bf16` (`m = 1`, `p` crudo = `0.0099`)** y **`HepG2 + RPE1 NF4` (`m = 2`, `q_BH = 0.0819 / 0.3368`)**. Una familia homogénea `m = 3` en `bf16` queda **`BLOQUEADO_ARCHIVO_AUSENTE`** hasta leer `out/confirmacion_{hepg2,rpe1}_bf16.json`.
 
-| Línea CRISPRi | Precisión lote | `n` | Margen mediano `[Q25, Q75]` (IQR) | Victorias | Signo exacto bilateral `p` | `q_BH` (`m = 3`) | Wilcoxon bilateral `p` (método) | Publicado `Table A.5`/`A.9` (`CG − MS`, media `k = 3`) | Razón / relación |
+| Línea CRISPRi | Familia FDR (precisión) | `n` | Margen mediano `[Q25, Q75]` (IQR) | Victorias | Signo exacto bilateral `p` | `q_BH` (familia) | Wilcoxon bilateral `p` (método) | Publicado `Table A.5`/`A.9` (`CG − MS`, media `k = 3`) | Razón / relación |
 | :--- | :---: | ---: | :---: | ---: | ---: | ---: | :---: | :---: | :---: |
-| `K562` (`confirmacion_tope400.json`) | `bf16` | 61 | **`+0.0144`** `[-0.0021, +0.0311]` (`0.0332`) | `41/61` | `0.009853` (`0.0099`) | **`0.0296`** | `1.169e-5` (exacto, `W = 360.0`) | `0.453 − 0.337 = +0.116` | **`8.04×`** (`8.06×` sobre `+0.0144`) |
-| `HepG2` (`§23.1`) | `NF4` | 35 | **`+0.0109`** (`BLOQUEADO_ARCHIVO_AUSENTE` IQR) | `24/35` | `0.040960` (`0.0410`) | **`0.0614` (NS)** | `0.0015` (`§23.1`) | `0.569 − 0.481 = +0.088` | **`8.07×`** (`0.088 / 0.0109`) |
-| `hTERT-RPE1` (`§23.2`) | `NF4` | 39 | **`-0.0158`** (`BLOQUEADO_ARCHIVO_AUSENTE` IQR) | `16/39` | `0.336784` (`0.3368`) | **`0.3368` (NS)** | `BLOQUEADO_ARCHIVO_AUSENTE` | `0.605 − 0.557 = +0.048` | **Inversión de signo** (`+0.048` vs `-0.0158`) |
+| `K562` (`confirmacion_tope400.json`) | `bf16` (`m = 1`) | 61 | **`+0.0144`** (`+0.01443`) `[-0.0021, +0.0311]` (`0.0332`) | `41/61` | `0.009853` (`0.0099`) | — (`m = 1`, crudo `0.0099`) | `1.169e-5` (exacto, `W = 360.0`) | `0.453 − 0.337 = +0.116` | **`8.06×`** (`8.04×` sobre `+0.01443`) |
+| `HepG2` (`§23.1`) | `NF4` (`m = 2`) | 35 | **`+0.0109`** (`BLOQUEADO_ARCHIVO_AUSENTE` IQR) | `24/35` | `0.040960` (`0.0410`) | **`0.0819` (NS)** | `0.0015` (`§23.1`) | `0.569 − 0.481 = +0.088` | **`8.07×`** (`0.088 / 0.0109`) |
+| `hTERT-RPE1` (`§23.2`) | `NF4` (`m = 2`) | 39 | **`-0.0158`** (`BLOQUEADO_ARCHIVO_AUSENTE` IQR) | `16/39` | `0.336784` (`0.3368`) | **`0.3368` (NS)** | `BLOQUEADO_ARCHIVO_AUSENTE` | `0.605 − 0.557 = +0.048` | **Inversión de signo** (`+0.048` vs `-0.0158`) |
 
 ### 38.2 Exclusiones exactas, cobertura retenida (`IQR`), `mean-shift` canónico y `p_ρ` de `tahoe_bf16`
 
@@ -3504,5 +3504,11 @@ Extraídas directamente del campo `stop_reason` serializado por `scripts/generat
 - **Archivos declarados `BLOQUEADO_ARCHIVO_AUSENTE` en el entorno Linux de auditoría (residen únicamente en la máquina Windows del propietario):**
   1. `out/holdout_k562_cellidx_nf4/*.json` (bloquea tasas de parada de `K562 NF4` y `precision_jaccard_paired.py` en `K562`).
   2. `out/decoder_floor_reports/level_b_k562_nf4.json` y `out/decoder_floor_reports/level_a_*.json` (medianas registradas en `§31.5–§31.6`; IQR por diana de `k562_nf4` ausente localmente).
-  3. `out/confirmacion_hepg2_nf4.json`, `out/confirmacion_rpe1_nf4.json`, `out/confirmacion_hepg2_bf16.json`, `out/confirmacion_rpe1_bf16.json` (medianas `+0.0109` y `-0.0158` registradas en `§23.1–§23.2`; IQRs por diana de `Pearson Δ` en `HepG2`/`RPE1` y `p` Wilcoxon de `RPE1` ausentes localmente).
+  3. `out/confirmacion_hepg2_nf4.json`, `out/confirmacion_rpe1_nf4.json`, `out/confirmacion_hepg2_bf16.json`, `out/confirmacion_rpe1_bf16.json` (medianas `+0.0109` y `-0.0158` registradas en `§23.1–§23.2`; IQRs por diana de `Pearson Δ` en `HepG2`/`RPE1`, `p` Wilcoxon de `RPE1` y familia homogénea `bf16 m = 3` ausentes localmente).
+
+### 38.5 Notas fechadas de auditoría `v1.5` (2026-12-30)
+
+- **Jerarquía `umbral` / `top-1000` fijada *post-hoc* (`RISK §32.2`):** el prerregistro original (`§32.2`) definió ambas variantes (`umbral >= 90 %` y `top-1000`) en pie de igualdad sin designar a `umbral` como primario ni a `top-1000` como diagnóstico secundario; la jerarquía interpretativa entre ambos modos fue establecida *post-hoc* tras observar los resultados, por lo que `PREPRINT_DRAFT.md` §3.13 presenta ambos con ese matiz explícito.
+- **Reubicación de línea en `scripts/build_preprint_pdf.py` (`RISK §37` punto 3):** tras la incorporación de `_normalize_scientific_glyphs` y `check_extracted_text` en `PR #149`, la etiqueta `<meta name="author" content="{safe_author}" />` referenciada originalmente en `RISK §37` punto 3 como `scripts/build_preprint_pdf.py:931` se ubica ahora en `scripts/build_preprint_pdf.py:1027`.
+
 

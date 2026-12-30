@@ -19,9 +19,9 @@ report an independent, preregistered audit of CellGemma (`google/cellgemma-e4b` 
 single-cell-only genes), HepG2 (n=35), hTERT-RPE1 (n=39), and Tahoe-100M A549 (n=95 unseen drugs at
 5.0 μM, 24 h 3D spheroid villages, DMSO vehicle; n=94 paired in M=6 after Daidzin yielded 5/6 usable
 replicates). On the CRISPRi primary endpoint (exact two-sided binomial sign test on condition-level
-Pearson Δ versus mean-shift, m=3 Benjamini-Hochberg), K562 passes (41/61, median +0.0144, p=0.0099,
-q<sub>BH</sub>=0.0296), HepG2 fails multiplicity (24/35, +0.0109, sign p=0.0410,
-q<sub>BH</sub>=0.0614; paired Wilcoxon p=0.0015), and RPE1 fails with inverted sign (16/39, −0.0158,
+Pearson Δ versus mean-shift, precision-separated FDR), K562 bf16 passes (m=1: 41/61, median +0.0144,
+p=0.0099), whereas in NF4 (m=2) HepG2 fails multiplicity (24/35, +0.0109, sign p=0.0410,
+q<sub>BH</sub>=0.0819; paired Wilcoxon p=0.0015) and RPE1 fails with inverted sign (16/39, −0.0158,
 p=0.3368, q<sub>BH</sub>=0.3368), diverging eightfold from Table A.5/A.9 k=3 micro-pseudobulk means
 in K562 and HepG2.
 
@@ -99,9 +99,9 @@ My contribution is threefold and deliberately modest:
 
 1. An independent, preregistered margin against the mean-shift prior on the official held-out
    split across four biological domains (K562, HepG2, hTERT-RPE1, and Tahoe-100M A549), including
-   `m = 3` Benjamini-Hochberg multiplicity correction on the CRISPRi primary endpoint, full `bf16`
-   batches for HepG2 and RPE1, and `n = 80` `NF4` expansions (`union80`, with non-random sampling
-   caveats and failure modes reported alongside the wins).
+   precision-separated Benjamini-Hochberg multiplicity correction on the CRISPRi primary endpoint,
+   full `bf16` batches for HepG2 and RPE1, and `n = 80` `NF4` expansions (`union80`, with non-random
+   sampling caveats and failure modes reported alongside the wins).
 2. An independent measurement of named-list instability on a second axis — the identity of the
    control cell in the prompt — in two numerical precisions and four biological domains. This
    **confirms** the phenomenon Lee (2026) reports; it does not resolve it.
@@ -271,7 +271,8 @@ The cap is retained for comparability with the preregistered test, and confers n
 
 Statistics are non-parametric throughout: medians and interquartile ranges (`IQR`, `[Q25, Q75]`);
 two-sided exact binomial sign test as the preregistered primary for CRISPRi Pearson Δ margins
-(adjusted via Benjamini-Hochberg `m = 3` in §3.1); Wilcoxon signed-rank
+(precision-separated Benjamini-Hochberg in §3.1: `K562 bf16` `m = 1`, `HepG2/RPE1 NF4` `m = 2`);
+Wilcoxon signed-rank
 (`biolab.recovery.wilcoxon_signed_rank`, reporting exact vs asymptotic normal method explicitly)
 and Mann-Whitney U as secondary; Benjamini-Hochberg FDR (`biolab/analytics.py:bh_fdr`, written
 q<sub>BH</sub>) over the real family of tests inside each precision and section; Spearman rank
@@ -314,38 +315,42 @@ chem`, not `pip install .[chem]`) and is **not installed** in the Linux CPU audi
 
 ## 3. Results
 
-### 3.1 Primary CRISPRi endpoint (`m = 3` BH-FDR) and comparison with CellGemma `Table A.5` / `Table A.9`
+### 3.1 Primary CRISPRi endpoint (precision-separated FDR) and comparison with CellGemma `Table A.5` / `Table A.9`
 
 Batch `holdout_k562_oficial`, `bf16`, single control cell, six replicates, 61/61 targets and
 366/366 usable replicates. The preregistered primary endpoint — two-sided exact binomial sign test
 on the paired Pearson Δ margin against the cell-line mean-shift, threshold 39 wins, α = 0.05 —
-gives **41/61 wins, p = 0.0099** (`q<sub>BH</sub> = 0.0296` across the three CRISPRi lines below),
-median paired margin **+0.0144** (`[−0.0021, +0.0311]`, IQR `0.0332`), exact Wilcoxon signed-rank
-**p = 1.169 × 10⁻⁵** (`W = 360.0`; `RISK §9.2, §38.1`). The secondary endpoint, DEG R² at `k = 20`
-on absolute profiles, gives 36/61 wins and Wilcoxon signed-rank p = 0.0303, with a median margin of
-+0.0061 against a published difference of +0.024 `[paper Table M.2, cell 3]` (`RISK §15.2`).
+gives **41/61 wins, p = 0.0099** (unadjusted single-test `bf16` family, `m = 1`), median paired
+margin **+0.0144** (`+0.01443` unrounded; `[−0.0021, +0.0311]`, IQR `0.0332`), exact Wilcoxon
+signed-rank **p = 1.169 × 10⁻⁵** (`W = 360.0`; `RISK §9.2, §38.1`). The secondary endpoint, DEG R²
+at `k = 20` on absolute profiles, gives 36/61 wins and Wilcoxon signed-rank p = 0.0303, with a
+median margin of +0.0061 against a published difference of +0.024 `[paper Table M.2, cell 3]`
+(`RISK §15.2`).
 
-**Comparison across all three CRISPRi lines against CellGemma `Table A.5` / `Table A.9` (`m = 3`
-BH-FDR on the exact two-sided binomial sign test; `bf16` and `NF4` never pooled, `RISK §38.1`):**
-CellGemma reports *means (± s.e.m.)* over `k = 3` balanced PCA micro-pseudobulks `[paper M.2.2,
-Table M.4]`, whereas I evaluate a single condition-level bulk or pseudobulk profile per target and
-report *medians*:
+**Comparison across all three CRISPRi lines against CellGemma `Table A.5` / `Table A.9`
+(precision-separated FDR families per `RISK §5.1`: `K562 bf16` `m = 1`, `HepG2 + RPE1 NF4` `m = 2`;
+`RISK §38.1`):** CellGemma reports *means (± s.e.m.)* over `k = 3` balanced PCA micro-pseudobulks
+`[paper M.2.2, Table M.4]`, whereas I evaluate a single condition-level bulk or pseudobulk profile
+per target and report *medians*. Because `out/confirmacion_{hepg2,rpe1}_bf16.json` are absent from
+this audit environment (`BLOQUEADO_ARCHIVO_AUSENTE`), a homogeneous `m = 3` `bf16` family cannot be
+computed here and `bf16` and `NF4` are kept strictly in separate FDR families:
 
-| CRISPRi line | Batch precision | `n` | Median margin `[Q25, Q75]` (IQR) | Wins | Exact sign test `p` | q<sub>BH</sub> (`m = 3`) | Wilcoxon `p` (method) | Published `Table A.5`/`A.9` (`CG − MS`, mean `k = 3`) | Ratio / relation |
+| CRISPRi line | FDR family (precision) | `n` | Median margin `[Q25, Q75]` (IQR) | Wins | Exact sign test `p` | q<sub>BH</sub> (family) | Wilcoxon `p` (method) | Published `Table A.5`/`A.9` (`CG − MS`, mean `k = 3`) | Ratio / relation |
 |---|---|---:|---|---:|---:|---:|---|---|---|
-| K562 | `bf16` | 61 | **+0.0144** `[−0.0021, +0.0311]` (0.0332) | 41/61 | 0.0099 | **0.0296** | 1.169 × 10⁻⁵ (exact) | `0.453 − 0.337 = +0.116` | **8.04×** (`8.06×` rounded) |
-| HepG2 `inter35` | `NF4` | 35 | **+0.0109** (IQR: *unavailable*†) | 24/35 | 0.0410 | 0.0614 (NS) | 0.0015 (`RISK §23.1`) | `0.569 − 0.481 = +0.088` | **8.07×** |
-| hTERT-RPE1 `inter39` | `NF4` | 39 | **−0.0158** (IQR: *unavailable*†) | 16/39 | 0.3368 | 0.3368 (NS) | *unavailable*† | `0.605 − 0.557 = +0.048` | **Sign inversion** |
+| K562 | `bf16` (`m = 1`) | 61 | **+0.0144** `[−0.0021, +0.0311]` (0.0332) | 41/61 | **0.0099** | — (`m = 1`, raw `0.0099`) | 1.169 × 10⁻⁵ (exact) | `0.453 − 0.337 = +0.116` | **8.06×** (`8.04×` on `+0.01443`) |
+| HepG2 `inter35` | `NF4` (`m = 2`) | 35 | **+0.0109** (IQR: *unavailable*†) | 24/35 | 0.0410 | 0.0819 (NS) | 0.0015 (`RISK §23.1`) | `0.569 − 0.481 = +0.088` | **8.07×** |
+| hTERT-RPE1 `inter39` | `NF4` (`m = 2`) | 39 | **−0.0158** (IQR: *unavailable*†) | 16/39 | 0.3368 | 0.3368 (NS) | *unavailable*† | `0.605 − 0.557 = +0.048` | **Sign inversion** |
 
-*†Per-target Pearson Δ JSONs for HepG2 and RPE1 (`confirmacion_{hepg2,rpe1}_{nf4,bf16}.json`) are not stored in this Linux audit environment (`BLOQUEADO_ARCHIVO_AUSENTE`, `RISK §38.4`).*
+*†Per-target Pearson Δ JSONs for HepG2 and RPE1 (`out/confirmacion_{hepg2,rpe1}_{nf4,bf16}.json`) are not stored in this Linux audit environment (`BLOQUEADO_ARCHIVO_AUSENTE`, `RISK §38.4`), blocking HepG2/RPE1 IQRs, RPE1 Wilcoxon `p`, and a homogeneous `m = 3` `bf16` family.*
 
-The defensible headline is: *"my configuration of CellGemma passes the exact sign test after
-`m = 3` multiplicity correction in K562 (`q<sub>BH</sub> = 0.0296`), misses multiplicity in HepG2
-(`q<sub>BH</sub> = 0.0614`), and fails with an inverted sign in RPE1 (`−0.0158` vs `+0.048`), with
-K562 and HepG2 margins roughly eightfold smaller than CellGemma's `k = 3` pseudobulk means"* —
-never *"I reproduced the report"*. Twenty K562 targets lose, including all three mitoribosomal
-targets in the batch; DepMap essentiality does not explain the losses (Spearman ρ = −0.1672,
-p = 0.2018, n = 60, `RISK §35.4` — an absence of power, not an absence of effect).
+The defensible headline is: *"my configuration of CellGemma passes the exact sign test in K562
+(`bf16` `m = 1`, `p = 0.0099`), misses multiplicity in HepG2 (`NF4` `m = 2`, q<sub>BH</sub> `=
+0.0819`), and fails with an inverted sign in RPE1 (`−0.0158` vs `+0.048`, q<sub>BH</sub> `=
+0.3368`), with K562 (`8.06×`) and HepG2 (`8.07×`) margins roughly eightfold smaller than
+CellGemma's `k = 3` pseudobulk means"* — never *"I reproduced the report"*. Twenty K562 targets
+lose, including all three mitoribosomal targets in the batch; DepMap essentiality does not explain
+the losses (Spearman ρ = −0.1672, p = 0.2018, n = 60, `RISK §35.4` — an absence of power, not an
+absence of effect).
 
 The K562 margin shows no statistically significant dependence on control cell 0 (per-cell medians
 +0.0066, +0.0039, +0.0062 in `bf16`; all pairwise Wilcoxon q<sub>BH</sub> ≥ 0.133; `RISK §15.1`),
@@ -504,7 +509,7 @@ limitation vs K562).
 
 - **Global Pearson Δ (`NF4`, `RISK §23.1, §33.3, §38.1`):** model 0.4238 vs mean-shift 0.4157,
   median margin **+0.0109**, **24/35 wins**, **Wilcoxon p = 0.0015**, exact two-sided binomial
-  **sign test p = 0.0410** (**q<sub>BH</sub> = 0.0614 across `m = 3` CRISPRi lines, NS**;
+  **sign test p = 0.0410** (**q<sub>BH</sub> = 0.0819 across `NF4` `m = 2` CRISPRi lines, NS**;
   excluding `MT-*` and ribosomal genes: +0.0057, 22/35, Wilcoxon p = 0.0115). Each control cell
   alone loses on global Pearson Δ (`c0 −0.0096`, `c1 −0.0018`, `c2 −0.0103`).
 - **`inter35 NF4` (`n = 35`, `n_c3 = 156.0 [107.5, 203.5]` vs `n_c1 = 221.0 [159.5, 322.0]`):** `3c`
@@ -547,7 +552,7 @@ fails the preregistered primary whole-profile endpoint, all filtered consensus r
 exploratory, post-hoc subgroup analyses (Limitation 3).**
 
 - **Primary endpoint — global Pearson Δ, unfiltered (`NF4`, `n = 39`):** **the model loses — 16/39
-  wins, exact two-sided binomial sign test p = 0.3368 (q<sub>BH</sub> = 0.3368 in `m = 3`, NS),
+  wins, exact two-sided binomial sign test p = 0.3368 (q<sub>BH</sub> = 0.3368 in `NF4` `m = 2`, NS),
   median margin −0.0158** (sign-inverted vs CellGemma `Table A.5`/`A.9` `+0.048`).
 - **`inter39 NF4` (`n = 39`, `n_c3 = 213.0 [173.5, 234.5]` vs `n_c1 = 157.0 [94.5, 207.5]`,
   exploratory):** `3c` **94.24%** `[80.02, 98.33]` (IQR 18.31) vs `1c` 84.32% `[73.44, 94.11]`
@@ -872,12 +877,13 @@ a combinatorial ceiling (`RISK §32.5`). **Corrected second-run harness (`RISK �
 in Section 6):** after the initial run labeled small `n = 35/39` halves `CONSENSO_ES_ECO` even when
 `|INV| = 0` or gain *rose* upon exclusion, three fixes were applied without moving any `SI`/`NO`
 threshold: (i) only **`ratio ≤ 1/3`** (where `ratio = gain_excl / gain_original` averages the
-out-of-sample median paired consensus gain `acc_3c − acc_1c` across `0→1` and `1→0`) can trigger
-`NO` (`q ≥ 0.05` becomes `INDETERMINADO`); (ii) an admission gate returns `SIN_DATOS` (insufficient
-baseline signal) when either half's raw original gain has `p_gain ≥ 0.05`; and (iii) `C2` and `C4`
-read **`q_activas`** (`q_bh_activas`, column **`q3 (act.)`** below: BH-FDR over the `m = 3` active
-Wilcoxon criteria `gain_sin_inv`, `flip_c3`, and `flip_top`, excluding suspended `C1`; `q4` is the
-reference 4-test adjustment).
+out-of-sample median paired consensus gain `acc_3c − acc_1c` across `0→1` and `1→0`) triggers
+`NO` without requiring `q < 0.05`, whereas `q` only gates the `SI` branch (`ratio ≥ 2/3` and
+`q < 0.05`; otherwise `INDETERMINADO`, `scripts/invariant_echo_audit.py:439–446`); (ii) an admission
+gate returns `SIN_DATOS` (insufficient baseline signal) when either half's raw original gain has
+`p_gain ≥ 0.05`; and (iii) `C2` and `C4` read **`q_activas`** (`q_bh_activas`, column **`q3 (act.)`**
+below: BH-FDR over the `m = 3` active Wilcoxon criteria `gain_sin_inv`, `flip_c3`, and `flip_top`,
+excluding suspended `C1`; `q4` is the reference 4-test adjustment).
 
 **Preregistered cohorts (`RISK §32.3`: `k562`, `hepg2 inter35`, `rpe1 inter39`, `tahoe`) lead;**
 `union80` (`NF4`-only `A–C` non-random prefixes) appears below strictly as a **post-hoc expansion /
@@ -915,18 +921,21 @@ zero rows return `CONSENSO_ES_ECO`; under `top-1000`, `tahoe_bf16` (`RISK §36.2
 - **Sensitivity `NF4` (`umbral`, `m = 3`: `hepg2_union80`, `rpe1_union80`, `tahoe`):** **`C3 = SI` (`3/3`, `0` `NO`)** — post-hoc expansion only, non-random `A–C` prefixes in HepG2/RPE1.
 - **`top-1000` (`bf16` and `NF4`):** **`C3 = SIN_DATOS`** (`tahoe_bf16` is `NO`; all CRISPRi domains are `NO_EVALUABLE`).
 
-**Required dual reading:** On the **preregistered** cohorts under **`umbral ≥ 90%`**, K562 (`bf16`),
-Tahoe (`bf16`), and Tahoe (`NF4`) return **`CONSENSO_INDEPENDIENTE`** (`ratio = 0.913, 0.977,
-0.985`), HepG2 `inter35` and RPE1 `inter39` return **`INDETERMINADO` (`SIN_DATOS`)**, and `C3` is
-**`SIN_DATOS`** in each precision. The `union80 NF4` sensitivity cohorts also return
-**`CONSENSO_INDEPENDIENTE`** (`ratio = 0.975, 0.945`). Under the broader **`top-1000`** diagnostic
-— which overlaps heavily with the prior (`|mean_shift|` overlap: `546` K562, `656` HepG2, `696`
-RPE1, `441` Tahoe genes; `RISK §35.2`) — **`tahoe_bf16` returns `CONSENSO_ES_ECO` (`ratio = 0.118 ≤
-1/3`, `q_activas = 0.4815`, `RISK §36.2`), `tahoe_nf4` returns `CONSENSO_PARCIALMENTE_ECO` (`ratio =
-0.648`, `q_activas = 0.2401`, `c2 = INDETERMINADO`, `c4 = NO`)**, and K562, HepG2, and RPE1 all
-collapse into **`INDETERMINADO_LISTA_CORTA`** (e.g., `67.4%` of HepG2 `union80` and `76.3%` of RPE1
-`union80` targets fall below 15 remaining genes). **A broad-list pan-perturbation echo is therefore
-NOT ruled out** (Figure 5C–D, Limitation 20).
+**Required dual reading (`RISK §38.5` post-hoc hierarchy caveat):** `RISK §32.2` preregistered
+`umbral ≥ 90%` and `top-1000` on equal footing without designating one as primary; any hierarchy
+between the two modes was assigned *post-hoc* after observing the outputs. On the **preregistered**
+cohorts under **`umbral ≥ 90%`**, K562 (`bf16`), Tahoe (`bf16`), and Tahoe (`NF4`) return
+**`CONSENSO_INDEPENDIENTE`** (`ratio = 0.913, 0.977, 0.985`), HepG2 `inter35` and RPE1 `inter39`
+return **`INDETERMINADO` (`SIN_DATOS`)**, and `C3` is **`SIN_DATOS`** in each precision. The
+`union80 NF4` sensitivity cohorts also return **`CONSENSO_INDEPENDIENTE`** (`ratio = 0.975, 0.945`).
+Under the broader **`top-1000`** mode — which overlaps heavily with the prior (`|mean_shift|`
+overlap: `546` K562, `656` HepG2, `696` RPE1, `441` Tahoe genes; `RISK §35.2`) — **`tahoe_bf16`
+returns `CONSENSO_ES_ECO` (`ratio = 0.118 ≤ 1/3`, q<sub>activas</sub> `= 0.4815`, `RISK §36.2`),
+`tahoe_nf4` returns `CONSENSO_PARCIALMENTE_ECO` (`ratio = 0.648`, q<sub>activas</sub> `= 0.2401`,
+`c2 = INDETERMINADO`, `c4 = NO`)**, and K562, HepG2, and RPE1 all collapse into
+**`INDETERMINADO_LISTA_CORTA`** (e.g., `67.4%` of HepG2 `union80` and `76.3%` of RPE1 `union80`
+targets fall below 15 remaining genes). **A broad-list pan-perturbation echo is therefore NOT ruled
+out** (Figure 5C–D, Limitation 20).
 
 ![Figure 5. Two-row mechanistic diagnostic audit (bf16 and NF4 kept strictly separate): (A) RISK §31 decoder zero-floor asymmetry (SUELO_DESCARTADO; K562 NF4 median from §31.6) and (B) Spearman rho(frac_clip, margin) positive across evaluated cohorts; (C) RISK §32.7 umbral >= 90% retained consensus gain with active 3-test q_activas (preregistered inter35/inter39 INDETERMINADO/SIN_DATOS; K562/Tahoe/union80 CONSENSO_INDEPENDIENTE; zero CONSENSO_ES_ECO) and (D) top-1000 remaining non-invariant genes vs the 15-gene floor (INDETERMINADO_LISTA_CORTA in K562/HepG2/RPE1; CONSENSO_ES_ECO in Tahoe bf16, CONSENSO_PARCIALMENTE_ECO in Tahoe NF4).](figures/fig5_decoder_floor_and_echo_audit.png)
 
@@ -965,10 +974,10 @@ balanced 50-PC `k`-means micro-pseudobulks of **`k = 3` cells** (scaled to `12,1
 `log1p`) and reports **means** leading `Mean` (`Stage 1`) by **`+0.116`** in K562 (`0.453 − 0.337`),
 **`+0.088`** in HepG2 (`0.569 − 0.481`), and **`+0.048`** in RPE1 (`0.605 − 0.557`). Under my
 single-row condition-level bulk/pseudobulk protocol (`n = 1` row per target, **medians** across
-targets; §3.1), I measure **`+0.0144`** in K562 (`8.04×` smaller; `41/61`, `p = 0.0099`,
-q<sub>BH</sub> `= 0.0296` across `m = 3`), **`+0.0109`** in HepG2 (`8.07×` smaller; `24/35`,
-binomial `p = 0.0410`, q<sub>BH</sub> `= 0.0614`, NS after `m = 3` BH; Wilcoxon `p = 0.0015`), and
-**`−0.0158`** in RPE1 (**sign inversion**; `16/39`, `p = 0.3368`, q<sub>BH</sub> `= 0.3368`, NS).
+targets; §3.1), I measure **`+0.0144`** in K562 (`8.06×` smaller; `bf16` `m = 1`, `41/61`,
+`p = 0.0099`), **`+0.0109`** in HepG2 (`8.07×` smaller; `NF4` `m = 2`, `24/35`, binomial
+`p = 0.0410`, q<sub>BH</sub> `= 0.0819`, NS; Wilcoxon `p = 0.0015`), and **`−0.0158`** in RPE1
+(**sign inversion**; `NF4` `m = 2`, `16/39`, `p = 0.3368`, q<sub>BH</sub> `= 0.3368`, NS).
 
 **These numbers are not a series and must not be read as one.** K562's truth is a pseudobulk
 log-of-mean, HepG2's and RPE1's are single-cell mean-of-logs with unpublished normalization depths,
@@ -992,12 +1001,15 @@ SMILES (`86.14%` vs `84.96%`, `[−0.64, +4.26] pp`, IQR `4.90 pp`, bootstrap 95
 `[+1.06, +2.83] pp`, `64/95` positive, `270.0` vs `303.0` genes, exact Wilcoxon `p = 1.417 × 10⁻⁶`;
 §3.5, §3.11). Because no formal two-one-sided equivalence test (`TOST`) was run and gene-set Jaccard
 diverges across precisions, these paired CIs quantify directional accuracy differences without
-claiming cross-precision equivalence. More broadly, RDKit aromatic canonicalization raises `3c`
-accuracy by **`+5.38 pp`** in `bf16` (`84.96%`, IQR `16.16 pp`, `303.0` genes vs canonical
-`mean-shift` `73.42%`, IQR `26.19 pp`; q<sub>BH</sub> `= 5.85 × 10⁻⁷`) and **`+7.30 pp`** in `NF4`
-(`86.14%`, IQR `15.59 pp`, `270.0` genes vs canonical `mean-shift` `72.22%`, IQR `26.58 pp`;
-q<sub>BH</sub> `= 3.48 × 10⁻⁶`), aligning with Chai & Karniadakis's emphasis on prompt formatting
-specificity.
+claiming cross-precision equivalence. More broadly, RDKit aromatic canonicalization improves both
+paired contrasts cleanly (§3.11, `RISK §38.2`): **canonical vs. Kekulized** raises `3c` accuracy by
+**`+5.38 pp`** in `bf16` (`72/22/1`, `p = 4.39 × 10⁻⁷`, q<sub>BH</sub> `= 5.85 × 10⁻⁷`; `84.96%`,
+IQR `16.16 pp`, `303.0` genes) and **`+7.30 pp`** in `NF4` (`64/31/0`, `p = 3.48 × 10⁻⁶`,
+q<sub>BH</sub> `= 3.48 × 10⁻⁶`; `86.14%`, IQR `15.59 pp`, `270.0` genes), while **canonical vs.
+paired `mean-shift`** yields **`+5.47 pp`** in `bf16` (`71/23/1`, `p = 1.02 × 10⁻⁷`, q<sub>BH</sub>
+`= 2.04 × 10⁻⁷`; `mean-shift` `73.42%`, IQR `26.19 pp`) and **`+6.82 pp`** in `NF4` (`77/18/0`,
+`p = 3.69 × 10⁻¹²`, q<sub>BH</sub> `= 1.48 × 10⁻¹¹`; `mean-shift` `72.22%`, IQR `26.58 pp`),
+aligning with Chai & Karniadakis's emphasis on prompt formatting specificity.
 
 Two v1.4–v1.5 controls sharpen the boundaries of the consensus claim. First, in Tahoe A549 (`n = 94`
 after excluding `DAIDZIN`, where `Daidzin_5.0uM.json` yielded `5/6` usable replicates in both `1×6`
@@ -1066,14 +1078,14 @@ precisely, not a ritual hedge.
    in `union80`). Filtered consensus accuracy is never comparable to transcriptome-wide accuracy.
 
 3. **RPE1 fails the preregistered primary endpoint, and HepG2 is non-significant on the binomial
-   sign test after `m = 3` FDR correction.** In RPE1 (`n = 39`), global `Pearson Δ` wins only
-   `16/39` targets (two-sided exact binomial sign test `p = 0.3368`, q<sub>BH</sub> `= 0.3368`
-   across `m = 3`, median margin `−0.0158`). In HepG2 (`n = 35`), `24/35` targets are positive
-   (exact binomial `p = 0.0410`, **q<sub>BH</sub> `= 0.0614`, NS** at `0.05`; Wilcoxon signed-rank
-   `p = 0.0015`, median `+0.0109`). Only K562 (`41/61`, `p = 0.0099`, q<sub>BH</sub> `= 0.0296`)
-   clears q<sub>BH</sub> `< 0.05` on the binomial test. All filtered HepG2 and RPE1 consensus
-   analyses (including RPE1 `union80`, where `3c − mean-shift = 0.00 pp`, `p = 0.5559`) are
-   exploratory subgroup analyses.
+   sign test in the `NF4` `m = 2` family.** Keeping `bf16` and `NF4` in separate FDR families
+   (`RISK §5.1`), K562 (`bf16` `m = 1`, `41/61`, exact binomial `p = 0.0099`) passes, whereas in
+   `NF4` (`m = 2`) HepG2 (`24/35`, exact binomial `p = 0.0410`, **q<sub>BH</sub> `= 0.0819`, NS** at
+   `0.05`; Wilcoxon signed-rank `p = 0.0015`, median `+0.0109`) and RPE1 (`16/39`, exact binomial
+   `p = 0.3368`, q<sub>BH</sub> `= 0.3368`, NS, median `−0.0158`) do not clear multiplicity
+   (homogeneous `bf16` `m = 3` is `BLOQUEADO_ARCHIVO_AUSENTE`). All filtered HepG2 and RPE1
+   consensus analyses (including RPE1 `union80`, where `3c − mean-shift = 0.00 pp`, `p = 0.5559`)
+   are exploratory subgroup analyses.
 
 4. **HepG2 is hepatoblastoma (ATCC HB-8065), not primary hepatocyte, and RPE1 is
    hTERT-immortalized.** "Multi-tissue" in this manuscript denotes four immortalized human cell
@@ -1089,13 +1101,13 @@ precisely, not a ritual hedge.
    intersection (`36 → 35`) due to an old HGNC alias absent from `kg_sentences.json` (`RISK §23.1`);
    (b) **`CDC6`** was excluded from K562 `bf16` `3c vs 1c` (`61 → 60`) because it yielded
    `n_consensus_3cells = 100` and **`n_single_cell_only = 0`** (`RISK §38.2`), and **`ATP5ME`
-   (`ATP5MK`)** lacks a DepMap 24Q4 column (`61 → 60` in the essentiality check; `RISK §35.4`);
-   (c) **`DAIDZIN`** (`Daidzin_5.0uM.json`) was excluded from the Tahoe `NF4` `3×2` vs `1×6` control
-   (`95 → 94`) because it yielded only `5/6` usable replicates in both `1×6` (`7` zero-gene
-   unusable in `12` attempts) and `3×2` (`[2, 2, 1]`, `18` unusable in `23` attempts; `RISK §25.3,
-   §34, §38.2`); and (d) **`LEVOBUPIVACAINE (HYDROCHLORIDE)`** was excluded from Tahoe `bf16`
-   Kekulized `3c vs 1c` (`95 → 94`) because it yielded `n_consensus_3cells = 314` and
-   **`n_single_cell_only = 0`** (`RISK §38.2`).
+   (`ATP5MK`)** lacks a DepMap 24Q4 column (`61 → 60` in the essentiality check; Section 6, not
+   named in `RISK §35.4`); (c) **`DAIDZIN`** (`Daidzin_5.0uM.json`) was excluded from the Tahoe
+   `NF4` `3×2` vs `1×6` control (`95 → 94`) because it yielded only `5/6` usable replicates in both
+   `1×6` (`7` zero-gene unusable in `12` attempts) and `3×2` (`[2, 2, 1]`, `18` unusable in `23`
+   attempts; `RISK §25.3, §34, §38.2`); and (d) **`LEVOBUPIVACAINE (HYDROCHLORIDE)`** was excluded
+   from Tahoe `bf16` Kekulized `3c vs 1c` (`95 → 94`) because it yielded `n_consensus_3cells = 314`
+   and **`n_single_cell_only = 0`** (`RISK §38.2`).
 
 6. **Ground-truth profiles lack adjusted per-gene `p`-values and use distinct normalizations and
    exposure geometries across domains.** Where published benchmarks select DE genes by FDR, I
@@ -1156,7 +1168,7 @@ precisely, not a ritual hedge.
     **`+0.088`** in HepG2 (`0.569 − 0.481`), and **`+0.048`** in RPE1 (`0.605 − 0.557`). My primary
     protocol scores **`n = 1` condition-level bulk/pseudobulk vector per target** over all shared
     genes (`7,389` in K562, `8,802` in HepG2, `8,072` in RPE1) and reports **medians**, yielding
-    **`+0.0144`** in K562 (`8.04×` smaller), **`+0.0109`** in HepG2 (**`8.07×`** smaller), and
+    **`+0.0144`** in K562 (`8.06×` smaller), **`+0.0109`** in HepG2 (**`8.07×`** smaller), and
     **`−0.0158`** in RPE1 (**sign inversion**). Additional contributors (DE gene-set selection,
     replicate count, and unpublished normalization depths) remain open; I neither claim to replicate
     `Table A.5` under its `k = 3` micro-pseudobulk estimator nor claim to have refuted it.

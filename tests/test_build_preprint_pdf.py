@@ -209,6 +209,7 @@ def test_html_extraido_del_manuscrito_cumple_glifos_y_abstracto() -> None:
     assert "FreeSerif" not in rendered
     assert "FreeSans" not in rendered
     assert "FreeMono" not in rendered
+    assert '"Liberation Mono", "DejaVu Sans Mono"' in rendered
     assert "\u00b5" not in rendered  # micro sign U+00B5 normalizado a Greek mu U+03BC
 
     body_only = re.sub(r"^.*?<body>|</body>.*$", "", rendered, flags=re.DOTALL)
@@ -257,6 +258,8 @@ def test_pdf_compilado_capa_de_texto_y_fuentes(tmp_path: Path) -> None:
         assert token in extracted, f"falta {token!r} en la capa de texto extraida del PDF"
 
     pdffonts = bp.shutil.which("pdffonts")
-    if pdffonts is not None:
-        fonts_out = bp.subprocess.run([pdffonts, str(out_pdf)], capture_output=True, text=True, check=True).stdout
-        assert "Type 3" not in fonts_out, f"quedo una fuente bitmap Type 3 en el PDF:\n{fonts_out}"
+    if pdffonts is None:
+        pytest.skip("pdffonts no disponible en este entorno para verificar fuentes embebidas")
+    fonts_out = bp.subprocess.run([pdffonts, str(out_pdf)], capture_output=True, text=True, check=True).stdout
+    assert "Type 3" not in fonts_out, f"quedo una fuente bitmap Type 3 en el PDF:\n{fonts_out}"
+    assert "LiberationMono" in fonts_out, f"falta LiberationMono embebida en el PDF:\n{fonts_out}"

@@ -763,7 +763,7 @@ def _normalize_scientific_glyphs(body: str) -> str:
         if lower.startswith("<code"):
             chunk = chunk.replace("\u00b5", "\u03bc")
             chunk = re.sub(r"~\\mu\s*M\b", " \u03bcM", chunk)
-            chunk = chunk.replace(r"~\\mu", " \u03bc").replace(r"~\mu", " \u03bc")
+            chunk = chunk.replace(r"~\mu", " \u03bc")
             chunk = chunk.replace(r"q\_BH", "q_BH").replace(r"\_BH", "_BH")
             parts[idx] = chunk
             continue
@@ -819,9 +819,10 @@ def _build_findings_strip(md_text: str) -> str:
             )
 
     k562_m = re.search(
-        r"K562[\s\S]{0,140}?(\+5\.22 pp)[\s\S]{0,55}?(?:q_BH|q<sub>BH</sub>)\s*=\s*4\.84\s*×\s*10⁻⁵", md_text
+        r"K562\s*\(`?bf16`?[\s\S]{0,60}?(\+5\.22 pp)[\s\S]{0,55}?(?:q_BH|q<sub>BH</sub>)\s*=\s*4\.84\s*×\s*10⁻⁵",
+        md_text,
     )
-    tahoe_m = re.search(r"Tahoe(?:-100M A549)?[\s\S]{0,80}?(\+9\.41 pp)", md_text)
+    tahoe_m = re.search(r"Tahoe(?:-100M A549)?\s*\(`?NF4`?[\s\S]{0,60}?(\+9\.41 pp)", md_text)
     if k562_m and tahoe_m:
         cells.append(
             ("3-Cell Consensus vs 1c", "+5.22 / +9.41 pp", "K562 bf16 · Tahoe NF4 (zero-shot 3×2)"),
